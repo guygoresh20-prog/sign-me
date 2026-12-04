@@ -490,6 +490,7 @@ else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').text
 }
 /* ---------- one-click install on the computer ---------- */
 (function () {
+  const $ = q => document.querySelector(q), say = m => { try { toast(m); } catch (e) { } };
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   if (standalone) return;
@@ -497,7 +498,7 @@ else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').text
   let seen = false; try { seen = localStorage.getItem('signme_inst') === 'done'; } catch (e) { }
   const done = () => { try { localStorage.setItem('signme_inst', 'done'); } catch (e) { } box.hidden = true; };
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; $('#instHint').hidden = true; $('#instBtn').hidden = false; });
-  window.addEventListener('appinstalled', () => { done(); toast('Installed. Sign Me is now on your desktop.'); });
+  window.addEventListener('appinstalled', () => { done(); say('Installed. Sign Me is now on your desktop.'); });
   $('#instSkip').onclick = done;
   $('#instBtn').onclick = async () => {
     if (ev) { ev.prompt(); const r = await ev.userChoice; ev = null; if (r.outcome === 'accepted') done(); }
