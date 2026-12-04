@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f8b8d">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+
+<title>Sign Me</title>
+</head>
+<body>
+<style>
+.tabs{display:flex;gap:4px;background:var(--bg);padding:4px;border-radius:9px}
+.tabs button{border:0;background:transparent;min-height:36px;padding:0 14px;border-radius:6px;cursor:pointer;font-weight:500}
+.tabs button.on{background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.tool.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.who select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0 8px;font-size:16px}
+.panel h3{margin:0 0 12px;font-size:16px}
+.srow{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1.3fr) 44px;gap:8px;align-items:center;margin-bottom:8px}
+.dot{width:14px;height:14px;border-radius:50%}
+@media(max-width:560px){.srow{grid-template-columns:14px minmax(0,1fr) 44px}.srow .em{grid-column:2}}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;margin:10px 0}.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.doc{width:min(900px,100%);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.doc h4{margin:0;font-size:16px}.doc .meta{font-size:13px;color:var(--mute);margin:2px 0 10px}
+.sg{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 10px;align-items:center;font-size:14px;padding:8px 0;border-top:1px solid var(--line)}
+.sg small{display:block;color:var(--mute);font-size:12px;overflow-wrap:anywhere}
+.linkbox{font:12px ui-monospace,Menlo,monospace;overflow-wrap:anywhere;background:var(--bg);padding:8px;border-radius:6px;margin:4px 0 10px}
+.empty{color:var(--mute);text-align:center;padding:40px}
+</style>
+<header>
+  <div class="r1">
+    <div class="brand"><i></i>Sign Me</div>
+    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button></div>
+    <div class="grow"></div>
+    <span class="muted" id="who"></span>
+  </div>
+  <div class="r2" id="bar">
+    <div class="who">For <select id="activeSel"></select></div>
+    <div class="row" id="tools">
+      <button class="btn tool" data-t="block">Sign + Name + Date</button><button class="btn tool" data-t="sig">Signature</button><button class="btn tool" data-t="ini">Initials</button>
+      <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button>
+    </div>
+    <div class="grow"></div>
+    <button class="btn pri" id="sendBtn">Send for signature</button>
+  </div>
+</header>
+
+<main id="vNew">
+  <div class="panel">
+    <h3>1. Document</h3>
+    <div class="row"><button class="btn" id="openBtn">Open PDF</button><span class="muted" id="fname">No file selected</span></div>
+    <label class="fl" style="margin-top:12px">Send as company<select id="company" class="inp"></select></label>
+    <label class="fl" style="margin-top:12px">Title shown to signers<input id="title" placeholder="e.g. Kitchen remodel agreement – 123 Main St"></label>
+  </div>
+  <div class="panel">
+    <h3>2. Signers</h3>
+    <div id="slist"></div>
+    <button class="btn sm" id="addS">Add signer</button>
+    <label class="chk"><input type="checkbox" id="seq">Sign in order (each signer is emailed after the previous one signs)</label>
+    <label class="fl">Message in the email (optional)<textarea id="msg" rows="3" placeholder="Hi, attached is the agreement we discussed."></textarea></label>
+  </div>
+  <div class="panel muted" id="placeHint">3. Pick a field type above, then tap the page as many times as you need (tap the button again to stop). Drag the coloured tab to move, the dot to resize.</div>
+  <div id="pages" style="display:contents"></div>
+</main>
+<main id="vDocs" hidden></main>
+<main id="vTeam" hidden>
+  <div class="panel">
+    <h3>Add a team member</h3>
+    <p class="muted" style="margin:0 0 12px;font-size:14px">Each person gets a personal link. Documents they send come from the company, replies and updates go to their own email, and they only see their own documents. Remove them here to cut access.</p>
+    <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto"><input class="inp" id="tName" placeholder="Name"><input class="inp" id="tEmail" type="email" placeholder="name@company.com"><button class="btn pri" id="tAdd">Add</button></div>
+  </div>
+  <div class="panel"><h3>Team</h3><div id="tList"></div></div>
+  <div class="panel">
+    <h3>Companies</h3>
+    <p class="muted" style="margin:0 0 12px;font-size:14px">The sender picks one per document. Its name appears on the emails, the signing page and the certificate.</p>
+    <div id="cList"></div>
+    <div class="srow" style="grid-template-columns:minmax(0,1fr) auto;margin-top:8px"><input class="inp" id="cName" placeholder="Company name"><button class="btn pri" id="cAdd">Add</button></div>
+  </div>
+</main>
+<input type="file" id="file" accept="application/pdf,.pdf" hidden>
+
+<div class="mask" id="sentM"><div class="modal" role="dialog" aria-modal="true">
+  <h2>Sent</h2><p class="sub" id="sentSub"></p><div id="sentLinks"></div>
+  <div class="acts"><button class="btn pri" id="sentOk">Done</button></div>
+</div></div>
+
+<style>
+:root{--bg:#f4f5f6;--card:#fff;--ink:#16191c;--mute:#5d656d;--line:#e2e5e8;--acc:#0f8b8d;--accd:#0b6e70}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+.btn{min-height:42px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
+.btn:hover{border-color:var(--mute)}.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}.pri:hover{background:var(--accd)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}.sm{min-height:34px;font-size:13px;padding:0 10px}
+header{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line)}
+.r1,.r2{display:flex;align-items:center;gap:10px;padding:10px max(3vw,12px);flex-wrap:wrap}
+.r2{border-top:1px solid var(--line);padding-block:8px}
+.brand{font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px}
+.brand i{width:26px;height:26px;display:inline-block;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f8b8d'/%3E%3Cpath d='M112 318c34-6 58-58 74-104 12-34 34-62 52-50 20 14-14 90-34 138-8 20 10 22 24 6 20-24 34-60 54-62 16-2 8 34 22 40 14 6 34-20 50-26 18-6 20 18 46 14' fill='none' stroke='%23fff' stroke-width='26' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+.grow{flex:1}.muted{color:var(--mute)}
+main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-items:center;gap:22px}
+.panel{width:min(900px,100%);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.page{position:relative;width:min(900px,100%);background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.06);container-type:inline-size}
+.page canvas{display:block;width:100%;height:100%}
+.ov{position:absolute;inset:0}.placing .ov{cursor:crosshair}
+.pn{position:absolute;bottom:-20px;right:0;font-size:12px;color:var(--mute)}
+.f{position:absolute;border:1.5px dashed var(--c);background:color-mix(in srgb,var(--c) 10%,transparent);border-radius:3px}
+.f.done{background:transparent;border-style:solid;border-color:color-mix(in srgb,var(--c) 45%,transparent)}
+.f.other{--c:#9aa1a8;background:rgba(150,155,160,.08)}
+.f.need{animation:pulse 1s 3}@keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 35%,transparent)}}
+.tab{position:absolute;bottom:100%;left:-1.5px;display:flex;align-items:center;gap:4px;background:var(--c);color:#fff;font:600 11px/1 Inter,system-ui,sans-serif;padding:4px 6px;border-radius:4px 4px 0 0;white-space:nowrap;cursor:grab;touch-action:none;user-select:none}
+.tab button{border:0;background:rgba(255,255,255,.25);color:#fff;width:18px;height:18px;border-radius:3px;cursor:pointer;padding:0;line-height:18px;font-size:13px}
+.rs{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;background:var(--c);border:2px solid #fff;border-radius:50%;cursor:nwse-resize;touch-action:none}
+.f input{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color:#111;padding:0 2px;font-family:Helvetica,Arial,sans-serif;outline:none}
+.f .sh,.f .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--c);font:600 12px/1.1 Inter,system-ui,sans-serif;text-align:center;padding:2px;overflow:hidden}
+.f .sh{cursor:pointer}.f .val{justify-content:flex-start;color:#111;font-family:Helvetica,Arial,sans-serif;font-weight:400;white-space:nowrap}
+.f img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:left center;cursor:pointer}
+.mask{position:fixed;inset:0;background:rgba(10,14,18,.5);display:none;align-items:center;justify-content:center;z-index:50;padding:12px}
+.mask.show{display:flex}
+.modal{background:var(--card);border-radius:14px;width:min(620px,100%);max-height:calc(100vh - 24px);overflow:auto;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal h2{margin:0 0 4px;font-size:22px;line-height:1.15}.sub{color:var(--mute);margin:0 0 16px;font-size:14px}
+.fl{display:block;font-size:13px;color:var(--mute)}
+.fl input,.fl textarea,.inp{display:block;width:100%;margin-top:4px;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);font-size:16px}
+.seg{display:flex;gap:4px;background:var(--bg);padding:4px;border-radius:9px;margin:14px 0 10px;width:max-content}
+.seg button{border:0;background:transparent;min-height:34px;padding:0 14px;border-radius:6px;cursor:pointer;font-weight:500}
+.seg button.on{background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.pad{position:relative;border:1px solid var(--line);border-radius:10px;background:#fff;height:190px;overflow:hidden}
+.pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.pad .base{position:absolute;left:24px;right:24px;bottom:44px;border-bottom:1px solid #c9ced3;pointer-events:none}
+.pad .x{position:absolute;left:24px;bottom:50px;color:#9aa1a8;font-size:20px;pointer-events:none}
+.pad .clr{position:absolute;right:8px;top:8px}
+.typed{display:flex;align-items:center;padding:0 24px;font:600 48px/1 "Dancing Script",cursive;color:#1a2b6d;overflow:hidden;white-space:nowrap}
+.consent{display:flex;gap:10px;align-items:flex-start;margin:16px 0;font-size:14px;line-height:1.45}
+.consent input{width:20px;height:20px;margin-top:1px;accent-color:var(--acc);flex:none}
+.acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 24px)}
+.toast.show{opacity:1}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--mute)}
+.pill.completed,.pill.signed{background:#e3f4f4;color:var(--accd)}.pill.voided,.pill.error{background:#fbe9e9;color:#a12a2a}.pill.finalizing{background:#fff4e0;color:#8a5a00}
+.loading{color:var(--mute);padding:40px;text-align:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Dancing+Script:wght@600&display=swap">
+
+<div class="mask" id="adoptM"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="adT">
+  <h2 id="adT">Adopt your signature</h2>
+  <p class="sub" id="adSub"></p>
+  <div class="seg"><button id="mDraw" class="on" type="button">Draw</button><button id="mType" type="button">Type</button></div>
+  <div class="pad" id="drawPad"><div class="base"></div><div class="x">×</div><canvas id="cv"></canvas><button class="btn sm clr" id="clr" type="button">Clear</button></div>
+  <div class="pad typed" id="typePad" hidden></div>
+  <div class="acts" style="margin-top:16px"><button class="btn" id="adCancel" type="button">Cancel</button><button class="btn pri" id="adGo" type="button">Adopt</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+const GS = (() => {
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const COLORS = ['#0f8b8d', '#b7791f', '#6b46c1', '#c53030', '#2b6cb0', '#2f855a'];
+  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text' };
+  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20] };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200); };
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwQKsfRUqiIpowi5rUJz_9xnnr7vlaP10idLDWMLqV1qqf-iBNzuwSslwOzoNSVNADt/exec';
+  /** Calls the Google back end. No Google cookies are sent, so it works with any number of signed-in Google accounts. */
+  const run = async (fn, ...args) => {
+    let res, j;
+    try { res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args }), credentials: 'omit', redirect: 'follow' }); }
+    catch (e) { throw new Error('No connection. Check the internet and try again.'); }
+    try { j = await res.json(); } catch (e) { throw new Error('The server did not answer. Try again in a moment.'); }
+    if (!j || !j.ok) throw new Error((j && j.error) || 'Something went wrong. Try again.');
+    return j.data;
+  };
+  const b64ToBytes = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+  const bytesToB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const fontPx = (f, pg) => (f.h * pg.h / pg.w * 100 * 0.6).toFixed(3) + 'cqw';
+  const place = (d, f) => Object.assign(d.style, { left: f.x * 100 + '%', top: f.y * 100 + '%', width: f.w * 100 + '%', height: f.h * 100 + '%' });
+
+  async function renderPdf(bytes, main) {
+    const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pages = [];
+    const dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.min(900, main.clientWidth - 24);
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const pg = await pdf.getPage(n), v1 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: cw / v1.width * dpr });
+      const wrap = document.createElement('div'); wrap.className = 'page'; wrap.style.aspectRatio = v1.width + '/' + v1.height; wrap.dataset.p = n - 1;
+      const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+      const ov = document.createElement('div'); ov.className = 'ov';
+      const pn = document.createElement('div'); pn.className = 'pn'; pn.textContent = `Page ${n} of ${pdf.numPages}`;
+      wrap.append(c, ov, pn); main.append(wrap); pages.push({ w: v1.width, h: v1.height, el: wrap, ov });
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    }
+    return pages;
+  }
+
+  /* ---- signature pad ---- */
+  const cv = $('#cv'), cx = cv.getContext('2d');
+  let mode = 'draw', inked = false, last = null, cur = null;
+  function sizePad() { const r = cv.getBoundingClientRect(), k = 2; cv.width = r.width * k; cv.height = r.height * k; cx.setTransform(k, 0, 0, k, 0, 0); cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#1a2b6d'; cx.fillStyle = '#1a2b6d'; cx.lineWidth = 2.4; inked = false; }
+  function setMode(m) { mode = m; $('#mDraw').classList.toggle('on', m === 'draw'); $('#mType').classList.toggle('on', m === 'type'); $('#drawPad').hidden = m !== 'draw'; $('#typePad').hidden = m !== 'type'; if (m === 'draw') requestAnimationFrame(sizePad); }
+  $('#mDraw').onclick = () => setMode('draw'); $('#mType').onclick = () => setMode('type');
+  $('#clr').onclick = () => { cx.clearRect(0, 0, cv.width, cv.height); inked = false; };
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); last = { x: e.clientX - r.left, y: e.clientY - r.top }; cx.beginPath(); cx.arc(last.x, last.y, 1.1, 0, 7); cx.fill(); inked = true; });
+  cv.addEventListener('pointermove', e => { if (!last) return; const r = cv.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top }, m = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
+    cx.beginPath(); cx.moveTo(last.mx ?? last.x, last.my ?? last.y); cx.quadraticCurveTo(last.x, last.y, m.x, m.y); cx.stroke(); last = { ...p, mx: m.x, my: m.y }; });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => cv.addEventListener(t, () => last = null));
+  function trim(c) {
+    const g = c.getContext('2d'), W = c.width, H = c.height, d = g.getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return null; const p = 6, o = document.createElement('canvas'); o.width = x1 - x0 + p * 2; o.height = y1 - y0 + p * 2;
+    o.getContext('2d').drawImage(c, x0 - p, y0 - p, o.width, o.height, 0, 0, o.width, o.height); return o.toDataURL('image/png');
+  }
+  async function typed(text) {
+    try { await document.fonts.load('600 120px "Dancing Script"'); } catch (e) { }
+    const c = document.createElement('canvas'); c.width = 1800; c.height = 260; const g = c.getContext('2d');
+    g.font = '600 120px "Dancing Script",cursive'; g.fillStyle = '#1a2b6d'; g.textBaseline = 'middle'; g.fillText(text, 20, 130); return trim(c);
+  }
+  const initials = n => n.trim().split(/\s+/).map(w => w[0] || '').join('').toUpperCase().slice(0, 3);
+  /** Opens the adopt modal. Resolves {img, method} or null if cancelled. */
+  function adopt({ name, kind }) {
+    $('#adT').textContent = kind === 'ini' ? 'Adopt your initials' : 'Adopt your signature';
+    $('#adSub').textContent = 'Signing as ' + name + '. It will be applied to every ' + (kind === 'ini' ? 'initials' : 'signature') + ' field you tap.';
+    $('#typePad').textContent = kind === 'ini' ? initials(name) : name;
+    $('#adoptM').classList.add('show'); setMode('draw');
+    return new Promise(res => { cur = { res, name, kind }; });
+  }
+  $('#adCancel').onclick = () => { $('#adoptM').classList.remove('show'); cur && cur.res(null); cur = null; };
+  $('#adGo').onclick = async () => {
+    if (!cur) return;
+    let img;
+    if (mode === 'draw') { if (!inked) { toast('Draw in the box first'); return; } img = trim(cv); }
+    else img = await typed(cur.kind === 'ini' ? initials(cur.name) : cur.name);
+    if (!img) { toast('Nothing to adopt'); return; }
+    $('#adoptM').classList.remove('show'); cur.res({ img, method: mode === 'draw' ? 'drawn' : 'typed' }); cur = null;
+  };
+
+  /* ---- build the signed PDF ---- */
+  const safe = s => String(s ?? '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+  function stamp(iso, tz) {
+    if (!iso) return 'n/a';
+    return new Date(iso).toLocaleString('en-US', { timeZone: tz, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+  }
+  async function buildSigned(bytes, d) {
+    const { PDFDocument, StandardFonts, rgb } = PDFLib;
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold);
+    const cache = new Map(), emb = async u => { if (!cache.has(u)) cache.set(u, await doc.embedPng(u)); return cache.get(u); };
+    const pages = doc.getPages(), gray = rgb(.42, .45, .48), ink = rgb(.07, .08, .1), n = pages.length;
+    for (const f of d.fields) {
+      const pg = pages[f.page]; if (!pg) continue;
+      const { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, s = d.signers[f.signer];
+      if (f.type === 'sig' || f.type === 'ini') {
+        const src = f.type === 'sig' ? s.sig : s.ini; if (!src) continue;
+        const im = await emb(src), k = Math.min(w / im.width, h / im.height);
+        pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k });
+      } else if (f.value) { const sz = h * .6; pg.drawText(safe(f.value), { x: x + 2, y: y + (h - sz) / 2 + sz * .2, size: sz, font: hv, color: ink }); }
+    }
+    pages.forEach((pg, i) => pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }));
+    let cp = doc.addPage([612, 792]), cy = 736;
+    const nl = need => { if (cy - need < 56) { cp = doc.addPage([612, 792]); cy = 736; } };
+    const wrap = (t, font, size, max) => { const words = safe(t).split(' '), lines = []; let cur = '';
+      for (const w of words) { const next = cur ? cur + ' ' + w : w; if (font.widthOfTextAtSize(next, size) <= max || !cur) cur = next; else { lines.push(cur); cur = w; } }
+      if (cur) lines.push(cur); return lines; };
+    const txt = (t, o = {}) => { const size = o.size || 10, font = o.bold ? hb : hv, lines = wrap(t, font, size, 500), lh = size * 1.3;
+      lines.forEach((ln, i) => { nl(size); cp.drawText(ln, { x: o.x || 56, y: cy, size, font, color: o.color || ink }); cy -= (i === lines.length - 1 ? (o.gap || 15) : lh); }); };
+    cp.drawRectangle({ x: 56, y: 758, width: 500, height: 3, color: rgb(.059, .545, .553) });
+    txt('Certificate of Completion', { size: 20, bold: true, gap: 26 });
+    [['Document', d.title], ['File', d.fileName], ['Doc ID', d.id], ['Sender', d.company], ['Pages', String(n)], ['Completed', stamp(d.events.slice(-1)[0]?.t, d.tz)], ['Original SHA-256', d.originalHash]]
+      .forEach(([k, v]) => { const lines = wrap(v, hv, 9, 386); nl(12); cp.drawText(k, { x: 56, y: cy, size: 9, font: hb, color: gray }); lines.forEach((ln, i) => { if (i) cy -= 12; cp.drawText(ln, { x: 170, y: cy, size: 9, font: hv, color: ink }); }); cy -= 16; });
+    cy -= 10; txt('Signers', { size: 13, bold: true, gap: 20 });
+    for (const s of d.signers) {
+      nl(128);
+      txt(s.name + '  <' + s.email + '>', { bold: true, size: 11, gap: 14 });
+      txt('Identity: verified by one-time code emailed to ' + s.email + ' on ' + stamp(s.verifiedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
+      txt('Consent to electronic signature: ' + stamp(s.consentAt, d.tz) + '   ·   Signed: ' + stamp(s.signedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
+      txt('Adopted: ' + (s.method || 'n/a') + '   ·   Device: ' + String(s.ua || '').slice(0, 90), { size: 7.5, color: gray, gap: 8 });
+      if (s.sig) { const im = await emb(s.sig), k = Math.min(180 / im.width, 40 / im.height); cp.drawImage(im, { x: 56, y: cy - 42, width: im.width * k, height: im.height * k }); }
+      if (s.ini) { const im = await emb(s.ini), k = Math.min(70 / im.width, 34 / im.height); cp.drawImage(im, { x: 260, y: cy - 40, width: im.width * k, height: im.height * k }); }
+      cy -= 56; cp.drawLine({ start: { x: 56, y: cy + 6 }, end: { x: 556, y: cy + 6 }, thickness: .5, color: rgb(.85, .86, .87) }); cy -= 8;
+    }
+    cy -= 6; txt('Event history (' + d.tz + ')', { size: 13, bold: true, gap: 18 });
+    for (const e of d.events) txt(stamp(e.t, d.tz) + '   ' + e.actor + ': ' + e.event + (e.detail ? ' - ' + e.detail : ''), { size: 7.5, gap: 11 });
+    cy -= 8;
+    txt('Each signer consented to use electronic records and signatures under the U.S. ESIGN Act and the Uniform Electronic Transactions Act.', { size: 7.5, color: gray, gap: 10 });
+    txt('The sender keeps the SHA-256 fingerprint of this signed file. Any later change to the file changes the fingerprint.', { size: 7.5, color: gray });
+    doc.setTitle(d.title + ' (signed)'); doc.setProducer('Sign Me'); doc.setModificationDate(new Date());
+    return await doc.save();
+  }
+
+  return { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned };
+})();
+</script>
+
+<script>
+{
+const qs = new URLSearchParams(location.search);
+let KEY = (qs.get('k') || '').trim();
+try { if (KEY) localStorage.setItem('signme_k', KEY); else KEY = localStorage.getItem('signme_k') || ''; } catch (e) { }
+if (qs.get('k')) history.replaceState(null, '', location.pathname);
+let ME = '', OWNER = false;
+const { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned } = GS;
+let S;
+const mk = i => ({ name: '', email: '', color: COLORS[i % COLORS.length] });
+function reset() { S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0)], active: 0, tool: null, nextF: 1 }; }
+reset();
+function blocked(msg) {
+  document.querySelectorAll('main, #bar, #tabs').forEach(x => x.hidden = true);
+  const d = document.createElement('main'); d.innerHTML = `<div class="panel" style="margin-top:8vh;max-width:520px"><h3>Sign Me</h3><p class="muted" style="margin:0">${esc(msg)}</p></div>`; document.body.append(d);
+}
+
+/* views */
+function view(v) {
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  $('#vNew').hidden = v !== 'new'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#bar').hidden = v !== 'new';
+  if (v === 'docs') loadDocs(); if (v === 'team') loadTeam();
+}
+$('#tabs').onclick = e => { const v = e.target.dataset.v; if (v) view(v); };
+
+/* signers */
+const sName = i => S.signers[i].name || 'Signer ' + (i + 1);
+function renderSigners() {
+  $('#slist').innerHTML = S.signers.map((s, i) => `<div class="srow"><span class="dot" style="background:${s.color}"></span>
+    <input class="inp" data-i="${i}" data-k="name" placeholder="Full name" value="${esc(s.name)}" aria-label="Signer ${i + 1} name">
+    <input class="inp em" data-i="${i}" data-k="email" type="email" placeholder="Email" value="${esc(s.email)}" aria-label="Signer ${i + 1} email">
+    <button class="btn" data-del="${i}" aria-label="Remove signer" ${S.signers.length < 2 ? 'disabled' : ''}>×</button></div>`).join('');
+  renderSel();
+}
+function renderSel() { $('#activeSel').innerHTML = S.signers.map((s, i) => `<option value="${i}">${esc(sName(i))}</option>`).join(''); $('#activeSel').value = S.active; }
+$('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.k) return; S.signers[+t.dataset.i][t.dataset.k] = t.value; if (t.dataset.k === 'name') { renderSel(); renderFields(); } });
+$('#slist').addEventListener('click', e => {
+  const d = e.target.dataset.del; if (d == null) return; const i = +d;
+  S.fields = S.fields.filter(f => f.signer !== i).map(f => ({ ...f, signer: f.signer > i ? f.signer - 1 : f.signer }));
+  S.signers.splice(i, 1); S.signers.forEach((s, j) => s.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields();
+});
+$('#addS').onclick = () => { S.signers.push(mk(S.signers.length)); renderSigners(); $$('#slist input[data-k=name]').pop().focus(); };
+$('#activeSel').onchange = e => { S.active = +e.target.value; };
+
+/* pdf */
+$('#openBtn').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (f.size > 15 * 1024 * 1024) { toast('PDF is over 15 MB. Compress it first.'); return; }
+  const buf = new Uint8Array(await f.arrayBuffer());
+  S.bytes = buf; S.b64 = bytesToB64(buf); S.name = f.name; S.fields = [];
+  $('#fname').textContent = f.name; if (!$('#title').value) $('#title').value = f.name.replace(/\.pdf$/i, '');
+  $$('#vNew .page').forEach(p => p.remove()); const host = $('#pages'); host.innerHTML = '<div class="loading">Rendering pages…</div>';
+  try { S.pages = await renderPdf(buf, $('#vNew')); host.innerHTML = ''; }
+  catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; }
+};
+
+/* fields */
+function setTool(t) { S.tool = t; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.page').forEach(p => p.classList.toggle('placing', !!t)); }
+$('#tools').onclick = e => { const t = e.target.dataset.t; if (!t) return; if (!S.bytes) { toast('Open a PDF first'); return; } setTool(S.tool === t ? null : t); };
+$('#vNew').addEventListener('click', e => {
+  const ov = e.target.closest('.ov'); if (!ov || !S.tool || e.target !== ov) return;
+  const p = +ov.parentNode.dataset.p, pg = S.pages[p], r = ov.getBoundingClientRect();
+  const px = (e.clientX - r.left) / r.width * pg.w, py = (e.clientY - r.top) / r.height * pg.h;
+  const add = (type, x, y) => { const [w, h] = SIZE[type]; x = Math.max(0, Math.min(pg.w - w, x)); y = Math.max(0, Math.min(pg.h - h, y));
+    S.fields.push({ id: S.nextF++, page: p, type, signer: S.active, x: x / pg.w, y: y / pg.h, w: w / pg.w, h: h / pg.h, value: '' }); };
+  if (S.tool === 'block') { const x = px - 95, y = py - 23; add('sig', x, y); add('name', x, y + 52); add('date', x + 178, y + 52); }
+  else { const [w, h] = SIZE[S.tool]; add(S.tool, px - w / 2, py - h / 2); }
+  renderFields();
+});
+function renderFields() {
+  S.pages.forEach(pg => pg.ov.innerHTML = '');
+  for (const f of S.fields) {
+    const pg = S.pages[f.page], s = S.signers[f.signer], d = document.createElement('div');
+    d.className = 'f'; d.dataset.id = f.id; d.style.setProperty('--c', s.color); place(d, f);
+    const body = f.type === 'text' ? `<input style="font-size:${fontPx(f, pg)}" value="${esc(f.value)}" placeholder="Signer fills in (or type to prefill)" aria-label="Text">`
+      : `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
+    d.innerHTML = `<div class="tab" data-drag>${LABEL[f.type]} · ${esc(sName(f.signer))}<button data-x aria-label="Remove field">×</button></div>${body}<div class="rs" data-rs></div>`;
+    pg.ov.append(d);
+  }
+}
+const F = id => S.fields.find(f => f.id == id);
+$('#vNew').addEventListener('input', e => { const d = e.target.closest('.f'); if (d && e.target.tagName === 'INPUT') F(d.dataset.id).value = e.target.value; });
+$('#vNew').addEventListener('click', e => { if (!e.target.closest('[data-x]')) return; const f = F(e.target.closest('.f').dataset.id); S.fields = S.fields.filter(x => x !== f); renderFields(); });
+$('#vNew').addEventListener('pointerdown', e => {
+  const hd = e.target.closest('[data-drag],[data-rs]'); if (!hd || e.target.closest('[data-x]')) return;
+  const d = hd.closest('.f'), f = F(d.dataset.id), r = d.parentNode.getBoundingClientRect(), rs = hd.hasAttribute('data-rs'), sx = e.clientX, sy = e.clientY, o = { ...f };
+  hd.setPointerCapture(e.pointerId); e.preventDefault();
+  const mv = ev => { const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
+    if (rs) { f.w = Math.max(.03, Math.min(1 - f.x, o.w + dx)); f.h = Math.max(.012, Math.min(1 - f.y, o.h + dy)); }
+    else { f.x = Math.max(0, Math.min(1 - f.w, o.x + dx)); f.y = Math.max(0, Math.min(1 - f.h, o.y + dy)); } place(d, f); };
+  const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); if (rs) renderFields(); };
+  hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
+});
+
+/* send */
+$('#sendBtn').onclick = async () => {
+  if (!S.bytes) { toast('Open a PDF first'); return; }
+  for (const [i, s] of S.signers.entries()) {
+    if (!s.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email.trim())) { toast(`Signer ${i + 1} needs a name and a valid email`); return; }
+    if (!S.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini'))) { toast(`${sName(i)} has no signature field`); return; }
+  }
+  const b = $('#sendBtn'); b.disabled = true; b.textContent = 'Sending…';
+  try {
+    const r = await run('adminCreate', KEY, { pdf: S.b64, fileName: S.name, title: $('#title').value.trim(), company: $('#company').value, pages: S.pages.length, sequential: $('#seq').checked, message: $('#msg').value,
+      fields: S.fields.map(({ id, page, type, signer, x, y, w, h, value }) => ({ id, page, type, signer, x, y, w, h, value })), signers: S.signers.map(s => ({ name: s.name, email: s.email })) });
+    $('#sentSub').textContent = `${r.id} · ${$('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'} You can also send each person their link by text or WhatsApp:`;
+    $('#sentLinks').innerHTML = r.links.map(l => `<div><b>${esc(l.name)}</b> <span class="muted">${esc(l.email)}</span><div class="linkbox">${esc(l.link)}</div><a class="btn sm" href="${esc(l.link)}" target="_blank" style="margin:-4px 0 12px">Sign now on this device</a></div>`).join('');
+    $('#sentM').classList.add('show');
+    reset(); setTool(null); renderSigners(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#seq').checked = false;
+  } catch (err) { toast(err.message); }
+  b.disabled = false; b.textContent = 'Send for signature';
+};
+$('#sentOk').onclick = () => $('#sentM').classList.remove('show');
+
+/* documents */
+const fmt = t => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+async function loadDocs() {
+  const v = $('#vDocs'); v.innerHTML = '<div class="loading">Loading…</div>';
+  try {
+    const list = await run('adminList', KEY);
+    if (!list.length) { v.innerHTML = '<div class="empty">Nothing sent yet.</div>'; return; }
+    v.innerHTML = list.map(d => `<div class="doc" data-id="${esc(d.id)}">
+      <div class="row"><h4 class="grow">${esc(d.title)}</h4><span class="pill ${esc(d.status)}">${esc(d.status === 'sent' ? 'out for signature' : d.status)}</span></div>
+      <div class="meta">${esc(d.company || '')} · ${esc(d.id)} · sent ${esc(fmt(d.created))}${OWNER && d.sender ? ' by ' + esc(d.sender) : ''}${d.completedAt ? ' · completed ' + esc(fmt(d.completedAt)) : ''}</div>
+      ${d.signers.map((s, i) => `<div class="sg"><div>${esc(s.name)}<small>${esc(s.email)} · ${s.status === 'signed' ? 'signed ' + esc(fmt(s.signedAt)) : s.viewedAt ? 'opened ' + esc(fmt(s.viewedAt)) : esc(s.status)}</small></div>
+        ${s.status !== 'signed' && d.status === 'sent' ? `<span class="row" style="gap:6px"><a class="btn sm" href="${esc(s.link)}" target="_blank">Sign in person</a><button class="btn sm" data-copy="${esc(s.link)}">Copy link</button></span><button class="btn sm" data-resend="${i}">Resend</button>` : '<span></span><span></span>'}</div>`).join('')}
+      <div class="row" style="margin-top:10px">
+        ${d.signedUrl ? `<a class="btn sm pri" href="${esc(d.signedUrl)}" target="_blank">Signed PDF</a>` : ''}
+        <a class="btn sm" href="${esc(d.originalUrl || '#')}" target="_blank">Original</a><a class="btn sm" href="${esc(d.folderUrl || '#')}" target="_blank">Drive folder</a>
+        ${d.status === 'finalizing' ? '<button class="btn sm pri" data-final>Finalize</button>' : ''}
+        ${d.status === 'sent' ? '<button class="btn sm" data-void>Void</button>' : ''}
+      </div>${d.signedHash ? `<div class="meta" style="margin:8px 0 0;overflow-wrap:anywhere">Signed SHA-256: ${esc(d.signedHash)}</div>` : ''}</div>`).join('');
+  } catch (err) { v.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+$('#vDocs').addEventListener('click', async e => {
+  const card = e.target.closest('.doc'); if (!card) return; const id = card.dataset.id, t = e.target;
+  try {
+    if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Link copied'); } catch (x) { toast(t.dataset.copy); } }
+    else if (t.dataset.resend != null) { t.disabled = true; await run('adminResend', KEY, id, +t.dataset.resend); toast('Email sent again'); }
+    else if (t.hasAttribute('data-void')) { if (t.dataset.sure) { await run('adminVoid', KEY, id); loadDocs(); } else { t.dataset.sure = 1; t.textContent = 'Tap again to void'; } }
+    else if (t.hasAttribute('data-final')) { t.disabled = true; t.textContent = 'Building…'; const d = await run('adminFinalData', KEY, id); const out = await buildSigned(b64ToBytes(d.pdf), d); await run('adminFinalize', KEY, id, bytesToB64(out)); toast('Completed and emailed'); loadDocs(); }
+  } catch (err) { toast(err.message); t.disabled = false; }
+});
+
+/* team */
+let COS = [];
+async function loadCompanies() {
+  try { COS = await run('adminCompanies', KEY); } catch (e) { COS = []; }
+  const sel = $('#company'), keep = sel.value;
+  sel.innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join(''); if (COS.includes(keep)) sel.value = keep;
+  $('#cList').innerHTML = COS.map((c, i) => `<div class="sg" style="grid-template-columns:minmax(0,1fr) auto"><div>${esc(c)}</div><button class="btn sm" data-crm="${i}" ${COS.length < 2 ? 'disabled' : ''}>Remove</button></div>`).join('');
+}
+$('#cAdd').onclick = async () => { const n = $('#cName').value.trim(); if (!n) return; try { await run('adminSetCompanies', KEY, COS.concat([n])); $('#cName').value = ''; loadCompanies(); toast('Company added'); } catch (e) { toast(e.message); } };
+$('#cList').addEventListener('click', async e => { const i = e.target.dataset.crm; if (i == null) return; try { await run('adminSetCompanies', KEY, COS.filter((c, j) => j != i)); loadCompanies(); } catch (x) { toast(x.message); } });
+async function loadTeam() {
+  const v = $('#tList'); v.innerHTML = '<div class="loading">Loading…</div>';
+  try { const t = await run('adminTeam', KEY);
+    v.innerHTML = t.length ? t.map(u => `<div class="sg" style="grid-template-columns:minmax(0,1fr) auto auto"><div>${esc(u.name)}<small>${esc(u.email)}</small></div>
+      <button class="btn sm" data-copy="${esc(u.link)}">Copy link</button><button class="btn sm" data-rm="${esc(u.email)}">Remove</button></div>`).join('') : '<div class="muted">No team members yet.</div>';
+  } catch (err) { v.innerHTML = esc(err.message); }
+}
+$('#tAdd').onclick = async () => {
+  try { const u = await run('adminAddSender', KEY, $('#tName').value, $('#tEmail').value); $('#tName').value = $('#tEmail').value = '';
+    try { await navigator.clipboard.writeText(u.link); toast('Added. Their personal link is copied — send it to them.'); } catch (x) { toast('Added. Copy their link from the list.'); }
+    loadTeam(); } catch (err) { toast(err.message); }
+};
+$('#tList').addEventListener('click', async e => {
+  const t = e.target;
+  if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Link copied'); } catch (x) { toast(t.dataset.copy); } }
+  if (t.dataset.rm) { if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Tap again'; return; } await run('adminRemoveSender', KEY, t.dataset.rm).catch(err => toast(err.message)); loadTeam(); }
+});
+
+renderSigners();
+if (!KEY) blocked('Open Sign Me with your personal link. Ask your manager if you do not have one.');
+else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').textContent = OWNER ? '' : ME; $('#teamTab').hidden = !OWNER; loadCompanies(); })
+  .catch(e => { if (/authorized/i.test(e.message)) { try { localStorage.removeItem('signme_k'); } catch (x) { } blocked('This link is no longer valid. Ask your manager for your personal Sign Me link.'); } else blocked(e.message); });
+}
+</script>
+</body>
+</html>
