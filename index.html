@@ -29,7 +29,20 @@
 .sg small{display:block;color:var(--mute);font-size:12px;overflow-wrap:anywhere}
 .linkbox{font:12px ui-monospace,Menlo,monospace;overflow-wrap:anywhere;background:var(--bg);padding:8px;border-radius:6px;margin:4px 0 10px}
 .empty{color:var(--mute);text-align:center;padding:40px}
+.inst{position:fixed;inset:0;z-index:200;background:rgba(15,23,30,.55);display:flex;align-items:center;justify-content:center;padding:20px}
+.inst>div{background:#fff;border-radius:16px;max-width:440px;width:100%;padding:32px 28px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.inst img{width:84px;height:84px;border-radius:20px}.inst h2{margin:14px 0 6px;font-size:24px}.inst p{color:var(--mute);margin:0 0 22px;line-height:1.5}
+.inst .big{width:100%;min-height:58px;font-size:18px;border-radius:12px}.inst .link{background:none;border:0;color:var(--mute);margin-top:14px;cursor:pointer;text-decoration:underline;font-size:14px}
+.inst .hint{background:#eef7f7;border-radius:10px;padding:14px;color:var(--ink);text-align:left;font-size:15px;line-height:1.6;margin-bottom:6px}
 </style>
+<div class="inst" id="inst" hidden><div>
+  <img src="icon-192.png" alt="">
+  <h2>Sign Me</h2>
+  <p id="instTxt">Put Sign Me on this computer with one click. An icon will appear on your desktop.</p>
+  <div class="hint" id="instHint" hidden>Look at the <b>right end of the address bar</b> at the top of this window. Click the small <b>computer icon with an arrow</b> (Install), then click <b>Install</b>.</div>
+  <button class="btn pri big" id="instBtn">Install Sign Me on this computer</button>
+  <button class="link" id="instSkip">Not now</button>
+</div></div>
 <header>
   <div class="r1">
     <div class="brand"><i></i>Sign Me</div>
@@ -472,8 +485,26 @@ $('#tList').addEventListener('click', async e => {
 renderSigners();
 if (!KEY) blocked('Open Sign Me with your personal link. Ask your manager if you do not have one.');
 else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').textContent = OWNER ? '' : ME; $('#teamTab').hidden = !OWNER; loadCompanies(); })
+
   .catch(e => { if (/authorized/i.test(e.message)) { try { localStorage.removeItem('signme_k'); } catch (x) { } blocked('This link is no longer valid. Ask your manager for your personal Sign Me link.'); } else blocked(e.message); });
 }
+/* ---------- one-click install on the computer ---------- */
+(function () {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if (standalone) return;
+  let ev = null; const box = $('#inst');
+  let seen = false; try { seen = localStorage.getItem('signme_inst') === 'done'; } catch (e) { }
+  const done = () => { try { localStorage.setItem('signme_inst', 'done'); } catch (e) { } box.hidden = true; };
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; $('#instHint').hidden = true; $('#instBtn').hidden = false; });
+  window.addEventListener('appinstalled', () => { done(); toast('Installed. Sign Me is now on your desktop.'); });
+  $('#instSkip').onclick = done;
+  $('#instBtn').onclick = async () => {
+    if (ev) { ev.prompt(); const r = await ev.userChoice; ev = null; if (r.outcome === 'accepted') done(); }
+    else { $('#instHint').hidden = false; $('#instBtn').hidden = true; $('#instTxt').hidden = true; }
+  };
+  if (!seen && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) box.hidden = false;
+})();
 </script>
 </body>
 </html>
