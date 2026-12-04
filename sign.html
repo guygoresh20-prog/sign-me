@@ -270,7 +270,7 @@ async function start() {
       <div id="codeBox" hidden><label class="fl" style="margin-top:18px">Code from the email<input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
       <button class="btn pri" id="verify" style="width:100%;margin-top:12px">Verify and open</button>
       <p style="margin:12px 0 0;font-size:13px">No email? Check spam, or <a href="#" id="again">send a new code</a>.</p></div>`);
-    const send = async () => { const b = $('#sendCode'); b.disabled = true; try { await run('signerSendCode', TOKEN); $('#codeBox').hidden = false; b.hidden = true; $('#code').focus(); toast('Code sent'); } catch (e) { toast(e.message); b.disabled = false; } };
+    const send = async () => { const b = $('#sendCode'); b.disabled = true; try { await run('signerSendCode', TOKEN); $('#codeBox').hidden = false; b.hidden = true; $('#code').focus(); toast('Code sent'); } catch (e) { if (/just sent/i.test(e.message)) { $('#codeBox').hidden = false; b.hidden = true; $('#code').focus(); toast('A code was already emailed to you. Enter it below.'); } else { toast(e.message); b.disabled = false; } } };
     $('#sendCode').onclick = send; $('#again').onclick = e => { e.preventDefault(); send(); };
     const verify = async () => { const b = $('#verify'); b.disabled = true;
       try { sess = (await run('signerVerify', TOKEN, $('#code').value, UA)).sess; await openDoc(); } catch (e) { toast(e.message); b.disabled = false; } };
