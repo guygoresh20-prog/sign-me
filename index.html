@@ -827,7 +827,7 @@ function editBox(f, d, pg) {
 /* customer information: one input per tag, fills every field with that tag */
 function syncKey(k, except) { S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
 function renderInfo() {
-  const keys = [...new Set(['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', ...S.fields.filter(f => isTxt(f) && f.key).map(f => f.key), ...Object.keys(S.info).filter(k => S.info[k])])];
+  const keys = [...new Set(['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', ...S.fields.filter(f => isTxt(f) && f.key).map(f => f.key), ...Object.keys(S.info).filter(k => S.info[k]), ...(S.fields.some(f => /Change Order|Revised|Balance/.test(f.key || '')) ? ['Contract Amount'] : [])])];
   $('#infoP').hidden = false;
   const cur = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.key;
   $('#infoF').innerHTML = keys.map(k => { const v = S.info[k] ?? (S.fields.find(f => f.key === k && f.value) || {}).value ?? '';
