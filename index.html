@@ -730,7 +730,7 @@ async function autoDetect(bytes) {
     });
     // scanned page (a picture, no text inside the PDF): the AI reads it, then each blank is snapped onto the real printed line
     const textLen = tc.items.reduce((n, it) => n + (it.str || '').trim().length, 0);
-    if (textLen < 120 && AI.on) { try {
+    if ((textLen < 120 || tc.items.filter(it => (it.str || '').trim()).length < 15) && AI.on) { try {
       const r = await run('aiPage', KEY, cv.toDataURL('image/jpeg', 0.72), $('#company').value);
       for (const a of (r.fields || [])) { const type = ['sig', 'ini', 'date', 'text', 'para'].includes(a.type) ? a.type : null; if (!type) continue;
         if (type === 'para') { const y0 = (+a.y0 || 0) * H, y1 = (+a.y1 || 0) * H, xs = Math.max(0, (+a.x0 || 0.1) * W), xe = Math.min(W, (+a.x1 || 0.9) * W); if (!(y1 > y0)) continue;
