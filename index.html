@@ -43,6 +43,12 @@
 .fold .ti input{width:18px;height:18px;accent-color:var(--acc)}.fold .ti small{display:block;color:var(--mute);font-size:12px}
 .selbar{position:sticky;bottom:12px;width:min(900px,100%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center}
 .cowarn{font-size:13px;color:#8a5a00;background:#fff4e0;border-radius:8px;padding:8px 10px;margin-top:8px}
+.lgwrap{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(1200px 600px at 50% -10%,#dff3f3 0%,#f4f7f8 55%,#eef2f4 100%)}
+.lgcard{width:min(400px,100%);background:#fff;border-radius:20px;padding:36px 30px 28px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 24px 60px rgba(15,139,141,.14);text-align:center}
+.lgcard img{width:76px;height:76px;border-radius:18px;box-shadow:0 8px 24px rgba(15,139,141,.25)}
+.lgcard h1{margin:16px 0 2px;font-size:28px;letter-spacing:-.02em}.lgcard .by{color:var(--mute);font-size:14px;margin:0 0 26px}
+.lgcard .fl{text-align:left}.lgcard .inp{min-height:48px;border-radius:10px}
+.lgfoot{position:fixed;bottom:16px;left:0;right:0;text-align:center;color:#9aa3ab;font-size:12px;z-index:31}
 .inst{position:fixed;inset:0;z-index:200;background:rgba(15,23,30,.55);display:flex;align-items:center;justify-content:center;padding:20px}
 .inst>div{background:#fff;border-radius:16px;max-width:440px;width:100%;padding:32px 28px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .inst img{width:84px;height:84px;border-radius:20px}.inst h2{margin:14px 0 6px;font-size:24px}.inst p{color:var(--mute);margin:0 0 22px;line-height:1.5}
@@ -81,6 +87,7 @@
     <h3>1. Document</h3>
     <div class="row"><button class="btn" id="openBtn">Open PDF</button><span class="muted" id="fname">No file selected</span></div>
     <label class="fl" style="margin-top:12px">Send as company<select id="company" class="inp"></select></label>
+    <img id="coLogo" alt="" style="height:56px;max-width:180px;object-fit:contain;margin-top:10px;display:block" hidden>
     <div class="cowarn" id="coWarn" hidden></div>
     <label class="fl" style="margin-top:12px">Title shown to signers<input id="title" placeholder="e.g. Kitchen remodel agreement – 123 Main St"></label>
   </div>
@@ -106,7 +113,8 @@
   <div class="panel">
     <h3>Add a team member</h3>
     <p class="muted" style="margin:0 0 12px;font-size:14px">Each person gets a personal link. Documents they send come from the company, replies and updates go to their own email, and they only see their own documents. Remove them here to cut access.</p>
-    <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto"><input class="inp" id="tName" placeholder="Name"><input class="inp" id="tEmail" type="email" placeholder="name@company.com"><button class="btn pri" id="tAdd">Add</button></div>
+    <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)"><input class="inp" id="tName" placeholder="Name"><input class="inp" id="tEmail" type="email" placeholder="name@company.com"></div>
+    <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto"><input class="inp" id="tUser" placeholder="Username, e.g. mary@goresh" autocapitalize="none"><input class="inp" id="tPass" placeholder="Password (8+ characters)"><button class="btn pri" id="tAdd">Add</button></div>
   </div>
   <div class="panel"><h3>Team</h3><div id="tList"></div></div>
   <div class="panel">
@@ -769,7 +777,7 @@ $('#tpGo').onclick = async () => {
 /* team */
 let COS = [];
 let COINFO = {};
-function coWarn() { const c = COINFO[$('#company').value]; const w = $('#coWarn');
+function coWarn() { const c = COINFO[$('#company').value]; const w = $('#coWarn'); const lg = $('#coLogo'); if (c && c.logo) { lg.src = c.logo; lg.hidden = false; } else lg.hidden = true;
   if (c && !c.connected) { w.hidden = false; w.textContent = c.email ? `Emails show "${$('#company').value}" as the sender name. The address ${c.email} is not connected yet, so they still come from the system address.` : `No email address is set for ${$('#company').value} yet. Emails show the company name, from the system address.`; }
   else w.hidden = true; }
 $('#company').addEventListener('change', coWarn);
@@ -785,26 +793,60 @@ $('#cList').addEventListener('click', async e => { const i = e.target.dataset.cr
 async function loadTeam() {
   const v = $('#tList'); v.innerHTML = '<div class="loading">Loading…</div>';
   try { const t = await run('adminTeam', KEY);
-    v.innerHTML = t.length ? t.map(u => `<div class="sg" style="grid-template-columns:minmax(0,1fr) auto auto"><div>${esc(u.name)}<small>${esc(u.email)}</small></div>
-      <button class="btn sm" data-copy="${esc(u.link)}">Copy link</button><button class="btn sm" data-rm="${esc(u.email)}">Remove</button></div>`).join('') : '<div class="muted">No team members yet.</div>';
+    v.innerHTML = t.length ? t.map(u => `<div class="sg" style="grid-template-columns:minmax(0,1fr) auto auto auto"><div>${esc(u.name)}<small>${esc(u.email)}${u.username ? ' · sign-in: <b>' + esc(u.username) + '</b>' : ' · no sign-in yet'}</small></div>
+      <button class="btn sm" data-login="${esc(u.email)}" data-user="${esc(u.username)}">${u.username ? 'Reset password' : 'Set sign-in'}</button><button class="btn sm" data-copy="${esc(u.link)}">Copy link</button><button class="btn sm" data-rm="${esc(u.email)}">Remove</button></div>`).join('') : '<div class="muted">No team members yet.</div>';
   } catch (err) { v.innerHTML = esc(err.message); }
 }
 $('#tAdd').onclick = async () => {
-  try { const u = await run('adminAddSender', KEY, $('#tName').value, $('#tEmail').value); $('#tName').value = $('#tEmail').value = '';
+  try { const un = $('#tUser').value.trim(), pw = $('#tPass').value;
+    if (un && pw.length < 8) { toast('Password needs at least 8 characters'); return; }
+    const u = await run('adminAddSender', KEY, $('#tName').value, $('#tEmail').value);
+    if (un) await run('adminSetLogin', KEY, u.email, un, pw);
+    $('#tName').value = $('#tEmail').value = $('#tUser').value = $('#tPass').value = '';
     try { await navigator.clipboard.writeText(u.link); toast('Added. Their personal link is copied — send it to them.'); } catch (x) { toast('Added. Copy their link from the list.'); }
     loadTeam(); } catch (err) { toast(err.message); }
 };
 $('#tList').addEventListener('click', async e => {
   const t = e.target;
   if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Link copied'); } catch (x) { toast(t.dataset.copy); } }
+  if (t.dataset.login) { const un = (prompt('Username (e.g. mary@goresh)', t.dataset.user || '') || '').trim(); if (!un) return; const pw = prompt('Password (at least 8 characters)'); if (!pw) return;
+    try { await run('adminSetLogin', KEY, t.dataset.login, un, pw); toast('Sign-in saved: ' + un.toLowerCase()); loadTeam(); } catch (err) { toast(err.message); } }
   if (t.dataset.rm) { if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Tap again'; return; } await run('adminRemoveSender', KEY, t.dataset.rm).catch(err => toast(err.message)); loadTeam(); }
 });
 
-renderSigners();
-if (!KEY) blocked('Open Sign Me with your personal link. Ask your manager if you do not have one.');
-else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').textContent = OWNER ? '' : ME; $('#teamTab').hidden = !OWNER; loadCompanies(); })
 
-  .catch(e => { if (/authorized/i.test(e.message)) { try { localStorage.removeItem('signme_k'); } catch (x) { } blocked('This link is no longer valid. Ask your manager for your personal Sign Me link.'); } else blocked(e.message); });
+/* ---------- sign in (username + password) ---------- */
+function showLogin(note) {
+  document.querySelectorAll('main, #bar, #tabs').forEach(x => x.hidden = true);
+  document.querySelector('header').hidden = true;
+  const d = document.createElement('div'); d.id = 'loginV'; d.className = 'lgwrap';
+  d.innerHTML = `<form class="lgcard" onsubmit="return false">
+    <img src="icon-192.png" alt="">
+    <h1>Sign Me</h1><p class="by">by Guy Goresh</p>
+    ${note ? `<p class="muted" style="margin:-12px 0 16px;font-size:14px">${esc(note)}</p>` : ''}
+    <label class="fl">Username<input id="lgU" class="inp" autocomplete="username" placeholder="mary@goresh" autocapitalize="none" spellcheck="false"></label>
+    <label class="fl" style="margin-top:12px">Password<input id="lgP" class="inp" type="password" autocomplete="current-password"></label>
+    <button class="btn pri" id="lgGo" style="width:100%;margin-top:20px;min-height:50px;border-radius:10px;font-size:16px">Sign in</button>
+  </form><div class="lgfoot">Prestige Remodeling · Target Home Remodeling · Goresh Group</div>`;
+  document.body.append(d);
+  const go = async () => { const b = $('#lgGo'); b.disabled = true;
+    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { localStorage.setItem('signme_k', r.key); } catch (x) { } location.reload(); }
+    catch (e) { toast(e.message); b.disabled = false; } };
+  $('#lgGo').onclick = go; $('#lgP').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); $('#lgU').focus();
+}
+function signOut() { try { localStorage.removeItem('signme_k'); } catch (x) { } location.href = location.pathname; }
+async function changePw() {
+  const o = prompt('Current password'); if (o == null) return;
+  const n = prompt('New password (at least 8 characters)'); if (!n) return;
+  if (prompt('Type the new password again') !== n) { toast('The two passwords did not match'); return; }
+  try { await run('changePassword', KEY, o, n); toast('Password changed'); } catch (e) { toast(e.message); }
+}
+
+renderSigners();
+if (!KEY) showLogin();
+else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').innerHTML = OWNER ? '' : `${esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; if (!OWNER) { $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; } $('#teamTab').hidden = !OWNER; loadCompanies(); })
+
+  .catch(e => { if (/authorized/i.test(e.message)) { try { localStorage.removeItem('signme_k'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
 }
 /* ---------- one-click install on the computer ---------- */
 (function () {

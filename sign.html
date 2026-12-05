@@ -399,6 +399,7 @@ async function start() {
   try {
     const o = await run('signerOpen', TOKEN, UA);
     $('#co').textContent = o.company;
+    if (o.logo) { const im = document.createElement('img'); im.src = o.logo; im.alt = ''; im.style.cssText = 'height:40px;max-width:160px;object-fit:contain;border-radius:4px'; const b = document.querySelector('.brand'); b.querySelector('i').replaceWith(im); }
     const msg = {
       signed: ['Already signed', 'You have already signed this document. The completed copy is emailed to everyone once all parties sign.'],
       voided: ['Cancelled', 'The sender cancelled this document. Contact them if you think this is a mistake.'],
