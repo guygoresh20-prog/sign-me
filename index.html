@@ -39,7 +39,7 @@
 .tpls .co button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .fold{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}
 .fold>.fh{display:flex;gap:8px;align-items:center;padding:10px 12px;background:var(--bg);cursor:pointer}
-.fold>.fh b{flex:1}.fold .ti{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:14px}
+.fold>.fh b{flex:1;font-size:15px}.fold>.fh:hover{background:#e9eef0}.fold .car{display:inline-block;width:14px;color:var(--mute)}.fold .selc{background:var(--acc);color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;margin-left:6px}.fold .ti{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:14px}
 .fold .ti input{width:18px;height:18px;accent-color:var(--acc)}.fold .ti small{display:block;color:var(--mute);font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;padding:12px;border-top:1px solid var(--line)}
 .card{position:relative;border:2px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:border-color .15s,box-shadow .15s}
@@ -726,7 +726,7 @@ $('#vDocs').addEventListener('click', async e => {
 
 
 /* templates */
-let TPL = { list: [], folders: {}, co: '', picked: [], thumbs: {}, thumbCo: '' };
+let TPL = { list: [], folders: {}, co: '', picked: [], thumbs: {}, thumbCo: '', open: new Set() };
 const coSel = () => TPL.co || $('#company').value || COS[0];
 async function loadTpls() {
   $('#tBody').innerHTML = '<div class="loading">Loading…</div>';
@@ -739,8 +739,9 @@ function renderTpls() {
   $('#tCo').innerHTML = COS.map(c => `<button data-co="${esc(c)}" class="${c === TPL.co ? 'on' : ''}">${esc(c)}</button>`).join('');
   const fs = foldersOf(TPL.co);
   $('#tBody').innerHTML = fs.length ? fs.map(fd => { const items = TPL.list.filter(t => t.company === TPL.co && (t.folder || 'General') === fd);
-    return `<div class="fold"><div class="fh"><b>📁 ${esc(fd)}</b><span class="muted" style="font-size:13px">${items.length} document${items.length === 1 ? '' : 's'}</span><button class="btn sm" data-upf="${esc(fd)}">+ Upload here</button><button class="btn sm" data-rnf="${esc(fd)}">Rename</button><button class="btn sm" data-dlf="${esc(fd)}" data-n="${items.length}">Delete folder</button></div>
-      ${items.length ? `<div class="grid">${items.map(t => { const on = TPL.picked.includes(t.id), th = TPL.thumbs[t.id];
+    const open = TPL.open.has(TPL.co + '|' + fd), sel = items.filter(t => TPL.picked.includes(t.id)).length;
+    return `<div class="fold${open ? ' open' : ''}"><div class="fh" data-tog="${esc(fd)}"><b><span class="car">${open ? '▾' : '▸'}</span> 📁 ${esc(fd)}${sel ? ` <span class="selc">${sel} selected</span>` : ''}</b><span class="muted" style="font-size:13px">${items.length} document${items.length === 1 ? '' : 's'}</span><button class="btn sm" data-upf="${esc(fd)}">+ Upload here</button><button class="btn sm" data-rnf="${esc(fd)}">Rename</button><button class="btn sm" data-dlf="${esc(fd)}" data-n="${items.length}">Delete folder</button></div>
+      ${!open ? '' : items.length ? `<div class="grid">${items.map(t => { const on = TPL.picked.includes(t.id), th = TPL.thumbs[t.id];
         return `<div class="card${on ? ' on' : ''}" data-card="${esc(t.id)}"><div class="ck">${on ? TPL.picked.indexOf(t.id) + 1 : ''}</div>
           <div class="th" ${th ? `style="background-image:url('${th}')"` : ''}>${th ? '' : 'Preview loading…'}</div>
           <div class="bd"><b>${esc(t.name)}</b>${t.desc ? `<p>${esc(t.desc)}</p>` : ''}<small class="${t.fields ? '' : 'warn'}">${t.pages} page${t.pages === 1 ? '' : 's'} · ${t.fields ? t.fields + (t.fields === 1 ? ' signing field ready' : ' signing fields ready') : 'No signing fields yet — press Set up'}</small></div>
@@ -773,7 +774,8 @@ $('#newFold').onclick = async () => { const n = (prompt('Folder name (e.g. Real 
 $('#tBody').addEventListener('click', async e => {
   const t = e.target.closest('button'), d = t ? t.dataset : {};
   try {
-    if (!t) { const c = e.target.closest('[data-card]'); if (c) { const id = c.dataset.card; TPL.picked = TPL.picked.includes(id) ? TPL.picked.filter(x => x !== id) : TPL.picked.concat(id); renderTpls(); } return; }
+    if (!t) { const h = e.target.closest('[data-tog]'); if (h) { const k = TPL.co + '|' + h.dataset.tog; TPL.open.has(k) ? TPL.open.delete(k) : TPL.open.add(k); renderTpls(); paintThumbs(); return; }
+      const c = e.target.closest('[data-card]'); if (c) { const id = c.dataset.card; TPL.picked = TPL.picked.includes(id) ? TPL.picked.filter(x => x !== id) : TPL.picked.concat(id); renderTpls(); } return; }
     if (d.pv) { const tp = TPL.list.find(x => x.id === d.pv); $('#pvT').textContent = tp.name; $('#pvB').innerHTML = '<div class="loading">Loading…</div>'; $('#pvM').classList.add('show');
       const r = await run('tplGet', KEY, d.pv), pdf = await pdfjsLib.getDocument({ data: b64ToBytes(r.pdf) }).promise; $('#pvB').innerHTML = '';
       for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i), v = pg.getViewport({ scale: 1.4 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; c.style.cssText = 'width:100%;display:block;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15)'; $('#pvB').appendChild(c); await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; } }
@@ -820,7 +822,7 @@ $('#upGo').onclick = async () => {
   }
   b.disabled = false; b.textContent = 'Upload'; $('#upM').classList.remove('show');
   if (ok) toast(`${ok} uploaded. Press "Set up" on a document to place the signature fields once — it is saved for next time.`);
-  TPL.thumbCo = TPL.co; loadTpls();
+  TPL.open.add(TPL.co + '|' + folder); TPL.thumbCo = TPL.co; loadTpls();
 };
 $('#selClear').onclick = () => { TPL.picked = []; renderTpls(); };
 $('#selUse').onclick = () => useTpls(TPL.picked.slice());
