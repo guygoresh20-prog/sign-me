@@ -681,6 +681,12 @@ async function autoDetect(bytes) {
         let st = x, gap = 0, en = x; while (x < CW && gap <= 3) { if (dark(x, yy)) { en = x; gap = 0; } else gap++; x++; }
         const len = (en - st) / SC; if (len >= 40 && (!best || len > best[1] - best[0])) best = [st / SC, en / SC, yy / SC]; }
       return best; };
+    /** A horizontal line that passes under x = cx somewhere between rows y0..y1 (points). Returns [x0, x1, y]. */
+    const lineAcross = (cx, y0, y1) => { let best = null;
+      for (let yy = Math.round(y0 * SC); yy <= Math.round(y1 * SC); yy++) { const c = Math.round(cx * SC); if (!dark(c, yy) && !dark(c - 2, yy) && !dark(c + 2, yy)) continue;
+        let a = c; while (a > 0 && (dark(a - 1, yy) || dark(a - 2, yy) || dark(a - 3, yy))) a--; let b = c; while (b < CW - 1 && (dark(b + 1, yy) || dark(b + 2, yy) || dark(b + 3, yy))) b++;
+        const len = (b - a) / SC; if (len >= 60 && (!best || len > best[1] - best[0])) best = [a / SC, b / SC, yy / SC]; }
+      return best; };
     /** "Description:" followed by several writing lines -> one Long text box whose text sits on those lines. */
     const descBlock = (r, ri) => { const lx = r.items[0].x, found = []; let y = r.y + 3;
       for (let n = 0; n < 40; n++) { const ln = lineNear(Math.max(0, lx - 40), lx + 80, y, y + 34); if (!ln) break; found.push(ln); y = ln[2] + 3; }
@@ -713,12 +719,26 @@ async function autoDetect(bytes) {
         if (k && k.key === 'Project Description' && descBlock(r, ri)) return;
         if (k) add(u.cur ? { ...k, cur: true } : k, x0, x1, u.base || r.y); else if (lab && lab.length > 1 && !SKIP.test(lab)) unknown.push({ label: lab, context: r.t.replace(/_+/g, '___').slice(0, 160), page: pn - 1, x0, x1, base: u.base || r.y, W, H });
       });
-      // labels printed UNDER a drawn line, e.g.  ________________   (line)  /  Owner Signature   Date
+      // labels printed UNDER a drawn line, e.g.  ________________ / (Customer's Name)   or   ______ / Owner Signature   Date
       if (!runs.length) { let i = 0; r.t.split(/(\s{2,})/).forEach(seg => { const st = i; i += seg.length; const lab = seg.trim(); if (!lab || lab.length > 40) return;
-        if (lab.split(/\s+/).length > 4) return; const k = kind(lab.replace(/[:#\s]+$/, '')); if (!k || !(k.type === 'sig' || k.type === 'date?' || k.type === 'ini' || (k.key === 'Full Name' && /name/i.test(lab)))) return;
-        const sx = r.xs[st]; const ln = lineNear(sx - 30, sx + 20, r.y - r.fs - 14, r.y - r.fs + 1);
-        if (ln && ln[0] <= sx + 20) add(k, ln[0] + 2, ln[1], ln[2] - 1); }); }
+        const clean = lab.replace(/^[(\[]|[)\]]$/g, '').replace(/[:#\s]+$/, '');
+        if (clean.split(/\s+/).length > 4) return; const k = kind(clean);
+        if (!k || !(k.type === 'sig' || k.type === 'date?' || k.type === 'ini' || k.key === 'Property Address' || k.key === 'City, State, ZIP' || k.key === 'Phone' || k.key === 'Email' || (k.key === 'Full Name' && /name/i.test(clean)))) return;
+        const sx = r.xs[st], ex = r.xs[st + lab.length] || sx + 40, cx = (sx + ex) / 2;
+        const ln = lineAcross(cx, r.y - r.fs - 16, r.y - r.fs + 1) || lineNear(sx - 30, sx + 20, r.y - r.fs - 14, r.y - r.fs + 1);
+        if (ln) add(k, ln[0] + 2, ln[1], ln[2] - 1); }); }
     });
+    // a block of empty writing lines (no label) -> one Long text box for the description
+    if (!fields.some(f => f.type === 'para')) {
+      const block = []; let prev = null;
+      for (let yy = 30; yy < H - 30; yy += 1) { const ln = lineAcross(W / 2, yy, yy); if (!ln || ln[1] - ln[0] < W * 0.55) continue; if (prev && ln[2] - prev[2] < 4) continue;
+        const textOn = rows.some(q => q.y > (prev ? prev[2] : ln[2] - 30) + 2 && q.y < ln[2] - 2 && q.t.replace(/[_\s;:.]/g, '').length > 2);
+        if (prev && (ln[2] - prev[2] > 40 || textOn)) { if (block.length >= 4) break; block.length = 0; }
+        block.push(ln); prev = ln; }
+      if (block.length >= 4) { const g = block.slice(1).map((l, i) => l[2] - block[i][2]).sort((a, b) => a - b)[Math.floor((block.length - 1) / 2)];
+        const x0 = Math.min(...block.map(l => l[0])), x1 = Math.max(...block.map(l => l[1])), top = block[0][2] - g * 0.9, bottom = block[block.length - 1][2] + 2;
+        if (!fields.some(o => o.y < bottom && top < o.y + o.h)) fields.push({ page: pn - 1, type: 'para', signer: 0, x: x0, y: top, w: x1 - x0, h: bottom - top, key: 'Project Description', base: bottom, ls: block.map(l => +(l[2] - top).toFixed(2)), lg: +g.toFixed(2), fb: +(block[0][2] - top - 3).toFixed(2) }); }
+    }
     const sigs = fields.filter(o => o.type === 'sig');
     fields.forEach(f => { if (f.type === 'date?') { f.type = sigs.some(o => Math.abs(o.base - f.base) < 160) ? 'date' : 'text'; f.key = f.type === 'text' ? 'Contract Date' : ''; } });
     fields.forEach(f => out.push({ page: f.page, type: f.type, signer: 0, x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H, value: '', fs: 0, key: f.key, ...(f.cur ? { cur: true } : {}), ...(f.ls ? { ls: f.ls, lg: f.lg, fb: f.fb, cont: true } : {}) }));
