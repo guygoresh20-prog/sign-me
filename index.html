@@ -715,7 +715,10 @@ async function autoDetect(bytes) {
         lab = lab.split(/\s{2,}/).pop().replace(/[:#\s]+$/, '');
         const x0 = u.x0 !== undefined ? u.x0 : r.xs[u.a], x1 = u.x1 !== undefined ? u.x1 : r.xs[u.b];
         if (!lab) { const below = rows[ri + 1]; if (below && below.y - r.y < 22 && below.t) { let s2 = ''; below.t.split('').forEach((c, i) => { const x = below.xs[i]; if (x >= x0 - 6 && x <= x1 + 6) s2 += c; }); lab = s2.trim(); } }
-        const k = kind(lab);
+        const after = r.t.slice(u.b, u.b + 40); let k = kind(lab);
+        if (/^\s*\$?\s*\(the\s*["“]?(releasing party|owner|homeowner|customer|client|buyer|purchaser)/i.test(after)) k = { key: 'Full Name' };
+        else if (/^\s*\(the\s*["“]?payment/i.test(after) || (k && k.key === 'Contract Amount' && /check\s*#|the\s*["“]?payment/i.test(r.t))) k = { key: 'Payments Received', cur: true };
+        if (k && k.type === 'date?' && /(remodel|construction|contractor|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home|company|representative)[^:]{0,30}:/i.test(r.t) && !/customer|owner|client|buyer|tenant/i.test(r.t)) return;
         if (k && k.key === 'Project Description' && descBlock(r, ri)) return;
         if (k) add(u.cur ? { ...k, cur: true } : k, x0, x1, u.base || r.y); else if (lab && lab.length > 1 && !SKIP.test(lab)) unknown.push({ label: lab, context: r.t.replace(/_+/g, '___').slice(0, 160), page: pn - 1, x0, x1, base: u.base || r.y, W, H });
       });
@@ -761,7 +764,7 @@ async function autoDetect(bytes) {
   }
   // AI (when connected) names the blanks the built-in rules could not. It only sees the printed labels.
   if (AI.on && unknown.length) { try { const r = await run('aiFields', KEY, unknown.map(u => ({ label: u.label, context: u.context })));
-    (r.fields || []).forEach(a => { const u = unknown[a.i]; if (!u || !a.type || a.type === 'skip') return; const type = a.type === 'date' ? 'date' : a.type === 'sig' ? 'sig' : a.type === 'ini' ? 'ini' : 'text';
+    (r.fields || []).forEach(a => { const u = unknown[a.i]; if (!u || !a.type || a.type === 'skip') return; if (a.type === 'ini' && !/initial/i.test(u.label + ' ' + u.context)) return; const type = a.type === 'date' ? 'date' : a.type === 'sig' ? 'sig' : a.type === 'ini' ? 'ini' : 'text';
       const w = type === 'sig' ? Math.min(Math.max(u.x1 - u.x0, 120), 230) : type === 'ini' ? 64 : Math.max(u.x1 - u.x0, 60), h = type === 'sig' ? 34 : type === 'ini' ? 30 : 18, top = u.base - h + (type === 'text' || type === 'date' ? 4 : 4);
       if (out.some(o => o.page === u.page && Math.abs(o.y * u.H - top) < 10 && u.x0 < (o.x + o.w) * u.W && o.x * u.W < u.x0 + w)) return;
       out.push({ page: u.page, type, signer: a.signer === 'additional' ? 1 : 0, x: u.x0 / u.W, y: top / u.H, w: w / u.W, h: h / u.H, value: '', fs: 0, key: type === 'text' ? (/^(Contract Amount)?$/.test(a.key || '') && /receipt|payment/i.test(u.context) ? 'Payments Received' : (a.key || '')) : '', ai: true }); }); } catch (e) { } }
