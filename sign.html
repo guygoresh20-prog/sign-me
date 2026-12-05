@@ -197,18 +197,26 @@ const GS = (() => {
       const lines = wrapAll(text, size, w - PAD * 2, measure), cap = Math.max(1, Math.floor((h - fb - size * 0.25) / lh) + 1);
       return { lines, cap };
     };
-    let size, lh, fb;
-    if (opts.lg) { lh = opts.lg; fb = opts.fb || lh * 0.85; size = opts.fs || Math.max(MIN, Math.min(11, lh * 0.72)); }
-    else { size = opts.fs || 11; lh = size * 1.28; fb = PAD + size * 0.8; }
-    let r = fit(size, lh, fb);
+    let size, lh, fb, ls = null;
+    // printed writing lines: every text baseline sits just above its own line, clear of descenders
+    const clear = sz => Math.max(2, sz * 0.24 + 1.2);
+    if (opts.ls && opts.ls.length) { ls = opts.ls.filter(v => v > 0 && v <= h + 1); }
+    else if (opts.lg) { ls = []; const first = (opts.fb || opts.lg * 0.85 - 3) + 3; for (let y = first; y <= h + 1; y += opts.lg) ls.push(y); }
+    if (ls && ls.length) {
+      const gaps = ls.slice(1).map((v, i) => v - ls[i]).sort((a, b) => a - b); lh = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (opts.lg || 18);
+      size = opts.fs || Math.max(MIN, Math.min(11, lh * 0.62)); fb = ls[0] - clear(size);
+    }
+    else { ls = null; size = opts.fs || 11; lh = size * 1.28; fb = PAD + size * 0.8; }
+    const fitL = sz => { const lines = wrapAll(text, sz, w - PAD * 2, measure); return { lines, cap: ls.length }; };
+    let r = ls ? fitL(size) : fit(size, lh, fb);
     const floor = opts.cont ? 10 : MIN;   // when text may continue on a new page, keep it readable instead of shrinking
     if (!opts.fs) while (r.lines.length > r.cap && size > floor) {
-      size = Math.max(floor, size - 0.25); if (!opts.lg) { lh = size * 1.28; fb = PAD + size * 0.8; } r = fit(size, lh, fb);
+      size = Math.max(floor, size - 0.25); if (ls) { r = fitL(size); continue; } lh = size * 1.28; fb = PAD + size * 0.8; r = fit(size, lh, fb);
     }
     const hang = r.lines.hang || {}, rows = [], over = [];
     r.lines.forEach((ln, i) => {
       const t = ln.replace('\u0000', '');
-      if (i < r.cap) rows.push({ t, x: PAD + (hang[i] || 0), y: fb + i * lh });
+      if (i < r.cap) rows.push({ t, x: PAD + (hang[i] || 0), y: ls ? ls[i] - clear(size) : fb + i * lh });
       else over.push(ln);
     });
     while (over.length && !over[over.length - 1]) over.pop();
@@ -217,7 +225,7 @@ const GS = (() => {
   let _cx = null;
   /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
   const measureCanvas = (t, size) => { _cx = _cx || document.createElement('canvas').getContext('2d'); _cx.font = size + 'px Helvetica, Arial, sans-serif'; return _cx.measureText(t).width; };
-  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, cont: !!f.cont });
+  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont });
   /** Draws a field's text as HTML lines inside its box, positioned exactly as in the PDF. */
   function textHtml(f, pg, value) {
     const L = layout(value, f.w * pg.w, f.h * pg.h, optsOf(f), measureCanvas), k = 100 / pg.w;
@@ -234,7 +242,7 @@ const GS = (() => {
     const mids = ys.map(r => (r.s + r.e) / 2 / sx); if (mids.length < 2) return null;
     const gaps = mids.slice(1).map((m, i) => m - mids[i]).sort((a, b) => a - b), lg = gaps[Math.floor(gaps.length / 2)];
     if (lg < 8 || lg > 60) return null;
-    return { lg: +lg.toFixed(2), fb: +(mids[0] - 3).toFixed(2), count: mids.length };
+    return { lg: +lg.toFixed(2), fb: +(mids[0] - 3).toFixed(2), ls: mids.map(v => +v.toFixed(2)), count: mids.length };
   }
 
   /* ---- signature pad ---- */

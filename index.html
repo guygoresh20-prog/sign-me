@@ -50,6 +50,7 @@
 .card .bd{padding:10px 12px 6px;flex:1}.card .bd b{display:block;font-size:15px;line-height:1.3}.card .bd p{margin:4px 0 0;font-size:13px;color:var(--mute);line-height:1.35}
 .card .bd small{display:block;margin-top:6px;font-size:12px;color:var(--mute)}.card .bd small.warn{color:#a15c00}
 .card .ac{display:flex;gap:4px;padding:6px 8px 10px;flex-wrap:wrap}.card .ac button{flex:1;min-height:32px;padding:0 6px;font-size:12px}
+.warnbox{margin-top:10px;background:#fff4e5;border:1px solid #f3c98b;color:#7a4b00;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5}
 .upl{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.upl b{font-size:13px;color:var(--mute);display:block;margin-bottom:6px}
 .selbar{position:sticky;bottom:12px;width:min(900px,100%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center}
 .cowarn{font-size:13px;color:#8a5a00;background:#fff4e0;border-radius:8px;padding:8px 10px;margin-top:8px}
@@ -97,6 +98,10 @@
     <h3>Customer information <span class="muted" style="font-weight:400;font-size:13px">— optional, fill it first and the documents fill themselves</span></h3>
     <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It goes into every matching place in every document you open.</p>
     <div class="info" id="infoF"></div>
+    <div id="calcWarn" class="warnbox" hidden></div>
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="pasteBtn">📋 Paste a lead card or text</button><span class="muted" style="font-size:13px" id="aiNote"></span></div>
+    <div id="pasteBox" hidden style="margin-top:8px"><textarea class="inp" id="pasteT" rows="5" placeholder="Paste the lead card, email or any text with the customer's details"></textarea>
+      <div class="row" style="margin-top:6px;gap:8px"><button class="btn sm pri" id="pasteGo">Fill in the details</button><button class="btn sm" id="pasteX">Close</button></div></div>
   </div>
   <div class="panel">
     <h3>1. Document</h3>
@@ -328,18 +333,26 @@ const GS = (() => {
       const lines = wrapAll(text, size, w - PAD * 2, measure), cap = Math.max(1, Math.floor((h - fb - size * 0.25) / lh) + 1);
       return { lines, cap };
     };
-    let size, lh, fb;
-    if (opts.lg) { lh = opts.lg; fb = opts.fb || lh * 0.85; size = opts.fs || Math.max(MIN, Math.min(11, lh * 0.72)); }
-    else { size = opts.fs || 11; lh = size * 1.28; fb = PAD + size * 0.8; }
-    let r = fit(size, lh, fb);
+    let size, lh, fb, ls = null;
+    // printed writing lines: every text baseline sits just above its own line, clear of descenders
+    const clear = sz => Math.max(2, sz * 0.24 + 1.2);
+    if (opts.ls && opts.ls.length) { ls = opts.ls.filter(v => v > 0 && v <= h + 1); }
+    else if (opts.lg) { ls = []; const first = (opts.fb || opts.lg * 0.85 - 3) + 3; for (let y = first; y <= h + 1; y += opts.lg) ls.push(y); }
+    if (ls && ls.length) {
+      const gaps = ls.slice(1).map((v, i) => v - ls[i]).sort((a, b) => a - b); lh = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (opts.lg || 18);
+      size = opts.fs || Math.max(MIN, Math.min(11, lh * 0.62)); fb = ls[0] - clear(size);
+    }
+    else { ls = null; size = opts.fs || 11; lh = size * 1.28; fb = PAD + size * 0.8; }
+    const fitL = sz => { const lines = wrapAll(text, sz, w - PAD * 2, measure); return { lines, cap: ls.length }; };
+    let r = ls ? fitL(size) : fit(size, lh, fb);
     const floor = opts.cont ? 10 : MIN;   // when text may continue on a new page, keep it readable instead of shrinking
     if (!opts.fs) while (r.lines.length > r.cap && size > floor) {
-      size = Math.max(floor, size - 0.25); if (!opts.lg) { lh = size * 1.28; fb = PAD + size * 0.8; } r = fit(size, lh, fb);
+      size = Math.max(floor, size - 0.25); if (ls) { r = fitL(size); continue; } lh = size * 1.28; fb = PAD + size * 0.8; r = fit(size, lh, fb);
     }
     const hang = r.lines.hang || {}, rows = [], over = [];
     r.lines.forEach((ln, i) => {
       const t = ln.replace('\u0000', '');
-      if (i < r.cap) rows.push({ t, x: PAD + (hang[i] || 0), y: fb + i * lh });
+      if (i < r.cap) rows.push({ t, x: PAD + (hang[i] || 0), y: ls ? ls[i] - clear(size) : fb + i * lh });
       else over.push(ln);
     });
     while (over.length && !over[over.length - 1]) over.pop();
@@ -348,7 +361,7 @@ const GS = (() => {
   let _cx = null;
   /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
   const measureCanvas = (t, size) => { _cx = _cx || document.createElement('canvas').getContext('2d'); _cx.font = size + 'px Helvetica, Arial, sans-serif'; return _cx.measureText(t).width; };
-  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, cont: !!f.cont });
+  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont });
   /** Draws a field's text as HTML lines inside its box, positioned exactly as in the PDF. */
   function textHtml(f, pg, value) {
     const L = layout(value, f.w * pg.w, f.h * pg.h, optsOf(f), measureCanvas), k = 100 / pg.w;
@@ -365,7 +378,7 @@ const GS = (() => {
     const mids = ys.map(r => (r.s + r.e) / 2 / sx); if (mids.length < 2) return null;
     const gaps = mids.slice(1).map((m, i) => m - mids[i]).sort((a, b) => a - b), lg = gaps[Math.floor(gaps.length / 2)];
     if (lg < 8 || lg > 60) return null;
-    return { lg: +lg.toFixed(2), fb: +(mids[0] - 3).toFixed(2), count: mids.length };
+    return { lg: +lg.toFixed(2), fb: +(mids[0] - 3).toFixed(2), ls: mids.map(v => +v.toFixed(2)), count: mids.length };
   }
 
   /* ---- signature pad ---- */
@@ -597,22 +610,29 @@ $('#vNew').addEventListener('click', e => {
   const add = (type, x, y) => { const [w, h] = SIZE[type]; x = Math.max(0, Math.min(pg.w - w, x)); y = Math.max(0, Math.min(pg.h - h, y));
     S.fields.push({ id: S.nextF++, page: p, type, signer: S.active, x: x / pg.w, y: y / pg.h, w: w / pg.w, h: h / pg.h, value: '', fs: 0, key: '' }); };
   if (S.tool === 'block') { const x = px - 95, y = py - 23; add('sig', x, y); add('name', x, y + 52); add('date', x + 178, y + 52); }
-  else { const [w, h] = SIZE[S.tool]; add(S.tool, px - w / 2, S.tool === 'para' ? py - 10 : py - h / 2); if (S.tool === 'text' || S.tool === 'para') { S.sel = S.nextF - 1; setTool(null); } }
+  else { const [w, h] = SIZE[S.tool]; add(S.tool, px - w / 2, S.tool === 'para' ? py - 10 : py - h / 2); if (S.tool === 'para') autoLines(S.fields[S.fields.length - 1]); if (S.tool === 'text' || S.tool === 'para') { S.sel = S.nextF - 1; setTool(null); } }
   renderFields();
 });
 
 /* ---------- automatic field detection: finds blanks like "Name: ______" and places the right field ---------- */
 async function autoDetect(bytes) {
   if (window.__pdfjsReady) await window.__pdfjsReady;
-  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [];
-  const SKIP = /contractor|company|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg/i;
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [], unknown = [];
+  const SKIP = /contractor|company|landlord|lessor|management|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg/i;
   const kind = l => { l = l.toLowerCase();
     if (!l || SKIP.test(l)) return null;
     if (/initial/.test(l)) return { type: 'ini' }; if (/sign/.test(l)) return { type: 'sig' }; if (/\bdate\b|dated/.test(l)) return { type: 'date?' };
     if (/e-?mail/.test(l)) return { key: 'Email' }; if (/phone|\btel\b|cell|mobile/.test(l)) return { key: 'Phone' };
     if (/city|zip|state/.test(l)) return { key: 'City, State, ZIP' }; if (/address|property|job ?site|location|premises/.test(l)) return { key: 'Property Address' };
     if (/first name/.test(l)) return { key: 'First Name' }; if (/last name/.test(l)) return { key: 'Last Name' };
-    if (/down payment|deposit/.test(l)) return { key: 'Down Payment' }; if (/amount|price|total|contract sum/.test(l)) return { key: 'Contract Amount' };
+    if (/security deposit/.test(l)) return { key: 'Security Deposit' }; if (/down payment|deposit/.test(l)) return { key: 'Down Payment' };
+    if (/revised|new contract|adjusted (contract|total)/.test(l)) return { key: 'Revised Contract Amount' };
+    if (/balance|amount due|remaining/.test(l)) return { key: 'Balance Due' };
+    if (/change order (amount|price|total|cost)|deduct|credit|additional (charge|cost)/.test(l)) return { key: 'Change Order Amount' };
+    if (/payments? (received|made)|paid to date|amount paid|received/.test(l)) return { key: 'Payments Received' };
+    if (/monthly rent|rent amount|^rent\b/.test(l)) return { key: 'Rent Amount' };
+    if (/lease (start|begin)|commenc|start date/.test(l)) return { key: 'Lease Start' }; if (/lease end|terminat|end date|expir/.test(l)) return { key: 'Lease End' };
+    if (/amount|price|total|contract sum/.test(l)) return { key: 'Contract Amount' };
     if (/description|scope|work to be/.test(l)) return { key: 'Project Description' };
     if (/name|customer|client|owner|buyer|tenant|purchaser|print/.test(l)) return { key: 'Full Name' };
     return null; };
@@ -635,7 +655,7 @@ async function autoDetect(bytes) {
       else { w = Math.max(tw, 60); h = 18; top = base - 14; }
       x0 = Math.max(4, Math.min(W - w - 4, x0)); top = Math.max(2, Math.min(H - h - 2, top));
       if (fields.some(o => Math.abs(o.y - top) < 10 && x0 < o.x + o.w && o.x < x0 + w)) return;
-      fields.push({ page: pn - 1, type: f.type || 'text', signer: 0, x: x0, y: top, w, h, key: f.key || '', base }); };
+      fields.push({ page: pn - 1, type: f.type || 'text', signer: 0, x: x0, y: top, w, h, key: f.key || '', base, cur: !!f.cur }); };
     // printed (drawn) lines: render the page and look for dark horizontal runs
     const SC = 2, cv = document.createElement('canvas'); cv.width = Math.ceil(W * SC); cv.height = Math.ceil(H * SC);
     const cx = cv.getContext('2d', { willReadFrequently: true }); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
@@ -649,16 +669,26 @@ async function autoDetect(bytes) {
         let st = x, gap = 0, en = x; while (x < CW && gap <= 3) { if (dark(x, yy)) { en = x; gap = 0; } else gap++; x++; }
         const len = (en - st) / SC; if (len >= 40 && (!best || len > best[1] - best[0])) best = [st / SC, en / SC, yy / SC]; }
       return best; };
+    /** "Description:" followed by several writing lines -> one Long text box whose text sits on those lines. */
+    const descBlock = (r, ri) => { const lx = r.items[0].x, found = []; let y = r.y + 3;
+      for (let n = 0; n < 40; n++) { const ln = lineNear(Math.max(0, lx - 40), lx + 80, y, y + 34); if (!ln) break; found.push(ln); y = ln[2] + 3; }
+      if (found.length < 2) { found.length = 0; for (let j = ri + 1; j < rows.length && rows[j].y - (found.length ? found[found.length - 1][2] : r.y) < 36; j++) { const q = rows[j]; if (!/^\s*_{8,}\s*$/.test(q.t)) break; found.push([q.xs[0], q.xs[q.t.length], q.y + 1]); } }
+      if (found.length < 2) return false;
+      const x0 = Math.min(...found.map(l => l[0])), x1 = Math.max(...found.map(l => l[1])), gaps = found.slice(1).map((l, i) => l[2] - found[i][2]).sort((p, q) => p - q), g = gaps[Math.floor(gaps.length / 2)];
+      const top = Math.max(r.y + 2, found[0][2] - g * 0.9), bottom = found[found.length - 1][2] + 2;
+      if (fields.some(o => o.y < bottom && top < o.y + o.h && o.x < x1 && x0 < o.x + o.w)) return false;
+      fields.push({ page: pn - 1, type: 'para', signer: 0, x: x0, y: top, w: x1 - x0, h: bottom - top, key: 'Project Description', base: bottom, ls: found.map(l => +(l[2] - top).toFixed(2)), lg: +g.toFixed(2), fb: +(found[0][2] - top - 3).toFixed(2) });
+      return true; };
     rows.forEach((r, ri) => {
       const runs = []; let m; const re = /_{4,}/g; while ((m = re.exec(r.t))) runs.push({ a: m.index, b: m.index + m[0].length });
       // "Label:" followed by a drawn line or empty space
-      const re2 = /([A-Za-z][A-Za-z #.'()/&-]{1,40}):(\s*)(?=\S|$)/g;
+      const re2 = /([A-Za-z][A-Za-z #.'()/&-]{1,40}):(\s*\$?)(?=\S|$)/g;
       while ((m = re2.exec(r.t))) { if (m[0] === '') { re2.lastIndex++; continue; }
-        const a = m.index + m[1].length + 1, rest = r.t.slice(a), nx = rest.search(/\S/), b = nx < 0 ? r.t.length : a + nx;
+        const a = m.index + m[1].length + 1 + (m[2].includes('$') ? m[2].indexOf('$') + 1 : 0), rest = r.t.slice(a), nx = rest.search(/\S/), b = nx < 0 ? r.t.length : a + nx;
         if (runs.some(u => u.a <= b && u.b >= a) || (nx >= 0 && rest[nx] === '_')) continue;
         const lx = r.xs[a] + 2, nextX = nx < 0 ? W - 20 : r.xs[b] - 4;
         const ln = lineNear(lx, Math.min(lx + 40, nextX), r.y - 2, r.y + 6);
-        if (ln) runs.push({ a, b, x0: ln[0] + 2, x1: Math.min(ln[1], nextX), lab: m[1], base: Math.min(r.y, ln[2] - 1) });
+        if (ln) runs.push({ a, b, x0: ln[0] + 2, x1: Math.min(ln[1], nextX), lab: m[1], base: Math.min(r.y, ln[2] - 1), cur: m[2].includes('$') });
         else if (nextX - lx >= 80 && m[1].trim().split(/\s+/).length <= 4 && !/notice|warning|attention|important|certif|agree|acknowledg|terms|note\b/i.test(m[1])) runs.push({ a, b, x0: lx + 4, x1: nx < 0 ? Math.min(lx + 260, W - 40) : nextX, lab: m[1] });
       }
       let prev = 0;
@@ -667,7 +697,9 @@ async function autoDetect(bytes) {
         lab = lab.split(/\s{2,}/).pop().replace(/[:#\s]+$/, '');
         const x0 = u.x0 !== undefined ? u.x0 : r.xs[u.a], x1 = u.x1 !== undefined ? u.x1 : r.xs[u.b];
         if (!lab) { const below = rows[ri + 1]; if (below && below.y - r.y < 22 && below.t) { let s2 = ''; below.t.split('').forEach((c, i) => { const x = below.xs[i]; if (x >= x0 - 6 && x <= x1 + 6) s2 += c; }); lab = s2.trim(); } }
-        const k = kind(lab); if (k) add(k, x0, x1, u.base || r.y);
+        const k = kind(lab);
+        if (k && k.key === 'Project Description' && descBlock(r, ri)) return;
+        if (k) add(u.cur ? { ...k, cur: true } : k, x0, x1, u.base || r.y); else if (lab && lab.length > 1 && !SKIP.test(lab)) unknown.push({ label: lab, context: r.t.replace(/_+/g, '___').slice(0, 160), page: pn - 1, x0, x1, base: u.base || r.y, W, H });
       });
       // labels printed UNDER a drawn line, e.g.  ________________   (line)  /  Owner Signature   Date
       if (!runs.length) { let i = 0; r.t.split(/(\s{2,})/).forEach(seg => { const st = i; i += seg.length; const lab = seg.trim(); if (!lab || lab.length > 40) return;
@@ -677,11 +709,20 @@ async function autoDetect(bytes) {
     });
     const sigs = fields.filter(o => o.type === 'sig');
     fields.forEach(f => { if (f.type === 'date?') { f.type = sigs.some(o => Math.abs(o.base - f.base) < 160) ? 'date' : 'text'; f.key = f.type === 'text' ? 'Contract Date' : ''; } });
-    fields.forEach(f => out.push({ page: f.page, type: f.type, signer: 0, x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H, value: '', fs: 0, key: f.key }));
+    fields.forEach(f => out.push({ page: f.page, type: f.type, signer: 0, x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H, value: '', fs: 0, key: f.key, ...(f.cur ? { cur: true } : {}), ...(f.ls ? { ls: f.ls, lg: f.lg, fb: f.fb, cont: true } : {}) }));
   }
+  // AI (when connected) names the blanks the built-in rules could not. It only sees the printed labels.
+  if (AI.on && unknown.length) { try { const r = await run('aiFields', KEY, unknown.map(u => ({ label: u.label, context: u.context })));
+    (r.fields || []).forEach(a => { const u = unknown[a.i]; if (!u || !a.type || a.type === 'skip') return; const type = a.type === 'date' ? 'date' : a.type === 'sig' ? 'sig' : a.type === 'ini' ? 'ini' : 'text';
+      const w = type === 'sig' ? Math.min(Math.max(u.x1 - u.x0, 120), 230) : type === 'ini' ? 64 : Math.max(u.x1 - u.x0, 60), h = type === 'sig' ? 34 : type === 'ini' ? 30 : 18, top = u.base - h + (type === 'text' || type === 'date' ? 4 : 4);
+      if (out.some(o => o.page === u.page && Math.abs(o.y * u.H - top) < 10 && u.x0 < (o.x + o.w) * u.W && o.x * u.W < u.x0 + w)) return;
+      out.push({ page: u.page, type, signer: a.signer === 'additional' ? 1 : 0, x: u.x0 / u.W, y: top / u.H, w: w / u.W, h: h / u.H, value: '', fs: 0, key: type === 'text' ? (a.key || '') : '', ai: true }); }); } catch (e) { } }
   return out;
 }
-const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Project Description'];
+/** Long text: finds the printed lines under the box and sits the text on them (unless turned off for this box). */
+function autoLines(f) { if (!f || f.type !== 'para' || f.nl) return; const pg = S.pages[f.page]; if (!pg) return; const r = detectLines(f, pg);
+  if (r && r.count >= 2) { f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; } else { f.lg = 0; f.fb = 0; f.ls = null; } }
+const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Project Description', 'Rent Amount', 'Security Deposit', 'Lease Start', 'Lease End'];
 const isTxt = f => f.type === 'text' || f.type === 'para';
 function renderFields() {
   S.pages.forEach(pg => pg.ov.innerHTML = '');
@@ -710,7 +751,7 @@ function editBox(f, d, pg) {
   const sizes = [0, 7, 8, 9, 10, 11, 12, 14, 16].map(v => `<option value="${v}" ${(+f.fs || 0) === v ? 'selected' : ''}>${v ? v + ' pt' : 'Auto size'}</option>`).join('');
   bar.innerHTML = `<select data-o="fs" aria-label="Font size">${sizes}</select>
     <select data-o="key" aria-label="Fill from"><option value="">Fill from: nothing</option>${KEYS.map(k => `<option ${f.key === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}<option value="__c">Custom…</option>${f.key && !KEYS.includes(f.key) ? `<option selected>${esc(f.key)}</option>` : ''}</select>
-    ${f.type === 'para' ? `<button class="btn sm" data-o="lines">${f.lg ? 'Lines: on' : 'Align to document lines'}</button><label><input type="checkbox" data-o="cont" ${f.cont ? 'checked' : ''}>Continue on extra page if needed</label>` : ''}
+    ${f.type === 'para' && AI.on ? `<button class="btn sm" data-o="ai">✨ Write with AI</button>` : ''}${f.type === 'para' ? `<button class="btn sm" data-o="lines">${f.lg ? 'Lines: on' : 'Align to document lines'}</button><label><input type="checkbox" data-o="cont" ${f.cont ? 'checked' : ''}>Continue on extra page if needed</label>` : ''}
     ${f._over ? '<span class="warn">Text does not fit</span>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
   d.parentNode.append(bar);
   bar.addEventListener('pointerdown', e => e.stopPropagation());
@@ -719,27 +760,87 @@ function editBox(f, d, pg) {
     if (o === 'cont') f.cont = e.target.checked;
     if (o === 'key') { let k = e.target.value; if (k === '__c') { k = (prompt('Name this information (e.g. Unit Number)') || '').trim(); } f.key = k; if (k && S.info[k] != null) f.value = S.info[k]; renderInfo(); }
     renderFields(); };
-  bar.onclick = e => { const o = e.target.dataset.o;
+  bar.onclick = async e => { const o = e.target.dataset.o;
     if (o === 'done') { S.sel = null; renderFields(); }
-    if (o === 'lines') { if (f.lg) { f.lg = 0; f.fb = 0; } else { const r = detectLines(f, pg); if (!r) { toast('No printed lines found inside this box. Make the box cover the lines.'); return; } f.lg = r.lg; f.fb = r.fb; toast(`Found ${r.count} lines. The text now sits on them.`); } renderFields(); }
+    if (o === 'ai') { const ins = prompt('What should this text say? (e.g. "Customer cancelled the exterior painting. Original contract $17,366, $1,000 down payment kept, deduct $16,366.")'); if (!ins) return;
+      toast('Writing…'); try { const a = await run('aiWrite', KEY, ins, $('#title').value || 'Change Order', $('#company').value);
+        f.value = String(a.text || '').trim(); const am = a.amounts || {}, put = (k, n) => { if (n != null && !isNaN(+n) && !S.info[k]) { S.info[k] = fmtMoney(+n); syncKey(k); } };
+        put('Contract Amount', am.original); put('Change Order Amount', am.change); put('Payments Received', am.paid); calcMoney(); autoLines(f); renderInfo(); renderFields();
+        toast('Done. Read it carefully before sending.' + (a.missing && a.missing.length ? ' Still needed: ' + a.missing.join(', ') : '')); } catch (err) { toast(err.message); } return; }
+    if (o === 'lines') { if (f.lg) { f.lg = 0; f.fb = 0; f.ls = null; f.nl = true; } else { f.nl = false; const r = detectLines(f, pg); if (!r) { toast('No printed lines found inside this box. Make the box cover the lines.'); return; } f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; toast(`Found ${r.count} lines. Each line of text now sits on its printed line.`); } renderFields(); }
   };
   ta.addEventListener('input', () => { f.value = ta.value; if (f.key) { S.info[f.key] = ta.value; syncKey(f.key, f.id); } });
   ta.addEventListener('blur', e => { setTimeout(() => { if (!d.isConnected) return; if (!document.activeElement || !d.parentNode.contains(document.activeElement)) { const t = textHtml(f, pg, f.value); d.querySelectorAll('.ln,.ph.empty').forEach(n => n.remove()); d.insertAdjacentHTML('afterbegin', f.value ? t.html : ''); } }, 0); });
   if (document.activeElement === document.body || !document.activeElement) ta.focus();
 }
 /* customer information: one input per tag, fills every field with that tag */
-function syncKey(k, except) { S.fields.forEach(x => { if (x.key === k && x.id !== except) x.value = S.info[k] || ''; }); }
+function syncKey(k, except) { S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
 function renderInfo() {
   const keys = [...new Set(['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', ...S.fields.filter(f => isTxt(f) && f.key).map(f => f.key), ...Object.keys(S.info).filter(k => S.info[k])])];
   $('#infoP').hidden = false;
   const cur = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.key;
   $('#infoF').innerHTML = keys.map(k => { const v = S.info[k] ?? (S.fields.find(f => f.key === k && f.value) || {}).value ?? '';
-    return `<label class="fl">${esc(k)}${/Description/i.test(k) ? `<textarea class="inp" rows="3" data-key="${esc(k)}">${esc(v)}</textarea>` : `<input class="inp" data-key="${esc(k)}" value="${esc(v)}">`}</label>`; }).join('');
+    return `<label class="fl">${esc(k)}${S.auto && S.auto[k] ? ' <span class="muted" style="font-weight:400">(calculated)</span>' : ''}${/Amount|Payment|Balance|Received|Deposit|Rent/.test(k) ? ` <span class="muted" style="font-weight:400;font-size:11px">${k === 'Change Order Amount' ? 'use − for a deduction' : ''}</span>` : ''}${/Description/i.test(k) ? `<textarea class="inp" rows="3" data-key="${esc(k)}">${esc(v)}</textarea>` : `<input class="inp" data-key="${esc(k)}" value="${esc(v)}">`}</label>`; }).join('');
   if (cur) { const el = $(`#infoF [data-key="${CSS.escape(cur)}"]`); if (el) el.focus(); }
 }
 $('#infoF').addEventListener('input', e => { const k = e.target.dataset.key; if (!k) return; const was = S.info[k] || '';
   const sk = { 'Full Name': 'name', 'Email': 'email' }[k]; if (sk && S.signers[0] && (!S.signers[0][sk] || S.signers[0][sk] === was)) { S.signers[0][sk] = e.target.value; const inp = $(`#slist [data-i="0"][data-k="${sk}"]`); if (inp) inp.value = e.target.value; if (sk === 'name') renderSel(); }
-  S.info[k] = e.target.value; syncKey(k); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); });
+  S.info[k] = e.target.value; if (S.auto) delete S.auto[k]; syncKey(k); calcMoney(k); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); });
+/* ---------- money: deterministic arithmetic (never AI) ---------- */
+$('#infoF').addEventListener('change', e => { const k = e.target.dataset.key; if (!k || !/Amount|Payment|Balance|Received|Deposit|Rent/.test(k)) return; const n = money(e.target.value); if (n == null) return;
+  e.target.value = S.info[k] = fmtMoney(n); syncKey(k); calcMoney(k); renderFields(); });
+const money = v => { if (v == null) return null; let t = String(v).trim(); if (!t) return null; const neg = /^-|^\(|−/.test(t); t = t.replace(/[^0-9.]/g, ''); if (!t || isNaN(+t)) return null; return Math.round((neg ? -1 : 1) * +t * 100) / 100; };
+const fmtMoney = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function calcMoney(changed) {
+  S.auto = S.auto || {}; const has = k => S.fields.some(f => f.key === k), set = (k, n) => { if (n == null) return; const v = fmtMoney(n);
+    if (!S.info[k] || S.auto[k]) { S.info[k] = v; S.auto[k] = true; syncKey(k); const el = $(`#infoF [data-key="${CSS.escape(k)}"]`); if (el && document.activeElement !== el) el.value = v; } };
+  const orig = money(S.info['Contract Amount']), ch = money(S.info['Change Order Amount']), paid = money(S.info['Payments Received']) ?? money(S.info['Down Payment']);
+  let revised = orig != null && ch != null ? Math.round((orig + ch) * 100) / 100 : null;
+  if (revised != null && (has('Revised Contract Amount') || S.info['Revised Contract Amount'])) set('Revised Contract Amount', revised);
+  const base = money(S.info['Revised Contract Amount']) ?? revised ?? orig;
+  if (base != null && paid != null && (has('Balance Due') || S.info['Balance Due'])) set('Balance Due', Math.round((base - paid) * 100) / 100);
+  // flag amounts typed by hand that do not add up
+  const w = []; const rv = money(S.info['Revised Contract Amount']), bd = money(S.info['Balance Due']);
+  if (rv != null && revised != null && Math.abs(rv - revised) > 0.009) w.push(`Revised Contract Amount is ${fmtMoney(rv)}, but ${fmtMoney(orig)} ${ch < 0 ? '−' : '+'} ${fmtMoney(Math.abs(ch))} = ${fmtMoney(revised)}.`);
+  if (bd != null && base != null && paid != null && Math.abs(bd - (base - paid)) > 0.009) w.push(`Balance Due is ${fmtMoney(bd)}, but ${fmtMoney(base)} − ${fmtMoney(paid)} paid = ${fmtMoney(base - paid)}.`);
+  $('#calcWarn').hidden = !w.length; $('#calcWarn').innerHTML = w.map(x => '⚠️ ' + esc(x)).join('<br>');
+}
+/* ---------- paste a lead card: built-in reading, AI when connected ---------- */
+let AI = { on: false };
+function readLead(t) {
+  const o = {}, lines = t.split(/\r?\n/).map(x => x.trim()).filter(Boolean), get = re => { for (const l of lines) { const m = l.match(re); if (m && m[1].trim()) return m[1].trim(); } return ''; };
+  const em = t.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i); if (em) o['Email'] = em[0];
+  const ph = t.match(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/); if (ph) o['Phone'] = ph[0].trim();
+  const nm = get(/^(?:customer|client|homeowner|owner|tenant|name|full name|contact)\s*(?:name)?\s*[:\-]\s*(.+)$/i); if (nm) o['Full Name'] = nm;
+  let ad = get(/^(?:property |job |service |site )?address\s*[:\-]\s*(.+)$/i);
+  if (!ad) { const l = lines.find(x => /^\d{2,6}\s+\S+.*\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|ct|court|pl|place|pkwy|cir|hwy|ter)\b\.?/i.test(x)); if (l) ad = l; }
+  if (ad) { const m = ad.match(/^(.*?),\s*([A-Za-z .]+,?\s*[A-Z]{2}\s*\d{5}(-\d{4})?)\s*$/); if (m) { o['Property Address'] = m[1].trim(); o['City, State, ZIP'] = m[2].trim(); } else o['Property Address'] = ad; }
+  if (!o['City, State, ZIP']) { const c = t.match(/([A-Za-z .]+,\s*[A-Z]{2}\s+\d{5}(-\d{4})?)/); if (c && !(o['Property Address'] || '').includes(c[1].trim())) o['City, State, ZIP'] = c[1].trim(); }
+  return o;
+}
+function fillInfo(o, why) {
+  let n = 0; for (const k in o) { const v = String(o[k] || '').trim(); if (!v) continue; S.info[k] = v; syncKey(k); n++;
+    const sk = { 'Full Name': 'name', 'Email': 'email' }[k]; if (sk && S.signers[0] && !S.signers[0][sk]) S.signers[0][sk] = v; }
+  renderSigners(); renderInfo(); calcMoney(); renderFields(); return n;
+}
+$('#pasteBtn').onclick = () => { $('#pasteBox').hidden = false; $('#pasteT').focus(); };
+$('#pasteX').onclick = () => { $('#pasteBox').hidden = true; };
+$('#pasteGo').onclick = async () => {
+  const t = $('#pasteT').value; if (!t.trim()) return; const b = $('#pasteGo'); b.disabled = true;
+  const o = readLead(t), notes = [];
+  if (AI.on) { b.textContent = 'Reading…';
+    try { const a = await run('aiExtract', KEY, t, $('#company').value);
+      const map = { fullName: 'Full Name', phone: 'Phone', email: 'Email', address: 'Property Address', cityStateZip: 'City, State, ZIP', additionalSigner: 'Additional Signer' };
+      for (const x in map) if (a[x]) o[map[x]] = a[x];
+      if (a.companyMentioned && $('#company').value && !a.companyMentioned.toLowerCase().includes($('#company').value.toLowerCase().split(' ')[0])) notes.push(`The text mentions "${a.companyMentioned}", but you are sending as ${$('#company').value}. The sender was not changed.`);
+      if (a.uncertain && a.uncertain.length) notes.push('Please double-check: ' + a.uncertain.join(', ') + '.');
+    } catch (e) { notes.push('AI was not available, so the built-in reader was used. ' + e.message); } }
+  const n = fillInfo(o); b.disabled = false; b.textContent = 'Fill in the details';
+  const miss = ['Full Name', 'Email', 'Property Address'].filter(k => !S.info[k]);
+  toast(n ? `Filled ${n} detail${n === 1 ? '' : 's'}.` + (miss.length ? ' Still missing: ' + miss.join(', ') + '.' : '') : 'No details found in that text.');
+  if (notes.length) { $('#calcWarn').hidden = false; $('#calcWarn').innerHTML = notes.map(x => '⚠️ ' + esc(x)).join('<br>'); }
+  if (n) $('#pasteBox').hidden = true;
+};
 const F = id => S.fields.find(f => f.id == id);
 $('#vNew').addEventListener('click', e => {
   if (e.target.closest('[data-edit]')) { const f = F(e.target.closest('.f').dataset.id); if (S.sel !== f.id) { S.sel = f.id; renderFields(); } return; }
@@ -751,7 +852,7 @@ $('#vNew').addEventListener('pointerdown', e => {
   const mv = ev => { const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
     if (rs) { f.w = Math.max(.03, Math.min(1 - f.x, o.w + dx)); f.h = Math.max(.012, Math.min(1 - f.y, o.h + dy)); }
     else { f.x = Math.max(0, Math.min(1 - f.w, o.x + dx)); f.y = Math.max(0, Math.min(1 - f.h, o.y + dy)); } place(d, f); };
-  const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); if (rs) renderFields(); };
+  const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); if (f.type === 'para') { autoLines(f); renderFields(); } else if (rs) renderFields(); };
   hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
 });
 
@@ -774,7 +875,7 @@ $('#sendBtn').onclick = async () => {
     if (prep.overflow.length) throw new Error('A text box does not fit. Fix it before sending.');
     b.textContent = 'Sending…';
     const r = await run('adminCreate', KEY, { pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, parts: S.parts || null,
-      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb })), signers: S.signers.map(s => ({ name: s.name, email: s.email })) });
+      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls })), signers: S.signers.map(s => ({ name: s.name, email: s.email })) });
     $('#sentSub').textContent = `${r.id} · sent as ${co}. ${$('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'} You can also send each person their link by text or WhatsApp:`;
     $('#sentLinks').innerHTML = r.links.map(l => `<div><b>${esc(l.name)}</b> <span class="muted">${esc(l.email)}</span><div class="linkbox">${esc(l.link)}</div><a class="btn sm" href="${esc(l.link)}" target="_blank" style="margin:-4px 0 12px">Sign now on this device</a></div>`).join('');
     $('#sentM').classList.add('show');
@@ -941,14 +1042,15 @@ $('#autoBtn').onclick = async () => { if (!S.bytes) { toast('Open a PDF first');
 async function runAuto(loud) {
   try { const found = await autoDetect(S.bytes); let n = 0;
     for (const f of found) { if (S.fields.some(o => o.page === f.page && Math.abs(o.y - f.y) < 0.012 && f.x < o.x + o.w && o.x < f.x + f.w)) continue; S.fields.push({ ...f, id: S.nextF++ }); n++; }
-    Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); }); renderFields(); renderInfo(); if (loud || n) toast(n ? `Placed ${n} field${n === 1 ? '' : 's'} automatically (name, address, signature…). Check them and adjust if needed.` : 'No blanks found. Place the fields by hand.');
+    const need = S.fields.reduce((m, f) => Math.max(m, f.signer + 1), 1); if (S.signers.length < need) { while (S.signers.length < need) S.signers.push(mk(S.signers.length)); renderSigners(); }
+    Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); }); calcMoney(); renderFields(); renderInfo(); if (loud || n) toast(n ? `Placed ${n} field${n === 1 ? '' : 's'} automatically (name, address, signature…). Check them and adjust if needed.` : 'No blanks found. Place the fields by hand.');
     return n; } catch (e) { if (loud) toast('Could not read this PDF automatically.'); return 0; }
 }
 /* save as template */
 $('#saveTplBtn').onclick = async () => {
   if (!S.bytes) { toast('Open a PDF first'); return; }
   if (S.editTpl) { const b = $('#saveTplBtn'); b.disabled = true;
-    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, cont, key }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, cont, key, value: key ? '' : value })) });
+    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, value: key ? '' : value })) });
       toast('Template saved. It is ready in Templates.'); TPL.list = []; } catch (e) { toast(e.message); }
     b.disabled = false; return; }
   if (!TPL.list.length && !Object.keys(TPL.folders).length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; } catch (e) { } }
@@ -966,7 +1068,7 @@ $('#tpGo').onclick = async () => {
   const keep = $('#tpKeep').checked, b = $('#tpGo'); b.disabled = true;
   try {
     await run('tplSave', KEY, { name, folder, company: $('#tpCo').value, pdf: bytesToB64(S.bytes), pages: S.pages.length,
-      fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, cont, key }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, cont, key, value: keep && !key ? value : '' })) });
+      fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, value: keep && !key ? value : '' })) });
     $('#tplM').classList.remove('show'); toast('Saved in ' + $('#tpCo').value + ' › ' + folder); TPL.list = []; 
   } catch (e) { toast(e.message); }
   b.disabled = false;
@@ -1022,7 +1124,7 @@ function showLogin(note) {
     <img src="icon-192.png" alt="">
     <h1>Sign Me</h1><p class="by">by OMRI &amp; GUY GORESH</p>
     ${note ? `<p class="muted" style="margin:-12px 0 16px;font-size:14px">${esc(note)}</p>` : ''}
-    <label class="fl">Username<input id="lgU" class="inp" autocomplete="username" placeholder="mary@goresh" autocapitalize="none" spellcheck="false"></label>
+    <label class="fl">Username<input id="lgU" class="inp" autocomplete="username" placeholder="@goresh" autocapitalize="none" spellcheck="false"></label>
     <label class="fl" style="margin-top:12px">Password<input id="lgP" class="inp" type="password" autocomplete="current-password"></label>
     <button class="btn pri" id="lgGo" style="width:100%;margin-top:20px;min-height:50px;border-radius:10px;font-size:16px">Sign in</button>
   </form><div class="lgfoot">Prestige Remodeling · Target Home Remodeling · Goresh Group</div>`;
@@ -1042,7 +1144,7 @@ async function changePw() {
 
 renderSigners(); renderInfo();
 if (!KEY) showLogin();
-else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; loadCompanies(); })
+else run('whoami', KEY).then(u => { run('aiStatus', KEY).then(r => { AI.on = !!r.on; $('#aiNote').textContent = AI.on ? 'AI reading is on' : ''; }).catch(() => { }); ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; loadCompanies(); })
 
   .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
 }
