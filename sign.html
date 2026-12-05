@@ -30,7 +30,7 @@
 
 <div class="mask" id="finM"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="fnT">
   <h2 id="fnT">Finish signing</h2>
-  <p class="sub">Your signature will be applied to the document and recorded with the time, your verified email and this device.</p>
+  <p class="sub">Your signature will be applied to the document and recorded with the time and this device.</p>
   <label class="consent"><input type="checkbox" id="ok"><span>I agree to do business electronically, and that my electronic signature and initials are the legal equivalent of my handwritten signature on this document.</span></label>
   <div class="acts"><button class="btn" id="finNo">Back</button><button class="btn pri" id="finGo">Sign document</button></div>
 </div></div>
@@ -67,6 +67,9 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 .f input{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color:#111;padding:0 2px;font-family:Helvetica,Arial,sans-serif;outline:none}
 .f .sh,.f .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--c);font:600 12px/1.1 Inter,system-ui,sans-serif;text-align:center;padding:2px;overflow:hidden}
 .f .sh{cursor:pointer}.f .val{justify-content:flex-start;color:#111;font-family:Helvetica,Arial,sans-serif;font-weight:400;white-space:nowrap}
+.f .ln{position:absolute;white-space:pre;color:#111;font-family:Helvetica,Arial,sans-serif;pointer-events:none}
+.f textarea{position:absolute;inset:0;width:100%;height:100%;border:0;background:rgba(255,255,255,.92);color:#111;padding:2px;font-family:Helvetica,Arial,sans-serif;resize:none;outline:none;line-height:1.28}
+.f.over{--c:#c53030!important;border-style:solid}
 .f img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:left center;cursor:pointer}
 .mask{position:fixed;inset:0;background:rgba(10,14,18,.5);display:none;align-items:center;justify-content:center;z-index:50;padding:12px}
 .mask.show{display:flex}
@@ -111,8 +114,8 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 const GS = (() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const COLORS = ['#0f8b8d', '#b7791f', '#6b46c1', '#c53030', '#2b6cb0', '#2f855a'];
-  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text' };
-  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20] };
+  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text' };
+  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150] };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200); };
   const API_URL = 'https://script.google.com/macros/s/AKfycbwQKsfRUqiIpowi5rUJz_9xnnr7vlaP10idLDWMLqV1qqf-iBNzuwSslwOzoNSVNADt/exec';
@@ -132,6 +135,7 @@ const GS = (() => {
   const place = (d, f) => Object.assign(d.style, { left: f.x * 100 + '%', top: f.y * 100 + '%', width: f.w * 100 + '%', height: f.h * 100 + '%' });
 
   async function renderPdf(bytes, main) {
+    if (window.__pdfjsReady) await window.__pdfjsReady;
     const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pages = [];
     const dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.min(900, main.clientWidth - 24);
     for (let n = 1; n <= pdf.numPages; n++) {
@@ -144,6 +148,93 @@ const GS = (() => {
       await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
     }
     return pages;
+  }
+
+
+  /* ---- text engine: one layout used by the editor, the signing page and the PDF, so all three match ---- */
+  const MAP = { '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-', '•': '-', ' ': ' ', '…': '...', '→': '->', '−': '-', '‐': '-', '‑': '-', '­': '', '\t': '    ' };
+  /** Cleans pasted text (Word, email, ChatGPT, Claude) so the PDF font can draw every character. */
+  const clean = t => String(t ?? '').replace(/\r\n?/g, '\n').replace(/[‘’“”–—• …→−‐‑­\t]/g, c => MAP[c]).replace(/[^\n\x20-\x7E\xA0-\xFF€]/g, '?').replace(/[ ]+\n/g, '\n');
+  const BUL = /^(\s*(?:[-*·o]|\(?\d{1,3}[.)]|\(?[a-zA-Z][.)])\s+)/;
+  /** Wraps text into lines at a given size. measure(str, size) returns the width in points. */
+  function wrapAll(text, size, width, measure) {
+    const out = [];
+    for (const para of clean(text).split('\n')) {
+      if (!para.trim()) { out.push(''); continue; }
+      const m = para.match(BUL), hang = m ? measure(m[1], size) : 0;
+      let line = '', first = true;
+      const push = () => { out.push((first ? '' : '\u0000') + line); first = false; line = ''; };
+      for (let word of para.split(/ +/)) {
+        const avail = width - (first ? 0 : hang);
+        const next = line ? line + ' ' + word : word;
+        if (measure(next, size) <= avail) { line = next; continue; }
+        if (line) push();
+        while (measure(word, size) > width - (first ? 0 : hang) && word.length > 1) {   // a very long word: break it
+          let k = word.length; while (k > 1 && measure(word.slice(0, k), size) > width - (first ? 0 : hang)) k--;
+          line = word.slice(0, k); push(); word = word.slice(k);
+        }
+        line = word;
+      }
+      push();
+      out.hang = out.hang || {}; for (let i = out.length - 1; i >= 0 && out[i].startsWith('\u0000'); i--) out.hang[i] = hang;
+    }
+    return out;
+  }
+  const PAD = 2, MIN = 8;
+  /**
+   * Lays text into a box (all in PDF points).
+   * opts: multi (bool), fs (fixed size, 0 = auto), lg (gap between printed lines), fb (first baseline from box top).
+   * Returns { size, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow }.
+   */
+  function layout(text, w, h, opts, measure) {
+    opts = opts || {}; text = clean(text);
+    if (!opts.multi) {
+      let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
+      if (!opts.fs) while (size > 6 && measure(t, size) > w - PAD * 2) size -= 0.25;
+      return { size, rows: t ? [{ t, x: PAD, y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - PAD * 2 + 0.5 };
+    }
+    const fit = (size, lh, fb) => {
+      const lines = wrapAll(text, size, w - PAD * 2, measure), cap = Math.max(1, Math.floor((h - fb - size * 0.25) / lh) + 1);
+      return { lines, cap };
+    };
+    let size, lh, fb;
+    if (opts.lg) { lh = opts.lg; fb = opts.fb || lh * 0.85; size = opts.fs || Math.max(MIN, Math.min(11, lh * 0.72)); }
+    else { size = opts.fs || 11; lh = size * 1.28; fb = PAD + size * 0.8; }
+    let r = fit(size, lh, fb);
+    const floor = opts.cont ? 10 : MIN;   // when text may continue on a new page, keep it readable instead of shrinking
+    if (!opts.fs) while (r.lines.length > r.cap && size > floor) {
+      size = Math.max(floor, size - 0.25); if (!opts.lg) { lh = size * 1.28; fb = PAD + size * 0.8; } r = fit(size, lh, fb);
+    }
+    const hang = r.lines.hang || {}, rows = [], over = [];
+    r.lines.forEach((ln, i) => {
+      const t = ln.replace('\u0000', '');
+      if (i < r.cap) rows.push({ t, x: PAD + (hang[i] || 0), y: fb + i * lh });
+      else over.push(ln);
+    });
+    while (over.length && !over[over.length - 1]) over.pop();
+    return { size, lh, rows, over, overflow: over.length > 0 };
+  }
+  let _cx = null;
+  /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
+  const measureCanvas = (t, size) => { _cx = _cx || document.createElement('canvas').getContext('2d'); _cx.font = size + 'px Helvetica, Arial, sans-serif'; return _cx.measureText(t).width; };
+  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, cont: !!f.cont });
+  /** Draws a field's text as HTML lines inside its box, positioned exactly as in the PDF. */
+  function textHtml(f, pg, value) {
+    const L = layout(value, f.w * pg.w, f.h * pg.h, optsOf(f), measureCanvas), k = 100 / pg.w;
+    return { L, html: L.rows.map(r => `<div class="ln" style="left:${(r.x * k).toFixed(3)}cqw;top:${((r.y - L.size * 0.8) * k).toFixed(3)}cqw;font-size:${(L.size * k).toFixed(3)}cqw;line-height:${(L.size * k).toFixed(3)}cqw">${esc(r.t)}</div>`).join('') };
+  }
+  /** Finds printed writing lines inside a field's area on the rendered page. Returns {lg, fb} in points, or null. */
+  function detectLines(f, pg) {
+    const c = pg.el.querySelector('canvas'); if (!c) return null;
+    const sx = c.width / pg.w, x0 = Math.round(f.x * pg.w * sx), x1 = Math.round((f.x + f.w) * pg.w * sx), y0 = Math.round(f.y * pg.h * sx), y1 = Math.round((f.y + f.h) * pg.h * sx);
+    const W = x1 - x0, H = y1 - y0; if (W < 20 || H < 10) return null;
+    const d = c.getContext('2d').getImageData(x0, y0, W, H).data, rows = [];
+    for (let y = 0; y < H; y++) { let dark = 0; for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] < 400) dark++; } if (dark > W * 0.55) rows.push(y); }
+    const ys = []; rows.forEach(y => { if (!ys.length || y - ys[ys.length - 1].e > 2) ys.push({ s: y, e: y }); else ys[ys.length - 1].e = y; });
+    const mids = ys.map(r => (r.s + r.e) / 2 / sx); if (mids.length < 2) return null;
+    const gaps = mids.slice(1).map((m, i) => m - mids[i]).sort((a, b) => a - b), lg = gaps[Math.floor(gaps.length / 2)];
+    if (lg < 8 || lg > 60) return null;
+    return { lg: +lg.toFixed(2), fb: +(mids[0] - 3).toFixed(2), count: mids.length };
   }
 
   /* ---- signature pad ---- */
@@ -188,10 +279,59 @@ const GS = (() => {
   };
 
   /* ---- build the signed PDF ---- */
-  const safe = s => String(s ?? '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+  const safe = s => clean(s).replace(/\n/g, ' ');
   function stamp(iso, tz) {
     if (!iso) return 'n/a';
     return new Date(iso).toLocaleString('en-US', { timeZone: tz, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+  }
+  const measurePdf = font => (t, size) => font.widthOfTextAtSize(t, size);
+  /** Draws a field's text into the PDF using the shared layout. Returns the layout (with any overflow). */
+  function drawField(pg, f, value, font, color) {
+    const { width: W, height: H } = pg.getSize(), bx = f.x * W, top = H - f.y * H, w = f.w * W, h = f.h * H;
+    const L = layout(value, w, h, optsOf(f), measurePdf(font));
+    L.rows.forEach(r => { if (r.t) pg.drawText(r.t, { x: bx + r.x, y: top - r.y, size: L.size, font, color }); });
+    return L;
+  }
+  /**
+   * Burns the text the sender typed into the PDF before sending, so the signer sees exactly the final text and cannot change it.
+   * Text that does not fit continues on added pages when the field allows it.
+   * Returns { bytes, fields (the ones still to be filled by signers), pages, overflow: [field ids that do not fit] }.
+   */
+  async function preparePdf(bytes, fields, title) {
+    const { PDFDocument, StandardFonts, rgb } = PDFLib;
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold), ink = rgb(.07, .08, .1);
+    const pages = doc.getPages(), keep = [], overflow = [], extra = [];
+    for (const f of fields) {
+      const fixed = (f.type === 'text' || f.type === 'para') && String(f.value || '').trim();
+      if (!fixed) { keep.push(f); continue; }
+      const pg = pages[f.page]; if (!pg) continue;
+      const L = drawField(pg, f, f.value, hv, ink);
+      if (L.overflow) { if (f.cont) extra.push({ f, over: L.over, size: L.size }); else overflow.push(f.id); }
+    }
+    for (const x of extra) {   // continuation pages, same font size, full page width
+      let p = doc.addPage([612, 792]), y = 736;
+      const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(clean(title || 'Document') + ' - continued from page ' + (x.f.page + 1), { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
+      head();
+      const raw = x.over.reduce((acc, l, i) => i === 0 ? l.replace('\u0000', '') : acc + (l.startsWith('\u0000') ? ' ' + l.slice(1) : '\n' + l), '');
+      const lines = wrapAll(raw, x.size, 500, measurePdf(hv)), lh = x.size * 1.28;
+      const hang = lines.hang || {};
+      lines.forEach((ln, i) => { if (y < 60) { p = doc.addPage([612, 792]); head(); } const t = ln.replace('\u0000', ''); if (t) p.drawText(t, { x: 56 + (hang[i] || 0), y, size: x.size, font: hv, color: ink }); y -= lh; });
+    }
+    return { bytes: await doc.save(), fields: keep, pages: doc.getPageCount(), overflow };
+  }
+  /** Joins several PDFs into one and moves each document's fields to its new page numbers. */
+  async function mergePdfs(parts) {
+    const { PDFDocument } = PDFLib, out = await PDFDocument.create(), fields = [], index = [];
+    let offset = 0, id = 1;
+    for (const part of parts) {
+      const src = await PDFDocument.load(part.bytes, { ignoreEncryption: true }), copied = await out.copyPages(src, src.getPageIndices());
+      copied.forEach(pg => out.addPage(pg));
+      (part.fields || []).forEach(f => fields.push({ ...f, id: id++, page: f.page + offset }));
+      index.push({ name: part.name, start: offset, pages: copied.length });
+      offset += copied.length;
+    }
+    return { bytes: await out.save(), fields, index, pages: offset };
   }
   async function buildSigned(bytes, d) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
@@ -206,7 +346,7 @@ const GS = (() => {
         const src = f.type === 'sig' ? s.sig : s.ini; if (!src) continue;
         const im = await emb(src), k = Math.min(w / im.width, h / im.height);
         pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k });
-      } else if (f.value) { const sz = h * .6; pg.drawText(safe(f.value), { x: x + 2, y: y + (h - sz) / 2 + sz * .2, size: sz, font: hv, color: ink }); }
+      } else if (f.value) drawField(pg, f, f.value, hv, ink);
     }
     pages.forEach((pg, i) => pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }));
     let cp = doc.addPage([612, 792]), cy = 736;
@@ -224,7 +364,8 @@ const GS = (() => {
     for (const s of d.signers) {
       nl(128);
       txt(s.name + '  <' + s.email + '>', { bold: true, size: 11, gap: 14 });
-      txt('Identity: verified by one-time code emailed to ' + s.email + ' on ' + stamp(s.verifiedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
+      txt(s.verifiedAt ? 'Authentication: one-time code emailed to ' + s.email + ', entered ' + stamp(s.verifiedAt, d.tz)
+        : 'Authentication: personal signing link emailed to ' + s.email + ' (no code required). Opened ' + stamp(s.viewedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
       txt('Consent to electronic signature: ' + stamp(s.consentAt, d.tz) + '   ·   Signed: ' + stamp(s.signedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
       txt('Adopted: ' + (s.method || 'n/a') + '   ·   Device: ' + String(s.ua || '').slice(0, 90), { size: 7.5, color: gray, gap: 8 });
       if (s.sig) { const im = await emb(s.sig), k = Math.min(180 / im.width, 40 / im.height); cp.drawImage(im, { x: 56, y: cy - 42, width: im.width * k, height: im.height * k }); }
@@ -240,7 +381,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned };
+  return { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, layout, textHtml, detectLines, clean };
 })();
 </script>
 
@@ -248,7 +389,7 @@ const GS = (() => {
 {
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 document.getElementById('co').textContent = 'Sign Me';
-const { $, $$, COLORS, LABEL, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned } = GS;
+const { $, $$, COLORS, LABEL, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, textHtml } = GS;
 const UA = navigator.userAgent;
 let sess = null, D = null, pages = [], sig = null, ini = null, sigMethod = 'drawn', iniMethod = 'drawn';
 const main = $('#main');
@@ -265,6 +406,7 @@ async function start() {
       waiting: ['Not your turn yet', 'Someone else needs to sign first. You will get an email when it is your turn.']
     }[o.state];
     if (msg) { card(`<h1>${msg[0]}</h1><p>${msg[1]}</p>`); return; }
+    if (o.sess) { sess = o.sess; await openDoc(); return; }   // standard documents open straight away
     card(`<h1>${esc(o.title)}</h1><p>${esc(o.company)} sent this document for <b>${esc(o.name)}</b> to sign. To confirm it is you, we will email a 6-digit code to <b>${esc(o.email)}</b>.</p>
       <button class="btn pri" id="sendCode" style="width:100%">Email me a code</button>
       <div id="codeBox" hidden><label class="fl" style="margin-top:18px">Code from the email<input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
@@ -299,16 +441,18 @@ function render() {
       const img = f.type === 'sig' ? sig : ini;
       if (f.done && img) { d.classList.add('done'); d.innerHTML = `<img alt="Your ${f.type === 'sig' ? 'signature' : 'initials'}" src="${img}" data-sign>`; }
       else d.innerHTML = `<div class="sh" data-sign>${f.type === 'sig' ? 'Sign here' : 'Initial'}</div>`;
-    } else if (f.type === 'text') {
+    } else if (f.type === 'text' || f.type === 'para') {
       if (f.value) d.classList.add('done');
-      d.innerHTML = `<input style="font-size:${fontPx(f, pg)}" value="${esc(f.value)}" placeholder="Type here" aria-label="Text">`;
+      const fz = (Math.min(+f.fs || 11, 12) * 100 / pg.w).toFixed(3) + 'cqw';
+      d.innerHTML = f.type === 'para' ? `<textarea style="font-size:${fz}" placeholder="Type here" aria-label="Text">${esc(f.value)}</textarea>`
+        : `<input style="font-size:${fontPx(f, pg)}" value="${esc(f.value)}" placeholder="Type here" aria-label="Text">`;
     } else { d.classList.add('done'); d.innerHTML = `<div class="ph val" style="font-size:${fontPx(f, pg)}">${esc(f.type === 'name' ? D.name : D.today)}</div>`; }
     pg.ov.append(d);
   }
   const need = mine().filter(f => f.type === 'sig' || f.type === 'ini'), done = need.filter(f => f.done).length;
   $('#prog').textContent = `${done} of ${need.length} signed`;
 }
-main.addEventListener('input', e => { const d = e.target.closest('.f'); if (d && e.target.tagName === 'INPUT') { const f = D.fields.find(x => x.id == d.dataset.id); f.value = e.target.value; } });
+main.addEventListener('input', e => { const d = e.target.closest('.f'); if (d && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) { const f = D.fields.find(x => x.id == d.dataset.id); f.value = e.target.value; } });
 main.addEventListener('click', async e => {
   if (!e.target.closest('[data-sign]')) return;
   const f = D.fields.find(x => x.id == e.target.closest('.f').dataset.id); if (!f || f.signer !== D.me) return;
@@ -335,7 +479,7 @@ $('#finGo').onclick = async () => {
   if (!$('#ok').checked) { toast('Please tick the box to agree to sign electronically'); return; }
   const b = $('#finGo'); b.disabled = true; b.textContent = 'Signing…';
   try {
-    const values = {}; mine().filter(f => f.type === 'text').forEach(f => values[f.id] = f.value || '');
+    const values = {}; mine().filter(f => f.type === 'text' || f.type === 'para').forEach(f => values[f.id] = f.value || '');
     const r = await run('signerSubmit', TOKEN, sess, { consent: true, sig: mine().some(f => f.type === 'sig') ? sig : null, ini: mine().some(f => f.type === 'ini') ? ini : null, sigMethod, iniMethod, values }, UA);
     $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = '';
     if (r.allDone) {

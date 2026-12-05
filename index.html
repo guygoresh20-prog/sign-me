@@ -29,6 +29,20 @@
 .sg small{display:block;color:var(--mute);font-size:12px;overflow-wrap:anywhere}
 .linkbox{font:12px ui-monospace,Menlo,monospace;overflow-wrap:anywhere;background:var(--bg);padding:8px;border-radius:6px;margin:4px 0 10px}
 .empty{color:var(--mute);text-align:center;padding:40px}
+.fx{position:absolute;z-index:5;display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 8px;box-shadow:0 6px 20px rgba(0,0,0,.14);font-size:13px;white-space:nowrap}
+.fx select{min-height:32px;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:0 4px;font-size:13px}
+.fx label{display:flex;gap:4px;align-items:center}.fx .warn{color:#a12a2a;font-weight:600}
+.f .ph.empty{color:var(--c);opacity:.85}
+.info{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.tpls .co{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tpls .co button{border:1px solid var(--line);background:var(--card);border-radius:99px;min-height:38px;padding:0 16px;cursor:pointer;font-weight:600}
+.tpls .co button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.fold{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}
+.fold>.fh{display:flex;gap:8px;align-items:center;padding:10px 12px;background:var(--bg);cursor:pointer}
+.fold>.fh b{flex:1}.fold .ti{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:14px}
+.fold .ti input{width:18px;height:18px;accent-color:var(--acc)}.fold .ti small{display:block;color:var(--mute);font-size:12px}
+.selbar{position:sticky;bottom:12px;width:min(900px,100%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center}
+.cowarn{font-size:13px;color:#8a5a00;background:#fff4e0;border-radius:8px;padding:8px 10px;margin-top:8px}
 .inst{position:fixed;inset:0;z-index:200;background:rgba(15,23,30,.55);display:flex;align-items:center;justify-content:center;padding:20px}
 .inst>div{background:#fff;border-radius:16px;max-width:440px;width:100%;padding:32px 28px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .inst img{width:84px;height:84px;border-radius:20px}.inst h2{margin:14px 0 6px;font-size:24px}.inst p{color:var(--mute);margin:0 0 22px;line-height:1.5}
@@ -46,7 +60,7 @@
 <header>
   <div class="r1">
     <div class="brand"><i></i>Sign Me</div>
-    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button></div>
+    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button></div>
     <div class="grow"></div>
     <span class="muted" id="who"></span>
   </div>
@@ -54,9 +68,10 @@
     <div class="who">For <select id="activeSel"></select></div>
     <div class="row" id="tools">
       <button class="btn tool" data-t="block">Sign + Name + Date</button><button class="btn tool" data-t="sig">Signature</button><button class="btn tool" data-t="ini">Initials</button>
-      <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button>
+      <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button><button class="btn tool" data-t="para">Long text</button>
     </div>
     <div class="grow"></div>
+    <button class="btn" id="saveTplBtn">Save as template</button>
     <button class="btn pri" id="sendBtn">Send for signature</button>
   </div>
 </header>
@@ -66,6 +81,7 @@
     <h3>1. Document</h3>
     <div class="row"><button class="btn" id="openBtn">Open PDF</button><span class="muted" id="fname">No file selected</span></div>
     <label class="fl" style="margin-top:12px">Send as company<select id="company" class="inp"></select></label>
+    <div class="cowarn" id="coWarn" hidden></div>
     <label class="fl" style="margin-top:12px">Title shown to signers<input id="title" placeholder="e.g. Kitchen remodel agreement – 123 Main St"></label>
   </div>
   <div class="panel">
@@ -73,11 +89,18 @@
     <div id="slist"></div>
     <button class="btn sm" id="addS">Add signer</button>
     <label class="chk"><input type="checkbox" id="seq">Sign in order (each signer is emailed after the previous one signs)</label>
+    <label class="chk"><input type="checkbox" id="vfy">Require an email code to open (only for sensitive documents)</label>
     <label class="fl">Message in the email (optional)<textarea id="msg" rows="3" placeholder="Hi, attached is the agreement we discussed."></textarea></label>
+  </div>
+  <div class="panel" id="infoP" hidden>
+    <h3>Customer information</h3>
+    <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It fills every matching field in the document.</p>
+    <div class="info" id="infoF"></div>
   </div>
   <div class="panel muted" id="placeHint">3. Pick a field type above, then tap the page as many times as you need (tap the button again to stop). Drag the coloured tab to move, the dot to resize.</div>
   <div id="pages" style="display:contents"></div>
 </main>
+<main id="vTpl" hidden><div class="panel tpls"><div class="row" style="margin-bottom:12px"><h3 class="grow" style="margin:0">Saved templates</h3><button class="btn sm" id="newFold">New folder</button></div><div class="co" id="tCo"></div><div id="tBody"><div class="loading">Loading…</div></div></div><div class="selbar" id="selBar" hidden><span class="grow" id="selTxt"></span><button class="btn sm" id="selClear" style="background:transparent;color:#fff;border-color:#fff6">Clear</button><button class="btn sm pri" id="selUse">Use selected</button></div></main>
 <main id="vDocs" hidden></main>
 <main id="vTeam" hidden>
   <div class="panel">
@@ -95,6 +118,15 @@
 </main>
 <input type="file" id="file" accept="application/pdf,.pdf" hidden>
 
+<div class="mask" id="tplM"><div class="modal" role="dialog" aria-modal="true">
+  <h2>Save as template</h2><p class="sub">The PDF, every field and its settings are saved. Next time, pick it from Templates.</p>
+  <label class="fl">Template name<input id="tpName" placeholder="e.g. Change Order"></label>
+  <label class="fl" style="margin-top:10px">Company<select id="tpCo" class="inp"></select></label>
+  <label class="fl" style="margin-top:10px">Folder<select id="tpFold" class="inp"></select></label>
+  <label class="fl" style="margin-top:10px" id="tpNewL" hidden>New folder name<input id="tpNew" placeholder="e.g. Real Estate"></label>
+  <label class="chk"><input type="checkbox" id="tpKeep">Keep the text I typed (for fixed wording, not customer details)</label>
+  <div class="acts"><button class="btn" id="tpCancel">Cancel</button><button class="btn pri" id="tpGo">Save</button></div>
+</div></div>
 <div class="mask" id="sentM"><div class="modal" role="dialog" aria-modal="true">
   <h2>Sent</h2><p class="sub" id="sentSub"></p><div id="sentLinks"></div>
   <div class="acts"><button class="btn pri" id="sentOk">Done</button></div>
@@ -132,6 +164,9 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 .f input{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color:#111;padding:0 2px;font-family:Helvetica,Arial,sans-serif;outline:none}
 .f .sh,.f .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--c);font:600 12px/1.1 Inter,system-ui,sans-serif;text-align:center;padding:2px;overflow:hidden}
 .f .sh{cursor:pointer}.f .val{justify-content:flex-start;color:#111;font-family:Helvetica,Arial,sans-serif;font-weight:400;white-space:nowrap}
+.f .ln{position:absolute;white-space:pre;color:#111;font-family:Helvetica,Arial,sans-serif;pointer-events:none}
+.f textarea{position:absolute;inset:0;width:100%;height:100%;border:0;background:rgba(255,255,255,.92);color:#111;padding:2px;font-family:Helvetica,Arial,sans-serif;resize:none;outline:none;line-height:1.28}
+.f.over{--c:#c53030!important;border-style:solid}
 .f img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:left center;cursor:pointer}
 .mask{position:fixed;inset:0;background:rgba(10,14,18,.5);display:none;align-items:center;justify-content:center;z-index:50;padding:12px}
 .mask.show{display:flex}
@@ -176,8 +211,8 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 const GS = (() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const COLORS = ['#0f8b8d', '#b7791f', '#6b46c1', '#c53030', '#2b6cb0', '#2f855a'];
-  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text' };
-  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20] };
+  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text' };
+  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150] };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200); };
   const API_URL = 'https://script.google.com/macros/s/AKfycbwQKsfRUqiIpowi5rUJz_9xnnr7vlaP10idLDWMLqV1qqf-iBNzuwSslwOzoNSVNADt/exec';
@@ -197,6 +232,7 @@ const GS = (() => {
   const place = (d, f) => Object.assign(d.style, { left: f.x * 100 + '%', top: f.y * 100 + '%', width: f.w * 100 + '%', height: f.h * 100 + '%' });
 
   async function renderPdf(bytes, main) {
+    if (window.__pdfjsReady) await window.__pdfjsReady;
     const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pages = [];
     const dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.min(900, main.clientWidth - 24);
     for (let n = 1; n <= pdf.numPages; n++) {
@@ -209,6 +245,93 @@ const GS = (() => {
       await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
     }
     return pages;
+  }
+
+
+  /* ---- text engine: one layout used by the editor, the signing page and the PDF, so all three match ---- */
+  const MAP = { '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-', '•': '-', ' ': ' ', '…': '...', '→': '->', '−': '-', '‐': '-', '‑': '-', '­': '', '\t': '    ' };
+  /** Cleans pasted text (Word, email, ChatGPT, Claude) so the PDF font can draw every character. */
+  const clean = t => String(t ?? '').replace(/\r\n?/g, '\n').replace(/[‘’“”–—• …→−‐‑­\t]/g, c => MAP[c]).replace(/[^\n\x20-\x7E\xA0-\xFF€]/g, '?').replace(/[ ]+\n/g, '\n');
+  const BUL = /^(\s*(?:[-*·o]|\(?\d{1,3}[.)]|\(?[a-zA-Z][.)])\s+)/;
+  /** Wraps text into lines at a given size. measure(str, size) returns the width in points. */
+  function wrapAll(text, size, width, measure) {
+    const out = [];
+    for (const para of clean(text).split('\n')) {
+      if (!para.trim()) { out.push(''); continue; }
+      const m = para.match(BUL), hang = m ? measure(m[1], size) : 0;
+      let line = '', first = true;
+      const push = () => { out.push((first ? '' : '\u0000') + line); first = false; line = ''; };
+      for (let word of para.split(/ +/)) {
+        const avail = width - (first ? 0 : hang);
+        const next = line ? line + ' ' + word : word;
+        if (measure(next, size) <= avail) { line = next; continue; }
+        if (line) push();
+        while (measure(word, size) > width - (first ? 0 : hang) && word.length > 1) {   // a very long word: break it
+          let k = word.length; while (k > 1 && measure(word.slice(0, k), size) > width - (first ? 0 : hang)) k--;
+          line = word.slice(0, k); push(); word = word.slice(k);
+        }
+        line = word;
+      }
+      push();
+      out.hang = out.hang || {}; for (let i = out.length - 1; i >= 0 && out[i].startsWith('\u0000'); i--) out.hang[i] = hang;
+    }
+    return out;
+  }
+  const PAD = 2, MIN = 8;
+  /**
+   * Lays text into a box (all in PDF points).
+   * opts: multi (bool), fs (fixed size, 0 = auto), lg (gap between printed lines), fb (first baseline from box top).
+   * Returns { size, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow }.
+   */
+  function layout(text, w, h, opts, measure) {
+    opts = opts || {}; text = clean(text);
+    if (!opts.multi) {
+      let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
+      if (!opts.fs) while (size > 6 && measure(t, size) > w - PAD * 2) size -= 0.25;
+      return { size, rows: t ? [{ t, x: PAD, y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - PAD * 2 + 0.5 };
+    }
+    const fit = (size, lh, fb) => {
+      const lines = wrapAll(text, size, w - PAD * 2, measure), cap = Math.max(1, Math.floor((h - fb - size * 0.25) / lh) + 1);
+      return { lines, cap };
+    };
+    let size, lh, fb;
+    if (opts.lg) { lh = opts.lg; fb = opts.fb || lh * 0.85; size = opts.fs || Math.max(MIN, Math.min(11, lh * 0.72)); }
+    else { size = opts.fs || 11; lh = size * 1.28; fb = PAD + size * 0.8; }
+    let r = fit(size, lh, fb);
+    const floor = opts.cont ? 10 : MIN;   // when text may continue on a new page, keep it readable instead of shrinking
+    if (!opts.fs) while (r.lines.length > r.cap && size > floor) {
+      size = Math.max(floor, size - 0.25); if (!opts.lg) { lh = size * 1.28; fb = PAD + size * 0.8; } r = fit(size, lh, fb);
+    }
+    const hang = r.lines.hang || {}, rows = [], over = [];
+    r.lines.forEach((ln, i) => {
+      const t = ln.replace('\u0000', '');
+      if (i < r.cap) rows.push({ t, x: PAD + (hang[i] || 0), y: fb + i * lh });
+      else over.push(ln);
+    });
+    while (over.length && !over[over.length - 1]) over.pop();
+    return { size, lh, rows, over, overflow: over.length > 0 };
+  }
+  let _cx = null;
+  /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
+  const measureCanvas = (t, size) => { _cx = _cx || document.createElement('canvas').getContext('2d'); _cx.font = size + 'px Helvetica, Arial, sans-serif'; return _cx.measureText(t).width; };
+  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, cont: !!f.cont });
+  /** Draws a field's text as HTML lines inside its box, positioned exactly as in the PDF. */
+  function textHtml(f, pg, value) {
+    const L = layout(value, f.w * pg.w, f.h * pg.h, optsOf(f), measureCanvas), k = 100 / pg.w;
+    return { L, html: L.rows.map(r => `<div class="ln" style="left:${(r.x * k).toFixed(3)}cqw;top:${((r.y - L.size * 0.8) * k).toFixed(3)}cqw;font-size:${(L.size * k).toFixed(3)}cqw;line-height:${(L.size * k).toFixed(3)}cqw">${esc(r.t)}</div>`).join('') };
+  }
+  /** Finds printed writing lines inside a field's area on the rendered page. Returns {lg, fb} in points, or null. */
+  function detectLines(f, pg) {
+    const c = pg.el.querySelector('canvas'); if (!c) return null;
+    const sx = c.width / pg.w, x0 = Math.round(f.x * pg.w * sx), x1 = Math.round((f.x + f.w) * pg.w * sx), y0 = Math.round(f.y * pg.h * sx), y1 = Math.round((f.y + f.h) * pg.h * sx);
+    const W = x1 - x0, H = y1 - y0; if (W < 20 || H < 10) return null;
+    const d = c.getContext('2d').getImageData(x0, y0, W, H).data, rows = [];
+    for (let y = 0; y < H; y++) { let dark = 0; for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] < 400) dark++; } if (dark > W * 0.55) rows.push(y); }
+    const ys = []; rows.forEach(y => { if (!ys.length || y - ys[ys.length - 1].e > 2) ys.push({ s: y, e: y }); else ys[ys.length - 1].e = y; });
+    const mids = ys.map(r => (r.s + r.e) / 2 / sx); if (mids.length < 2) return null;
+    const gaps = mids.slice(1).map((m, i) => m - mids[i]).sort((a, b) => a - b), lg = gaps[Math.floor(gaps.length / 2)];
+    if (lg < 8 || lg > 60) return null;
+    return { lg: +lg.toFixed(2), fb: +(mids[0] - 3).toFixed(2), count: mids.length };
   }
 
   /* ---- signature pad ---- */
@@ -253,10 +376,59 @@ const GS = (() => {
   };
 
   /* ---- build the signed PDF ---- */
-  const safe = s => String(s ?? '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+  const safe = s => clean(s).replace(/\n/g, ' ');
   function stamp(iso, tz) {
     if (!iso) return 'n/a';
     return new Date(iso).toLocaleString('en-US', { timeZone: tz, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+  }
+  const measurePdf = font => (t, size) => font.widthOfTextAtSize(t, size);
+  /** Draws a field's text into the PDF using the shared layout. Returns the layout (with any overflow). */
+  function drawField(pg, f, value, font, color) {
+    const { width: W, height: H } = pg.getSize(), bx = f.x * W, top = H - f.y * H, w = f.w * W, h = f.h * H;
+    const L = layout(value, w, h, optsOf(f), measurePdf(font));
+    L.rows.forEach(r => { if (r.t) pg.drawText(r.t, { x: bx + r.x, y: top - r.y, size: L.size, font, color }); });
+    return L;
+  }
+  /**
+   * Burns the text the sender typed into the PDF before sending, so the signer sees exactly the final text and cannot change it.
+   * Text that does not fit continues on added pages when the field allows it.
+   * Returns { bytes, fields (the ones still to be filled by signers), pages, overflow: [field ids that do not fit] }.
+   */
+  async function preparePdf(bytes, fields, title) {
+    const { PDFDocument, StandardFonts, rgb } = PDFLib;
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold), ink = rgb(.07, .08, .1);
+    const pages = doc.getPages(), keep = [], overflow = [], extra = [];
+    for (const f of fields) {
+      const fixed = (f.type === 'text' || f.type === 'para') && String(f.value || '').trim();
+      if (!fixed) { keep.push(f); continue; }
+      const pg = pages[f.page]; if (!pg) continue;
+      const L = drawField(pg, f, f.value, hv, ink);
+      if (L.overflow) { if (f.cont) extra.push({ f, over: L.over, size: L.size }); else overflow.push(f.id); }
+    }
+    for (const x of extra) {   // continuation pages, same font size, full page width
+      let p = doc.addPage([612, 792]), y = 736;
+      const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(clean(title || 'Document') + ' - continued from page ' + (x.f.page + 1), { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
+      head();
+      const raw = x.over.reduce((acc, l, i) => i === 0 ? l.replace('\u0000', '') : acc + (l.startsWith('\u0000') ? ' ' + l.slice(1) : '\n' + l), '');
+      const lines = wrapAll(raw, x.size, 500, measurePdf(hv)), lh = x.size * 1.28;
+      const hang = lines.hang || {};
+      lines.forEach((ln, i) => { if (y < 60) { p = doc.addPage([612, 792]); head(); } const t = ln.replace('\u0000', ''); if (t) p.drawText(t, { x: 56 + (hang[i] || 0), y, size: x.size, font: hv, color: ink }); y -= lh; });
+    }
+    return { bytes: await doc.save(), fields: keep, pages: doc.getPageCount(), overflow };
+  }
+  /** Joins several PDFs into one and moves each document's fields to its new page numbers. */
+  async function mergePdfs(parts) {
+    const { PDFDocument } = PDFLib, out = await PDFDocument.create(), fields = [], index = [];
+    let offset = 0, id = 1;
+    for (const part of parts) {
+      const src = await PDFDocument.load(part.bytes, { ignoreEncryption: true }), copied = await out.copyPages(src, src.getPageIndices());
+      copied.forEach(pg => out.addPage(pg));
+      (part.fields || []).forEach(f => fields.push({ ...f, id: id++, page: f.page + offset }));
+      index.push({ name: part.name, start: offset, pages: copied.length });
+      offset += copied.length;
+    }
+    return { bytes: await out.save(), fields, index, pages: offset };
   }
   async function buildSigned(bytes, d) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
@@ -271,7 +443,7 @@ const GS = (() => {
         const src = f.type === 'sig' ? s.sig : s.ini; if (!src) continue;
         const im = await emb(src), k = Math.min(w / im.width, h / im.height);
         pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k });
-      } else if (f.value) { const sz = h * .6; pg.drawText(safe(f.value), { x: x + 2, y: y + (h - sz) / 2 + sz * .2, size: sz, font: hv, color: ink }); }
+      } else if (f.value) drawField(pg, f, f.value, hv, ink);
     }
     pages.forEach((pg, i) => pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }));
     let cp = doc.addPage([612, 792]), cy = 736;
@@ -289,7 +461,8 @@ const GS = (() => {
     for (const s of d.signers) {
       nl(128);
       txt(s.name + '  <' + s.email + '>', { bold: true, size: 11, gap: 14 });
-      txt('Identity: verified by one-time code emailed to ' + s.email + ' on ' + stamp(s.verifiedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
+      txt(s.verifiedAt ? 'Authentication: one-time code emailed to ' + s.email + ', entered ' + stamp(s.verifiedAt, d.tz)
+        : 'Authentication: personal signing link emailed to ' + s.email + ' (no code required). Opened ' + stamp(s.viewedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
       txt('Consent to electronic signature: ' + stamp(s.consentAt, d.tz) + '   ·   Signed: ' + stamp(s.signedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
       txt('Adopted: ' + (s.method || 'n/a') + '   ·   Device: ' + String(s.ua || '').slice(0, 90), { size: 7.5, color: gray, gap: 8 });
       if (s.sig) { const im = await emb(s.sig), k = Math.min(180 / im.width, 40 / im.height); cp.drawImage(im, { x: 56, y: cy - 42, width: im.width * k, height: im.height * k }); }
@@ -305,7 +478,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned };
+  return { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, layout, textHtml, detectLines, clean };
 })();
 </script>
 
@@ -316,10 +489,10 @@ let KEY = (qs.get('k') || '').trim();
 try { if (KEY) localStorage.setItem('signme_k', KEY); else KEY = localStorage.getItem('signme_k') || ''; } catch (e) { }
 if (qs.get('k')) history.replaceState(null, '', location.pathname);
 let ME = '', OWNER = false;
-const { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned } = GS;
+const { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
 let S;
 const mk = i => ({ name: '', email: '', color: COLORS[i % COLORS.length] });
-function reset() { S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0)], active: 0, tool: null, nextF: 1 }; }
+function reset() { S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0)], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
 reset();
 function blocked(msg) {
   document.querySelectorAll('main, #bar, #tabs').forEach(x => x.hidden = true);
@@ -329,8 +502,8 @@ function blocked(msg) {
 /* views */
 function view(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  $('#vNew').hidden = v !== 'new'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#bar').hidden = v !== 'new';
-  if (v === 'docs') loadDocs(); if (v === 'team') loadTeam();
+  $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#bar').hidden = v !== 'new';
+  if (v === 'docs') loadDocs(); if (v === 'team') loadTeam(); if (v === 'tpl') loadTpls();
 }
 $('#tabs').onclick = e => { const v = e.target.dataset.v; if (v) view(v); };
 
@@ -358,41 +531,95 @@ $('#openBtn').onclick = () => $('#file').click();
 $('#file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if (f.size > 15 * 1024 * 1024) { toast('PDF is over 15 MB. Compress it first.'); return; }
-  const buf = new Uint8Array(await f.arrayBuffer());
-  S.bytes = buf; S.b64 = bytesToB64(buf); S.name = f.name; S.fields = [];
-  $('#fname').textContent = f.name; if (!$('#title').value) $('#title').value = f.name.replace(/\.pdf$/i, '');
+  await loadDoc(new Uint8Array(await f.arrayBuffer()), f.name, [], null);
+};
+/** Puts a PDF (and optional saved fields) into the editor. */
+async function loadDoc(buf, name, fields, parts) {
+  S.bytes = buf; S.b64 = ''; S.name = name; S.fields = fields.map((f, i) => ({ ...f, id: i + 1 })); S.nextF = S.fields.length + 1; S.parts = parts; S.sel = null;
+  const need = S.fields.reduce((m, f) => Math.max(m, f.signer + 1), 1); while (S.signers.length < need) S.signers.push(mk(S.signers.length));
+  S.active = 0; renderSigners();
+  $('#fname').textContent = name; if (!$('#title').value) $('#title').value = name.replace(/\.pdf$/i, '');
   $$('#vNew .page').forEach(p => p.remove()); const host = $('#pages'); host.innerHTML = '<div class="loading">Rendering pages…</div>';
   try { S.pages = await renderPdf(buf, $('#vNew')); host.innerHTML = ''; }
-  catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; }
-};
+  catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }
+  renderInfo(); renderFields();
+}
 
 /* fields */
 function setTool(t) { S.tool = t; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.page').forEach(p => p.classList.toggle('placing', !!t)); }
 $('#tools').onclick = e => { const t = e.target.dataset.t; if (!t) return; if (!S.bytes) { toast('Open a PDF first'); return; } setTool(S.tool === t ? null : t); };
 $('#vNew').addEventListener('click', e => {
-  const ov = e.target.closest('.ov'); if (!ov || !S.tool || e.target !== ov) return;
+  const ov = e.target.closest('.ov'); if (ov && !S.tool && e.target === ov && S.sel) { S.sel = null; renderFields(); return; }
+  if (!ov || !S.tool || e.target !== ov) return;
   const p = +ov.parentNode.dataset.p, pg = S.pages[p], r = ov.getBoundingClientRect();
   const px = (e.clientX - r.left) / r.width * pg.w, py = (e.clientY - r.top) / r.height * pg.h;
   const add = (type, x, y) => { const [w, h] = SIZE[type]; x = Math.max(0, Math.min(pg.w - w, x)); y = Math.max(0, Math.min(pg.h - h, y));
-    S.fields.push({ id: S.nextF++, page: p, type, signer: S.active, x: x / pg.w, y: y / pg.h, w: w / pg.w, h: h / pg.h, value: '' }); };
+    S.fields.push({ id: S.nextF++, page: p, type, signer: S.active, x: x / pg.w, y: y / pg.h, w: w / pg.w, h: h / pg.h, value: '', fs: 0, key: '' }); };
   if (S.tool === 'block') { const x = px - 95, y = py - 23; add('sig', x, y); add('name', x, y + 52); add('date', x + 178, y + 52); }
-  else { const [w, h] = SIZE[S.tool]; add(S.tool, px - w / 2, py - h / 2); }
+  else { const [w, h] = SIZE[S.tool]; add(S.tool, px - w / 2, S.tool === 'para' ? py - 10 : py - h / 2); if (S.tool === 'text' || S.tool === 'para') { S.sel = S.nextF - 1; setTool(null); } }
   renderFields();
 });
+const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Project Description'];
+const isTxt = f => f.type === 'text' || f.type === 'para';
 function renderFields() {
   S.pages.forEach(pg => pg.ov.innerHTML = '');
   for (const f of S.fields) {
     const pg = S.pages[f.page], s = S.signers[f.signer], d = document.createElement('div');
     d.className = 'f'; d.dataset.id = f.id; d.style.setProperty('--c', s.color); place(d, f);
-    const body = f.type === 'text' ? `<input style="font-size:${fontPx(f, pg)}" value="${esc(f.value)}" placeholder="Signer fills in (or type to prefill)" aria-label="Text">`
-      : `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
-    d.innerHTML = `<div class="tab" data-drag>${LABEL[f.type]} · ${esc(sName(f.signer))}<button data-x aria-label="Remove field">×</button></div>${body}<div class="rs" data-rs></div>`;
+    let body, warn = '';
+    if (isTxt(f)) {
+      const t = textHtml(f, pg, f.value); f._over = t.L.overflow && !f.cont;
+      if (f._over) { d.classList.add('over'); warn = ' · does not fit'; }
+      const tip = f.key ? f.key : f.type === 'para' ? 'Paste or type the text' : 'Signer fills in, or type to fill now';
+      body = (f.value ? t.html : `<div class="ph empty">${esc(tip)}</div>`) + `<div class="sh" data-edit style="background:transparent"></div>`;
+    } else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
+    const lbl = isTxt(f) && f.key ? f.key : LABEL[f.type];
+    d.innerHTML = `<div class="tab" data-drag>${esc(lbl)} · ${esc(sName(f.signer))}${warn}<button data-x aria-label="Remove field">×</button></div>${body}<div class="rs" data-rs></div>`;
     pg.ov.append(d);
+    if (S.sel === f.id && isTxt(f)) editBox(f, d, pg);
   }
 }
+/** Text editing box + small settings bar for the selected text field. */
+function editBox(f, d, pg) {
+  const ta = document.createElement(f.type === 'para' ? 'textarea' : 'input'); ta.value = f.value || ''; ta.placeholder = f.type === 'para' ? 'Paste or type the full text here' : 'Type to fill now, or leave empty for the signer';
+  ta.setAttribute('aria-label', 'Text'); ta.style.fontSize = (Math.min(f.fs || 11, 12) * 100 / pg.w).toFixed(3) + 'cqw'; d.append(ta);
+  const bar = document.createElement('div'); bar.className = 'fx';
+  Object.assign(bar.style, { left: (f.x * 100) + '%', top: ((f.y + f.h) * 100) + '%', marginTop: '8px' });
+  const sizes = [0, 7, 8, 9, 10, 11, 12, 14, 16].map(v => `<option value="${v}" ${(+f.fs || 0) === v ? 'selected' : ''}>${v ? v + ' pt' : 'Auto size'}</option>`).join('');
+  bar.innerHTML = `<select data-o="fs" aria-label="Font size">${sizes}</select>
+    <select data-o="key" aria-label="Fill from"><option value="">Fill from: nothing</option>${KEYS.map(k => `<option ${f.key === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}<option value="__c">Custom…</option>${f.key && !KEYS.includes(f.key) ? `<option selected>${esc(f.key)}</option>` : ''}</select>
+    ${f.type === 'para' ? `<button class="btn sm" data-o="lines">${f.lg ? 'Lines: on' : 'Align to document lines'}</button><label><input type="checkbox" data-o="cont" ${f.cont ? 'checked' : ''}>Continue on extra page if needed</label>` : ''}
+    ${f._over ? '<span class="warn">Text does not fit</span>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
+  d.parentNode.append(bar);
+  bar.addEventListener('pointerdown', e => e.stopPropagation());
+  bar.onchange = e => { const o = e.target.dataset.o;
+    if (o === 'fs') f.fs = +e.target.value;
+    if (o === 'cont') f.cont = e.target.checked;
+    if (o === 'key') { let k = e.target.value; if (k === '__c') { k = (prompt('Name this information (e.g. Unit Number)') || '').trim(); } f.key = k; if (k && S.info[k] != null) f.value = S.info[k]; renderInfo(); }
+    renderFields(); };
+  bar.onclick = e => { const o = e.target.dataset.o;
+    if (o === 'done') { S.sel = null; renderFields(); }
+    if (o === 'lines') { if (f.lg) { f.lg = 0; f.fb = 0; } else { const r = detectLines(f, pg); if (!r) { toast('No printed lines found inside this box. Make the box cover the lines.'); return; } f.lg = r.lg; f.fb = r.fb; toast(`Found ${r.count} lines. The text now sits on them.`); } renderFields(); }
+  };
+  ta.addEventListener('input', () => { f.value = ta.value; if (f.key) { S.info[f.key] = ta.value; syncKey(f.key, f.id); } });
+  ta.addEventListener('blur', e => { setTimeout(() => { if (!d.isConnected) return; if (!document.activeElement || !d.parentNode.contains(document.activeElement)) { const t = textHtml(f, pg, f.value); d.querySelectorAll('.ln,.ph.empty').forEach(n => n.remove()); d.insertAdjacentHTML('afterbegin', f.value ? t.html : ''); } }, 0); });
+  if (document.activeElement === document.body || !document.activeElement) ta.focus();
+}
+/* customer information: one input per tag, fills every field with that tag */
+function syncKey(k, except) { S.fields.forEach(x => { if (x.key === k && x.id !== except) x.value = S.info[k] || ''; }); }
+function renderInfo() {
+  const keys = [...new Set(S.fields.filter(f => isTxt(f) && f.key).map(f => f.key))];
+  $('#infoP').hidden = !keys.length;
+  const cur = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.key;
+  $('#infoF').innerHTML = keys.map(k => { const v = S.info[k] ?? (S.fields.find(f => f.key === k && f.value) || {}).value ?? '';
+    return `<label class="fl">${esc(k)}${/Description/i.test(k) ? `<textarea class="inp" rows="3" data-key="${esc(k)}">${esc(v)}</textarea>` : `<input class="inp" data-key="${esc(k)}" value="${esc(v)}">`}</label>`; }).join('');
+  if (cur) { const el = $(`#infoF [data-key="${CSS.escape(cur)}"]`); if (el) el.focus(); }
+}
+$('#infoF').addEventListener('input', e => { const k = e.target.dataset.key; if (!k) return; S.info[k] = e.target.value; syncKey(k); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); });
 const F = id => S.fields.find(f => f.id == id);
-$('#vNew').addEventListener('input', e => { const d = e.target.closest('.f'); if (d && e.target.tagName === 'INPUT') F(d.dataset.id).value = e.target.value; });
-$('#vNew').addEventListener('click', e => { if (!e.target.closest('[data-x]')) return; const f = F(e.target.closest('.f').dataset.id); S.fields = S.fields.filter(x => x !== f); renderFields(); });
+$('#vNew').addEventListener('click', e => {
+  if (e.target.closest('[data-edit]')) { const f = F(e.target.closest('.f').dataset.id); if (S.sel !== f.id) { S.sel = f.id; renderFields(); } return; }
+  if (!e.target.closest('[data-x]')) return; const f = F(e.target.closest('.f').dataset.id); S.fields = S.fields.filter(x => x !== f); if (S.sel === f.id) S.sel = null; renderFields(); renderInfo(); });
 $('#vNew').addEventListener('pointerdown', e => {
   const hd = e.target.closest('[data-drag],[data-rs]'); if (!hd || e.target.closest('[data-x]')) return;
   const d = hd.closest('.f'), f = F(d.dataset.id), r = d.parentNode.getBoundingClientRect(), rs = hd.hasAttribute('data-rs'), sx = e.clientX, sy = e.clientY, o = { ...f };
@@ -407,18 +634,27 @@ $('#vNew').addEventListener('pointerdown', e => {
 /* send */
 $('#sendBtn').onclick = async () => {
   if (!S.bytes) { toast('Open a PDF first'); return; }
+  S.sel = null; renderFields();
   for (const [i, s] of S.signers.entries()) {
     if (!s.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email.trim())) { toast(`Signer ${i + 1} needs a name and a valid email`); return; }
     if (!S.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini'))) { toast(`${sName(i)} has no signature field`); return; }
   }
-  const b = $('#sendBtn'); b.disabled = true; b.textContent = 'Sending…';
+  const missing = S.fields.filter(f => isTxt(f) && f.key && !String(f.value || '').trim()).map(f => f.key);
+  if (missing.length) { toast('Fill in: ' + [...new Set(missing)].join(', ')); $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  const bad = S.fields.find(f => f._over);
+  if (bad) { toast('A text box does not fit. Make it bigger, choose a smaller size, or tick "Continue on extra page".'); S.sel = bad.id; renderFields(); $(`.f[data-id="${bad.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  const co = $('#company').value;
+  const b = $('#sendBtn'); b.disabled = true; b.textContent = 'Preparing…';
   try {
-    const r = await run('adminCreate', KEY, { pdf: S.b64, fileName: S.name, title: $('#title').value.trim(), company: $('#company').value, pages: S.pages.length, sequential: $('#seq').checked, message: $('#msg').value,
-      fields: S.fields.map(({ id, page, type, signer, x, y, w, h, value }) => ({ id, page, type, signer, x, y, w, h, value })), signers: S.signers.map(s => ({ name: s.name, email: s.email })) });
-    $('#sentSub').textContent = `${r.id} · ${$('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'} You can also send each person their link by text or WhatsApp:`;
+    const prep = await preparePdf(S.bytes, S.fields, $('#title').value.trim() || S.name);
+    if (prep.overflow.length) throw new Error('A text box does not fit. Fix it before sending.');
+    b.textContent = 'Sending…';
+    const r = await run('adminCreate', KEY, { pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, parts: S.parts || null,
+      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb })), signers: S.signers.map(s => ({ name: s.name, email: s.email })) });
+    $('#sentSub').textContent = `${r.id} · sent as ${co}. ${$('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'} You can also send each person their link by text or WhatsApp:`;
     $('#sentLinks').innerHTML = r.links.map(l => `<div><b>${esc(l.name)}</b> <span class="muted">${esc(l.email)}</span><div class="linkbox">${esc(l.link)}</div><a class="btn sm" href="${esc(l.link)}" target="_blank" style="margin:-4px 0 12px">Sign now on this device</a></div>`).join('');
     $('#sentM').classList.add('show');
-    reset(); setTool(null); renderSigners(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#seq').checked = false;
+    reset(); setTool(null); renderSigners(); renderInfo(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#seq').checked = false; $('#vfy').checked = false;
   } catch (err) { toast(err.message); }
   b.disabled = false; b.textContent = 'Send for signature';
 };
@@ -454,12 +690,94 @@ $('#vDocs').addEventListener('click', async e => {
   } catch (err) { toast(err.message); t.disabled = false; }
 });
 
+
+/* templates */
+let TPL = { list: [], folders: {}, co: '', picked: [] };
+const coSel = () => TPL.co || $('#company').value || COS[0];
+async function loadTpls() {
+  $('#tBody').innerHTML = '<div class="loading">Loading…</div>';
+  try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; } catch (e) { $('#tBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  TPL.co = TPL.co && COS.includes(TPL.co) ? TPL.co : (COS.includes($('#company').value) ? $('#company').value : COS[0]);
+  renderTpls();
+}
+function foldersOf(co) { return [...new Set([...(TPL.folders[co] || []), ...TPL.list.filter(t => t.company === co).map(t => t.folder || 'General')])]; }
+function renderTpls() {
+  $('#tCo').innerHTML = COS.map(c => `<button data-co="${esc(c)}" class="${c === TPL.co ? 'on' : ''}">${esc(c)}</button>`).join('');
+  const fs = foldersOf(TPL.co);
+  $('#tBody').innerHTML = fs.length ? fs.map(fd => { const items = TPL.list.filter(t => t.company === TPL.co && (t.folder || 'General') === fd);
+    return `<div class="fold"><div class="fh"><b>📁 ${esc(fd)}</b><span class="muted" style="font-size:13px">${items.length}</span><button class="btn sm" data-rnf="${esc(fd)}">Rename</button></div>
+      ${items.map(t => `<label class="ti"><input type="checkbox" data-pick="${esc(t.id)}" ${TPL.picked.includes(t.id) ? 'checked' : ''}><span>${esc(t.name)}<small>${t.pages} page${t.pages === 1 ? '' : 's'} · ${t.fields} fields${t.by ? ' · by ' + esc(t.by) : ''}</small></span>
+        <span class="row" style="gap:6px"><button class="btn sm" data-use="${esc(t.id)}">Use</button><button class="btn sm" data-ren="${esc(t.id)}">Rename</button><button class="btn sm" data-mv="${esc(t.id)}">Move</button><button class="btn sm" data-del="${esc(t.id)}">Delete</button></span></label>`).join('') || '<div class="ti"><span></span><span class="muted">Empty. Open a PDF in New, set it up, then press Save as template.</span><span></span></div>'}</div>`; }).join('')
+    : `<div class="empty">No templates for ${esc(TPL.co)} yet.<br>Open a PDF in <b>New</b>, add the fields, then press <b>Save as template</b>.</div>`;
+  const n = TPL.picked.length; $('#selBar').hidden = !n; $('#selTxt').textContent = n === 1 ? '1 document selected' : n + ' documents selected — they will be joined into one package';
+}
+$('#tCo').onclick = e => { const c = e.target.dataset.co; if (c) { TPL.co = c; TPL.picked = []; renderTpls(); } };
+$('#newFold').onclick = async () => { const n = (prompt('Folder name (e.g. Real Estate, Home Improvement, Completion forms)') || '').trim(); if (!n) return;
+  try { TPL.folders = await run('tplFolder', KEY, TPL.co, '', n); renderTpls(); } catch (e) { toast(e.message); } };
+$('#tBody').addEventListener('change', e => { const id = e.target.dataset.pick; if (!id) return; TPL.picked = e.target.checked ? TPL.picked.concat(id) : TPL.picked.filter(x => x !== id); renderTpls(); });
+$('#tBody').addEventListener('click', async e => {
+  const t = e.target, d = t.dataset;
+  try {
+    if (d.use) { e.preventDefault(); await useTpls([d.use]); }
+    else if (d.ren) { e.preventDefault(); const cur = TPL.list.find(x => x.id === d.ren), n = (prompt('New name', cur.name) || '').trim(); if (n) { await run('tplUpdate', KEY, d.ren, { name: n }); loadTpls(); } }
+    else if (d.mv) { e.preventDefault(); const fs = foldersOf(TPL.co), n = (prompt('Move to which folder? Type a folder name:\n' + fs.join(', ')) || '').trim(); if (n) { await run('tplUpdate', KEY, d.mv, { folder: n }); loadTpls(); } }
+    else if (d.del) { e.preventDefault(); if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Tap again'; return; } await run('tplDelete', KEY, d.del); TPL.picked = TPL.picked.filter(x => x !== d.del); loadTpls(); }
+    else if (d.rnf) { e.preventDefault(); e.stopPropagation(); const n = (prompt('Rename folder', d.rnf) || '').trim(); if (n && n !== d.rnf) { TPL.folders = await run('tplFolder', KEY, TPL.co, d.rnf, n); loadTpls(); } }
+  } catch (err) { toast(err.message); }
+});
+$('#selClear').onclick = () => { TPL.picked = []; renderTpls(); };
+$('#selUse').onclick = () => useTpls(TPL.picked.slice());
+/** Opens one or more templates in the editor; several become one package. */
+async function useTpls(ids) {
+  toast(ids.length > 1 ? 'Joining ' + ids.length + ' documents…' : 'Opening template…');
+  try {
+    const parts = [];
+    for (const id of ids) { const t = await run('tplGet', KEY, id); parts.push({ name: t.name, bytes: b64ToBytes(t.pdf), fields: t.fields }); }
+    reset(); renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
+    const m = parts.length > 1 ? await mergePdfs(parts) : { bytes: parts[0].bytes, fields: parts[0].fields, index: null };
+    $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
+    view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
+    TPL.picked = [];
+    toast(S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.');
+    if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (err) { toast(err.message); }
+}
+/* save as template */
+$('#saveTplBtn').onclick = async () => {
+  if (!S.bytes) { toast('Open a PDF first'); return; }
+  if (!TPL.list.length && !Object.keys(TPL.folders).length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; } catch (e) { } }
+  $('#tpName').value = $('#title').value.trim() || S.name.replace(/\.pdf$/i, '');
+  $('#tpCo').innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join(''); $('#tpCo').value = $('#company').value;
+  fillFold(); $('#tplM').classList.add('show'); $('#tpName').focus();
+};
+function fillFold() { const fs = foldersOf($('#tpCo').value); $('#tpFold').innerHTML = (fs.length ? fs : ['General']).map(f => `<option>${esc(f)}</option>`).join('') + '<option value="__new">+ New folder…</option>'; $('#tpNewL').hidden = true; }
+$('#tpCo').onchange = fillFold;
+$('#tpFold').onchange = () => { $('#tpNewL').hidden = $('#tpFold').value !== '__new'; };
+$('#tpCancel').onclick = () => $('#tplM').classList.remove('show');
+$('#tpGo').onclick = async () => {
+  const name = $('#tpName').value.trim(), folder = $('#tpFold').value === '__new' ? $('#tpNew').value.trim() : $('#tpFold').value;
+  if (!name || !folder) { toast('Enter a name and a folder'); return; }
+  const keep = $('#tpKeep').checked, b = $('#tpGo'); b.disabled = true;
+  try {
+    await run('tplSave', KEY, { name, folder, company: $('#tpCo').value, pdf: bytesToB64(S.bytes), pages: S.pages.length,
+      fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, cont, key }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, cont, key, value: keep && !key ? value : '' })) });
+    $('#tplM').classList.remove('show'); toast('Saved in ' + $('#tpCo').value + ' › ' + folder); TPL.list = []; 
+  } catch (e) { toast(e.message); }
+  b.disabled = false;
+};
+
 /* team */
 let COS = [];
+let COINFO = {};
+function coWarn() { const c = COINFO[$('#company').value]; const w = $('#coWarn');
+  if (c && !c.connected) { w.hidden = false; w.textContent = c.email ? `Emails show "${$('#company').value}" as the sender name. The address ${c.email} is not connected yet, so they still come from the system address.` : `No email address is set for ${$('#company').value} yet. Emails show the company name, from the system address.`; }
+  else w.hidden = true; }
+$('#company').addEventListener('change', coWarn);
 async function loadCompanies() {
   try { COS = await run('adminCompanies', KEY); } catch (e) { COS = []; }
+  try { (await run('adminCompanyInfo', KEY)).forEach(c => COINFO[c.name] = c); } catch (e) { }
   const sel = $('#company'), keep = sel.value;
-  sel.innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join(''); if (COS.includes(keep)) sel.value = keep;
+  sel.innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join(''); if (COS.includes(keep)) sel.value = keep; coWarn();
   $('#cList').innerHTML = COS.map((c, i) => `<div class="sg" style="grid-template-columns:minmax(0,1fr) auto"><div>${esc(c)}</div><button class="btn sm" data-crm="${i}" ${COS.length < 2 ? 'disabled' : ''}>Remove</button></div>`).join('');
 }
 $('#cAdd').onclick = async () => { const n = $('#cName').value.trim(); if (!n) return; try { await run('adminSetCompanies', KEY, COS.concat([n])); $('#cName').value = ''; loadCompanies(); toast('Company added'); } catch (e) { toast(e.message); } };
