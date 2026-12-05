@@ -41,6 +41,16 @@
 .fold>.fh{display:flex;gap:8px;align-items:center;padding:10px 12px;background:var(--bg);cursor:pointer}
 .fold>.fh b{flex:1}.fold .ti{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:14px}
 .fold .ti input{width:18px;height:18px;accent-color:var(--acc)}.fold .ti small{display:block;color:var(--mute);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;padding:12px;border-top:1px solid var(--line)}
+.card{position:relative;border:2px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:border-color .15s,box-shadow .15s}
+.card:hover{box-shadow:0 4px 14px rgba(0,0,0,.08)}.card.on{border-color:var(--acc);box-shadow:0 0 0 3px rgba(15,139,141,.18)}
+.card .th{height:200px;background:#f1f4f5 center top/cover no-repeat;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}
+.card .ck{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:50%;background:#fff;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff}
+.card.on .ck{background:var(--acc);border-color:var(--acc)}
+.card .bd{padding:10px 12px 6px;flex:1}.card .bd b{display:block;font-size:15px;line-height:1.3}.card .bd p{margin:4px 0 0;font-size:13px;color:var(--mute);line-height:1.35}
+.card .bd small{display:block;margin-top:6px;font-size:12px;color:var(--mute)}.card .bd small.warn{color:#a15c00}
+.card .ac{display:flex;gap:4px;padding:6px 8px 10px;flex-wrap:wrap}.card .ac button{flex:1;min-height:32px;padding:0 6px;font-size:12px}
+.upl{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.upl b{font-size:13px;color:var(--mute);display:block;margin-bottom:6px}
 .selbar{position:sticky;bottom:12px;width:min(900px,100%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center}
 .cowarn{font-size:13px;color:#8a5a00;background:#fff4e0;border-radius:8px;padding:8px 10px;margin-top:8px}
 .lgwrap{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(1200px 600px at 50% -10%,#dff3f3 0%,#f4f7f8 55%,#eef2f4 100%)}
@@ -107,12 +117,17 @@
   <div class="panel muted" id="placeHint">3. Pick a field type above, then tap the page as many times as you need (tap the button again to stop). Drag the coloured tab to move, the dot to resize.</div>
   <div id="pages" style="display:contents"></div>
 </main>
-<main id="vTpl" hidden><div class="panel tpls"><div class="row" style="margin-bottom:12px"><h3 class="grow" style="margin:0">Saved templates</h3><button class="btn sm" id="newFold">New folder</button></div><div class="co" id="tCo"></div><div id="tBody"><div class="loading">Loading…</div></div></div><div class="selbar" id="selBar" hidden><span class="grow" id="selTxt"></span><button class="btn sm" id="selClear" style="background:transparent;color:#fff;border-color:#fff6">Clear</button><button class="btn sm pri" id="selUse">Use selected</button></div></main>
+<main id="vTpl" hidden><div class="panel tpls">
+  <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><h3 class="grow" style="margin:0">Document library</h3><button class="btn sm" id="newFold">New folder</button><button class="btn pri" id="upTpl">+ Upload documents</button></div>
+  <p class="muted" style="margin:0 0 12px;font-size:14px">Pick a company, tick the documents the client needs to sign, then press <b>Prepare for signing</b>.</p>
+  <div class="co" id="tCo"></div><div id="tBody"><div class="loading">Loading…</div></div>
+  <input type="file" id="upFile" accept="application/pdf,.pdf" multiple hidden>
+</div><div class="selbar" id="selBar" hidden><span class="grow" id="selTxt"></span><button class="btn sm" id="selClear" style="background:transparent;color:#fff;border-color:#fff6">Clear</button><button class="btn sm pri" id="selUse">Prepare for signing →</button></div></main>
 <main id="vDocs" hidden></main>
 <main id="vTeam" hidden>
   <div class="panel">
     <h3>Add a team member</h3>
-    <p class="muted" style="margin:0 0 12px;font-size:14px">Each person gets a personal link. Documents they send come from the company, replies and updates go to their own email, and they only see their own documents. Remove them here to cut access.</p>
+    <p class="muted" style="margin:0 0 12px;font-size:14px">Each person gets a personal link. Clients only see the company name and the company email. Status updates go to the team member's own email, and each person only sees their own documents. Remove them here to cut access.</p>
     <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)"><input class="inp" id="tName" placeholder="Name"><input class="inp" id="tEmail" type="email" placeholder="name@company.com"></div>
     <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto"><input class="inp" id="tUser" placeholder="Username, e.g. mary@goresh" autocapitalize="none"><input class="inp" id="tPass" placeholder="Password (8+ characters)"><button class="btn pri" id="tAdd">Add</button></div>
   </div>
@@ -134,6 +149,17 @@
   <label class="fl" style="margin-top:10px" id="tpNewL" hidden>New folder name<input id="tpNew" placeholder="e.g. Real Estate"></label>
   <label class="chk"><input type="checkbox" id="tpKeep">Keep the text I typed (for fixed wording, not customer details)</label>
   <div class="acts"><button class="btn" id="tpCancel">Cancel</button><button class="btn pri" id="tpGo">Save</button></div>
+</div></div>
+<div class="mask" id="upM"><div class="modal" role="dialog" aria-modal="true">
+  <h2>Upload documents</h2><p class="sub" id="upSub"></p>
+  <label class="fl">Folder<select id="upFold" class="inp"></select></label>
+  <label class="fl" style="margin-top:10px" id="upNewL" hidden>New folder name<input id="upNew" placeholder="e.g. Home Improvement"></label>
+  <div id="upList" style="max-height:46vh;overflow:auto"></div>
+  <div class="acts"><button class="btn" id="upCancel">Cancel</button><button class="btn pri" id="upGo">Upload</button></div>
+</div></div>
+<div class="mask" id="pvM"><div class="modal" role="dialog" aria-modal="true" style="max-width:900px;width:96vw">
+  <div class="row"><h2 class="grow" id="pvT" style="margin:0"></h2><button class="btn" id="pvX">Close</button></div>
+  <div id="pvB" style="max-height:75vh;overflow:auto;margin-top:12px;background:#eef1f2;padding:10px;border-radius:10px"></div>
 </div></div>
 <div class="mask" id="sentM"><div class="modal" role="dialog" aria-modal="true">
   <h2>Sent</h2><p class="sub" id="sentSub"></p><div id="sentLinks"></div>
@@ -500,7 +526,7 @@ let ME = '', OWNER = false;
 const { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
 let S;
 const mk = i => ({ name: '', email: '', color: COLORS[i % COLORS.length] });
-function reset() { S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0)], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
+function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0)], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
 reset();
 function blocked(msg) {
   document.querySelectorAll('main, #bar, #tabs').forEach(x => x.hidden = true);
@@ -700,7 +726,7 @@ $('#vDocs').addEventListener('click', async e => {
 
 
 /* templates */
-let TPL = { list: [], folders: {}, co: '', picked: [] };
+let TPL = { list: [], folders: {}, co: '', picked: [], thumbs: {}, thumbCo: '' };
 const coSel = () => TPL.co || $('#company').value || COS[0];
 async function loadTpls() {
   $('#tBody').innerHTML = '<div class="loading">Loading…</div>';
@@ -713,30 +739,89 @@ function renderTpls() {
   $('#tCo').innerHTML = COS.map(c => `<button data-co="${esc(c)}" class="${c === TPL.co ? 'on' : ''}">${esc(c)}</button>`).join('');
   const fs = foldersOf(TPL.co);
   $('#tBody').innerHTML = fs.length ? fs.map(fd => { const items = TPL.list.filter(t => t.company === TPL.co && (t.folder || 'General') === fd);
-    return `<div class="fold"><div class="fh"><b>📁 ${esc(fd)}</b><span class="muted" style="font-size:13px">${items.length}</span><button class="btn sm" data-rnf="${esc(fd)}">Rename</button></div>
-      ${items.map(t => `<label class="ti"><input type="checkbox" data-pick="${esc(t.id)}" ${TPL.picked.includes(t.id) ? 'checked' : ''}><span>${esc(t.name)}<small>${t.pages} page${t.pages === 1 ? '' : 's'} · ${t.fields} fields${t.by ? ' · by ' + esc(t.by) : ''}</small></span>
-        <span class="row" style="gap:6px"><button class="btn sm" data-use="${esc(t.id)}">Use</button><button class="btn sm" data-ren="${esc(t.id)}">Rename</button><button class="btn sm" data-mv="${esc(t.id)}">Move</button><button class="btn sm" data-del="${esc(t.id)}">Delete</button></span></label>`).join('') || '<div class="ti"><span></span><span class="muted">Empty. Open a PDF in New, set it up, then press Save as template.</span><span></span></div>'}</div>`; }).join('')
-    : `<div class="empty">No templates for ${esc(TPL.co)} yet.<br>Open a PDF in <b>New</b>, add the fields, then press <b>Save as template</b>.</div>`;
-  const n = TPL.picked.length; $('#selBar').hidden = !n; $('#selTxt').textContent = n === 1 ? '1 document selected' : n + ' documents selected — they will be joined into one package';
+    return `<div class="fold"><div class="fh"><b>📁 ${esc(fd)}</b><span class="muted" style="font-size:13px">${items.length} document${items.length === 1 ? '' : 's'}</span><button class="btn sm" data-upf="${esc(fd)}">+ Upload here</button><button class="btn sm" data-rnf="${esc(fd)}">Rename</button></div>
+      ${items.length ? `<div class="grid">${items.map(t => { const on = TPL.picked.includes(t.id), th = TPL.thumbs[t.id];
+        return `<div class="card${on ? ' on' : ''}" data-card="${esc(t.id)}"><div class="ck">${on ? TPL.picked.indexOf(t.id) + 1 : ''}</div>
+          <div class="th" ${th ? `style="background-image:url('${th}')"` : ''}>${th ? '' : 'Preview loading…'}</div>
+          <div class="bd"><b>${esc(t.name)}</b>${t.desc ? `<p>${esc(t.desc)}</p>` : ''}<small class="${t.fields ? '' : 'warn'}">${t.pages} page${t.pages === 1 ? '' : 's'} · ${t.fields ? t.fields + (t.fields === 1 ? ' signing field ready' : ' signing fields ready') : 'No signing fields yet — press Set up'}</small></div>
+          <div class="ac"><button class="btn sm" data-pv="${esc(t.id)}">View</button><button class="btn sm" data-ed="${esc(t.id)}">Set up</button><button class="btn sm" data-more="${esc(t.id)}">⋯</button></div></div>`; }).join('')}</div>`
+        : `<div class="ti"><span></span><span class="muted">Empty folder. Press <b>+ Upload here</b> to add documents.</span><span></span></div>`}</div>`; }).join('')
+    : `<div class="empty">No documents for ${esc(TPL.co)} yet.<br>Press <b>+ Upload documents</b> to add the forms you use.</div>`;
+  const n = TPL.picked.length; $('#selBar').hidden = !n;
+  $('#selTxt').textContent = n === 1 ? '1 document selected' : n + ' documents selected — the client signs them all in one go';
+  loadThumbs();
+}
+async function loadThumbs() {
+  const co = TPL.co; if (TPL.thumbCo === co) return; TPL.thumbCo = co;
+  try { Object.assign(TPL.thumbs, await run('tplThumbs', KEY, co)); } catch (e) { }
+  const miss = TPL.list.filter(t => t.company === co && !TPL.thumbs[t.id]);
+  for (const t of miss) { try { const d = await run('tplGet', KEY, t.id), th = await thumbOf(b64ToBytes(d.pdf)); TPL.thumbs[t.id] = th; run('tplUpdate', KEY, t.id, { thumb: th }).catch(() => { }); } catch (e) { TPL.thumbs[t.id] = ''; } }
+  if (TPL.co === co) paintThumbs();
+}
+function paintThumbs() { $$('#tBody .card').forEach(c => { const th = TPL.thumbs[c.dataset.card], el = c.querySelector('.th'); if (th) { el.style.backgroundImage = `url('${th}')`; el.textContent = ''; } else if (th === '') el.textContent = 'No preview'; }); }
+/** First page as a small JPEG, plus the page count. */
+async function thumbOf(bytes, withPages) {
+  if (window.__pdfjsReady) await window.__pdfjsReady;
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pg = await pdf.getPage(1), v0 = pg.getViewport({ scale: 1 }), sc = 360 / v0.width, v = pg.getViewport({ scale: sc });
+  const c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: x, viewport: v }).promise;
+  const url = c.toDataURL('image/jpeg', 0.72); return withPages ? { url, pages: pdf.numPages } : url;
 }
 $('#tCo').onclick = e => { const c = e.target.dataset.co; if (c) { TPL.co = c; TPL.picked = []; renderTpls(); } };
 $('#newFold').onclick = async () => { const n = (prompt('Folder name (e.g. Real Estate, Home Improvement, Completion forms)') || '').trim(); if (!n) return;
   try { TPL.folders = await run('tplFolder', KEY, TPL.co, '', n); renderTpls(); } catch (e) { toast(e.message); } };
-$('#tBody').addEventListener('change', e => { const id = e.target.dataset.pick; if (!id) return; TPL.picked = e.target.checked ? TPL.picked.concat(id) : TPL.picked.filter(x => x !== id); renderTpls(); });
 $('#tBody').addEventListener('click', async e => {
-  const t = e.target, d = t.dataset;
+  const t = e.target.closest('button'), d = t ? t.dataset : {};
   try {
-    if (d.use) { e.preventDefault(); await useTpls([d.use]); }
-    else if (d.ren) { e.preventDefault(); const cur = TPL.list.find(x => x.id === d.ren), n = (prompt('New name', cur.name) || '').trim(); if (n) { await run('tplUpdate', KEY, d.ren, { name: n }); loadTpls(); } }
-    else if (d.mv) { e.preventDefault(); const fs = foldersOf(TPL.co), n = (prompt('Move to which folder? Type a folder name:\n' + fs.join(', ')) || '').trim(); if (n) { await run('tplUpdate', KEY, d.mv, { folder: n }); loadTpls(); } }
-    else if (d.del) { e.preventDefault(); if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Tap again'; return; } await run('tplDelete', KEY, d.del); TPL.picked = TPL.picked.filter(x => x !== d.del); loadTpls(); }
-    else if (d.rnf) { e.preventDefault(); e.stopPropagation(); const n = (prompt('Rename folder', d.rnf) || '').trim(); if (n && n !== d.rnf) { TPL.folders = await run('tplFolder', KEY, TPL.co, d.rnf, n); loadTpls(); } }
+    if (!t) { const c = e.target.closest('[data-card]'); if (c) { const id = c.dataset.card; TPL.picked = TPL.picked.includes(id) ? TPL.picked.filter(x => x !== id) : TPL.picked.concat(id); renderTpls(); } return; }
+    if (d.pv) { const tp = TPL.list.find(x => x.id === d.pv); $('#pvT').textContent = tp.name; $('#pvB').innerHTML = '<div class="loading">Loading…</div>'; $('#pvM').classList.add('show');
+      const r = await run('tplGet', KEY, d.pv), pdf = await pdfjsLib.getDocument({ data: b64ToBytes(r.pdf) }).promise; $('#pvB').innerHTML = '';
+      for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i), v = pg.getViewport({ scale: 1.4 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; c.style.cssText = 'width:100%;display:block;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15)'; $('#pvB').appendChild(c); await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; } }
+    else if (d.ed) { await useTpls([d.ed], true); }
+    else if (d.more) { const tp = TPL.list.find(x => x.id === d.more);
+      const a = (prompt(`"${tp.name}" — type a number:\n1 = Rename\n2 = Change description\n3 = Move to another folder\n4 = Delete`) || '').trim();
+      if (a === '1') { const n = (prompt('New name', tp.name) || '').trim(); if (n) { await run('tplUpdate', KEY, tp.id, { name: n }); loadTpls(); } }
+      else if (a === '2') { const n = prompt('Short description (what is this document?)', tp.desc || ''); if (n !== null) { await run('tplUpdate', KEY, tp.id, { desc: n }); loadTpls(); } }
+      else if (a === '3') { const n = (prompt('Move to which folder? Type a folder name:\n' + foldersOf(TPL.co).join(', ')) || '').trim(); if (n) { await run('tplUpdate', KEY, tp.id, { folder: n }); loadTpls(); } }
+      else if (a === '4') { if (confirmDel(tp.name)) { await run('tplDelete', KEY, tp.id); TPL.picked = TPL.picked.filter(x => x !== tp.id); loadTpls(); } } }
+    else if (d.upf) { startUpload(d.upf); }
+    else if (d.rnf) { e.stopPropagation(); const n = (prompt('Rename folder', d.rnf) || '').trim(); if (n && n !== d.rnf) { TPL.folders = await run('tplFolder', KEY, TPL.co, d.rnf, n); loadTpls(); } }
   } catch (err) { toast(err.message); }
 });
+function confirmDel(name) { return (prompt(`Delete "${name}"? Type DELETE to confirm.`) || '').trim().toUpperCase() === 'DELETE'; }
+$('#pvX').onclick = () => $('#pvM').classList.remove('show');
+/* upload documents straight into the library */
+let UP = { files: [], folder: '' };
+function startUpload(folder) { UP.folder = folder || ''; $('#upFile').value = ''; $('#upFile').click(); }
+$('#upTpl').onclick = () => startUpload('');
+$('#upFile').onchange = () => {
+  UP.files = [...$('#upFile').files].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'); if (!UP.files.length) return;
+  $('#upSub').textContent = `${UP.files.length} document${UP.files.length === 1 ? '' : 's'} for ${TPL.co}. Give each a clear name and a short description.`;
+  const fs = foldersOf(TPL.co), def = UP.folder || fs[0] || 'General';
+  $('#upFold').innerHTML = [...new Set(fs.length ? fs : ['General'])].map(f => `<option ${f === def ? 'selected' : ''}>${esc(f)}</option>`).join('') + '<option value="__new">+ New folder…</option>'; $('#upNewL').hidden = true;
+  $('#upList').innerHTML = UP.files.map((f, i) => `<div class="upl"><b>${esc(f.name)}</b><label class="fl">Name<input data-un="${i}" value="${esc(f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim())}"></label><label class="fl" style="margin-top:6px">Description (optional)<input data-ud="${i}" maxlength="200" placeholder="e.g. Signed by the client before work starts"></label></div>`).join('');
+  $('#upM').classList.add('show');
+};
+$('#upFold').onchange = () => { $('#upNewL').hidden = $('#upFold').value !== '__new'; };
+$('#upCancel').onclick = () => $('#upM').classList.remove('show');
+$('#upGo').onclick = async () => {
+  const folder = $('#upFold').value === '__new' ? $('#upNew').value.trim() : $('#upFold').value; if (!folder) { toast('Enter a folder name'); return; }
+  const b = $('#upGo'); b.disabled = true; let ok = 0;
+  for (let i = 0; i < UP.files.length; i++) {
+    const name = ($(`[data-un="${i}"]`).value || UP.files[i].name).trim(), desc = $(`[data-ud="${i}"]`).value.trim();
+    b.textContent = `Uploading ${i + 1} of ${UP.files.length}…`;
+    try { const bytes = new Uint8Array(await UP.files[i].arrayBuffer()), th = await thumbOf(bytes, true);
+      const r = await run('tplSave', KEY, { name, desc, folder, company: TPL.co, pdf: bytesToB64(bytes), pages: th.pages, thumb: th.url, fields: [] });
+      TPL.thumbs[r.id] = th.url; ok++; } catch (err) { toast(UP.files[i].name + ': ' + err.message); }
+  }
+  b.disabled = false; b.textContent = 'Upload'; $('#upM').classList.remove('show');
+  if (ok) toast(`${ok} uploaded. Press "Set up" on a document to place the signature fields once — it is saved for next time.`);
+  TPL.thumbCo = TPL.co; loadTpls();
+};
 $('#selClear').onclick = () => { TPL.picked = []; renderTpls(); };
 $('#selUse').onclick = () => useTpls(TPL.picked.slice());
 /** Opens one or more templates in the editor; several become one package. */
-async function useTpls(ids) {
+async function useTpls(ids, edit) {
   toast(ids.length > 1 ? 'Joining ' + ids.length + ' documents…' : 'Opening template…');
   try {
     const parts = [];
@@ -745,6 +830,7 @@ async function useTpls(ids) {
     const m = parts.length > 1 ? await mergePdfs(parts) : { bytes: parts[0].bytes, fields: parts[0].fields, index: null };
     $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
     view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
+    if (edit) { S.editTpl = ids[0]; $('#saveTplBtn').textContent = 'Save template'; toast('Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
     TPL.picked = [];
     toast(S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.');
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -753,6 +839,10 @@ async function useTpls(ids) {
 /* save as template */
 $('#saveTplBtn').onclick = async () => {
   if (!S.bytes) { toast('Open a PDF first'); return; }
+  if (S.editTpl) { const b = $('#saveTplBtn'); b.disabled = true;
+    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, cont, key }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, cont, key, value: key ? '' : value })) });
+      toast('Template saved. It is ready in Templates.'); TPL.list = []; } catch (e) { toast(e.message); }
+    b.disabled = false; return; }
   if (!TPL.list.length && !Object.keys(TPL.folders).length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; } catch (e) { } }
   $('#tpName').value = $('#title').value.trim() || S.name.replace(/\.pdf$/i, '');
   $('#tpCo').innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join(''); $('#tpCo').value = $('#company').value;
@@ -864,7 +954,8 @@ else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').inne
     if (ev) { ev.prompt(); const r = await ev.userChoice; ev = null; if (r.outcome === 'accepted') done(); }
     else { $('#instHint').hidden = false; $('#instBtn').hidden = true; $('#instTxt').hidden = true; }
   };
-  if (!seen && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) box.hidden = false;
+  let signedIn = false; try { signedIn = !!localStorage.getItem('signme_k'); } catch (e) { }
+  if (signedIn && !seen && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) box.hidden = false;
 })();
 </script>
 </body>
