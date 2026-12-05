@@ -628,28 +628,54 @@ async function autoDetect(bytes) {
       xs.push(end); r.t = t; r.xs = xs; }
     const fields = [];
     const add = (f, x0, x1, base) => { const tw = x1 - x0; let w, h, top;
-      if (f.type === 'sig') { w = Math.min(Math.max(tw, 120), 230); h = 40; top = base - 34; }
+      if (f.type === 'sig') { w = Math.min(Math.max(tw, 120), 230); const above = rows.filter(q => q.y < base - 4).pop(); h = Math.max(22, Math.min(40, above ? base - above.y - 3 : 40)); top = base - h + 4; }
       else if (f.type === 'ini') { w = 64; h = 34; top = base - 28; }
-      else if (f.type === 'date') { w = Math.max(Math.min(tw, 130), 80); h = 18; top = base - 14; }
+      else if (f.type === 'date' || f.type === 'date?') { w = Math.max(Math.min(tw, 130), 80); h = 18; top = base - 14; }
       else { w = Math.max(tw, 60); h = 18; top = base - 14; }
       x0 = Math.max(4, Math.min(W - w - 4, x0)); top = Math.max(2, Math.min(H - h - 2, top));
       if (fields.some(o => Math.abs(o.y - top) < 10 && x0 < o.x + o.w && o.x < x0 + w)) return;
       fields.push({ page: pn - 1, type: f.type || 'text', signer: 0, x: x0, y: top, w, h, key: f.key || '', base }); };
+    // printed (drawn) lines: render the page and look for dark horizontal runs
+    const SC = 2, cv = document.createElement('canvas'); cv.width = Math.ceil(W * SC); cv.height = Math.ceil(H * SC);
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+    await pg.render({ canvasContext: cx, viewport: pg.getViewport({ scale: SC }) }).promise;
+    const px = cx.getImageData(0, 0, cv.width, cv.height).data, CW = cv.width;
+    const dark = (x, y) => { if (x < 0 || y < 0 || x >= CW || y >= cv.height) return false; const i = (y * CW + x) * 4; return px[i] + px[i + 1] + px[i + 2] < 420; };
+    /** Finds a horizontal line between rows y0..y1 (points) that starts near xs (points). Returns [x0, x1, y] in points. */
+    const lineNear = (xs, xe, y0, y1) => { let best = null;
+      for (let yy = Math.round(y0 * SC); yy <= Math.round(y1 * SC); yy++) {
+        let x = Math.round(xs * SC), lim = Math.round((xe !== undefined ? xe : xs + 40) * SC); while (x < lim && !dark(x, yy)) x++; if (x >= lim) continue;
+        let st = x, gap = 0, en = x; while (x < CW && gap <= 3) { if (dark(x, yy)) { en = x; gap = 0; } else gap++; x++; }
+        const len = (en - st) / SC; if (len >= 40 && (!best || len > best[1] - best[0])) best = [st / SC, en / SC, yy / SC]; }
+      return best; };
     rows.forEach((r, ri) => {
       const runs = []; let m; const re = /_{4,}/g; while ((m = re.exec(r.t))) runs.push({ a: m.index, b: m.index + m[0].length });
-      // "Label:   " followed by empty space (no underline)
-      const re2 = /([A-Za-z][A-Za-z #.'/&-]{1,40}):\s{2,}(?=\S|$)/g; while ((m = re2.exec(r.t))) { const a = m.index + m[0].length - 2; const nx = r.t.slice(a).search(/\S/); const b = nx < 0 ? r.t.length : a + nx;
-        const x0 = r.xs[m.index + m[1].length + 1] + 4, x1 = nx < 0 ? W - 40 : r.xs[b] - 6; if (x1 - x0 >= 70 && !runs.some(u => u.a <= b && u.b >= a)) runs.push({ a, b, x0, x1, lab: m[1] }); }
+      // "Label:" followed by a drawn line or empty space
+      const re2 = /([A-Za-z][A-Za-z #.'()/&-]{1,40}):(\s*)(?=\S|$)/g;
+      while ((m = re2.exec(r.t))) { if (m[0] === '') { re2.lastIndex++; continue; }
+        const a = m.index + m[1].length + 1, rest = r.t.slice(a), nx = rest.search(/\S/), b = nx < 0 ? r.t.length : a + nx;
+        if (runs.some(u => u.a <= b && u.b >= a) || (nx >= 0 && rest[nx] === '_')) continue;
+        const lx = r.xs[a] + 2, nextX = nx < 0 ? W - 20 : r.xs[b] - 4;
+        const ln = lineNear(lx, Math.min(lx + 40, nextX), r.y - 2, r.y + 6);
+        if (ln) runs.push({ a, b, x0: ln[0] + 2, x1: Math.min(ln[1], nextX), lab: m[1], base: Math.min(r.y, ln[2] - 1) });
+        else if (nextX - lx >= 80) runs.push({ a, b, x0: lx + 4, x1: nx < 0 ? Math.min(lx + 260, W - 40) : nextX, lab: m[1] });
+      }
       let prev = 0;
       runs.sort((p, q) => p.a - q.a).forEach(u => {
         let lab = u.lab || r.t.slice(prev, u.a).replace(/_+/g, ' ').trim(); prev = u.b;
         lab = lab.split(/\s{2,}/).pop().replace(/[:#\s]+$/, '');
         const x0 = u.x0 !== undefined ? u.x0 : r.xs[u.a], x1 = u.x1 !== undefined ? u.x1 : r.xs[u.b];
         if (!lab) { const below = rows[ri + 1]; if (below && below.y - r.y < 22 && below.t) { let s2 = ''; below.t.split('').forEach((c, i) => { const x = below.xs[i]; if (x >= x0 - 6 && x <= x1 + 6) s2 += c; }); lab = s2.trim(); } }
-        const k = kind(lab); if (k) add(k, x0, x1, r.y);
+        const k = kind(lab); if (k) add(k, x0, x1, u.base || r.y);
       });
+      // labels printed UNDER a drawn line, e.g.  ________________   (line)  /  Owner Signature   Date
+      if (!runs.length) { let i = 0; r.t.split(/(\s{2,})/).forEach(seg => { const st = i; i += seg.length; const lab = seg.trim(); if (!lab || lab.length > 40) return;
+        const k = kind(lab.replace(/[:#\s]+$/, '')); if (!k || !(k.type === 'sig' || k.type === 'date?' || k.type === 'ini' || k.key === 'Full Name')) return;
+        const sx = r.xs[st]; const ln = lineNear(sx - 30, sx + 20, r.y - r.fs - 14, r.y - r.fs + 1);
+        if (ln && ln[0] <= sx + 20) add(k, ln[0] + 2, ln[1], ln[2] - 1); }); }
     });
-    fields.forEach(f => { if (f.type === 'date?') f.type = fields.some(o => o.type === 'sig' && Math.abs(o.base - f.base) < 30) ? 'date' : 'text', f.key = f.type === 'text' ? 'Contract Date' : ''; });
+    const sigs = fields.filter(o => o.type === 'sig');
+    fields.forEach(f => { if (f.type === 'date?') { f.type = sigs.some(o => Math.abs(o.base - f.base) < 160) ? 'date' : 'text'; f.key = f.type === 'text' ? 'Contract Date' : ''; } });
     fields.forEach(f => out.push({ page: f.page, type: f.type, signer: 0, x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H, value: '', fs: 0, key: f.key }));
   }
   return out;
