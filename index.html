@@ -52,7 +52,10 @@
 .card .ac{display:flex;gap:4px;padding:6px 8px 10px;flex-wrap:wrap}.card .ac button{flex:1;min-height:32px;padding:0 6px;font-size:12px}
 .warnbox{margin-top:10px;background:#fff4e5;border:1px solid #f3c98b;color:#7a4b00;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5}
 .upl{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.upl b{font-size:13px;color:var(--mute);display:block;margin-bottom:6px}
-.selbar{position:sticky;bottom:12px;width:min(900px,100%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center}
+.selbar{position:sticky;bottom:12px;width:min(900px,100%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.sellist{margin:6px 0 0;padding-left:20px;font-size:14px;max-height:30vh;overflow:auto}.sellist li{padding:2px 0}.sellist button{background:transparent;border:1px solid #ffffff40;color:#fff;border-radius:6px;padding:0 7px;margin-left:4px;cursor:pointer;font-size:12px;line-height:20px}
+.ghostw{background:transparent!important;color:#fff!important;border-color:#ffffff60!important}
+.pkgs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px;align-items:center}.pkg{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#f6fafa;border-radius:99px;padding:6px 12px;font-size:14px;cursor:pointer}.pkg:hover{border-color:var(--acc)}.pkg .x{border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:14px;padding:0 0 0 4px}
 .cowarn{font-size:13px;color:#8a5a00;background:#fff4e0;border-radius:8px;padding:8px 10px;margin-top:8px}
 .lgwrap{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(1200px 600px at 50% -10%,#dff3f3 0%,#f4f7f8 55%,#eef2f4 100%)}
 .lgcard{width:min(400px,100%);background:#fff;border-radius:20px;padding:36px 30px 28px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 24px 60px rgba(15,139,141,.14);text-align:center}
@@ -127,7 +130,9 @@
   <p class="muted" style="margin:0 0 12px;font-size:14px">Pick a company, tick the documents the client needs to sign, then press <b>Prepare for signing</b>.</p>
   <div class="co" id="tCo"></div><div id="tBody"><div class="loading">Loading…</div></div>
   <input type="file" id="upFile" accept="application/pdf,.pdf" multiple hidden>
-</div><div class="selbar" id="selBar" hidden><span class="grow" id="selTxt"></span><button class="btn sm" id="selClear" style="background:transparent;color:#fff;border-color:#fff6">Clear</button><button class="btn sm pri" id="selUse">Prepare for signing →</button></div></main>
+</div><div class="selbar" id="selBar" hidden><div class="grow"><div id="selTxt" style="font-weight:600"></div><ol id="selList" class="sellist"></ol>
+  <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm ghostw" id="selAdd">+ Add a PDF from the computer</button><button class="btn sm ghostw" id="selSave">Save as package</button><button class="btn sm ghostw" id="selClear">Clear</button></div></div>
+  <button class="btn pri" id="selUse" style="align-self:flex-end">Prepare for signing →</button><input type="file" id="selFile" accept="application/pdf,.pdf" multiple hidden></div></main>
 <main id="vDocs" hidden></main>
 <main id="vTeam" hidden>
   <div class="panel">
@@ -917,19 +922,20 @@ $('#vDocs').addEventListener('click', async e => {
 
 
 /* templates */
-let TPL = { list: [], folders: {}, co: '', picked: [], thumbs: {}, thumbCo: '', open: new Set() };
+let TPL = { list: [], folders: {}, pkgs: {}, co: '', picked: [], extra: [], thumbs: {}, thumbCo: '', open: new Set() };
 const coSel = () => TPL.co || $('#company').value || COS[0];
 async function loadTpls() {
   $('#tBody').innerHTML = '<div class="loading">Loading…</div>';
-  try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; } catch (e) { $('#tBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; } catch (e) { $('#tBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   TPL.co = TPL.co && COS.includes(TPL.co) ? TPL.co : (COS.includes($('#company').value) ? $('#company').value : COS[0]);
   renderTpls();
 }
 function foldersOf(co) { return [...new Set([...(TPL.folders[co] || []), ...TPL.list.filter(t => t.company === co).map(t => t.folder || 'General')])]; }
 function renderTpls() {
   $('#tCo').innerHTML = COS.map(c => `<button data-co="${esc(c)}" class="${c === TPL.co ? 'on' : ''}">${esc(c)}</button>`).join('');
-  const fs = foldersOf(TPL.co);
-  $('#tBody').innerHTML = fs.length ? fs.map(fd => { const items = TPL.list.filter(t => t.company === TPL.co && (t.folder || 'General') === fd);
+  const fs = foldersOf(TPL.co), pk = (TPL.pkgs[TPL.co] || []);
+  const pkHtml = pk.length ? `<div class="pkgs"><span class="muted" style="font-size:13px">Saved packages:</span>${pk.map(p => `<span class="pkg" data-pkg="${esc(p.id)}">📦 ${esc(p.name)} <span class="muted">(${p.ids.length})</span><button class="x" data-pkgdel="${esc(p.id)}" title="Delete package">✕</button></span>`).join('')}</div>` : '';
+  $('#tBody').innerHTML = pkHtml + (fs.length ? fs.map(fd => { const items = TPL.list.filter(t => t.company === TPL.co && (t.folder || 'General') === fd);
     const open = TPL.open.has(TPL.co + '|' + fd), sel = items.filter(t => TPL.picked.includes(t.id)).length;
     return `<div class="fold${open ? ' open' : ''}"><div class="fh" data-tog="${esc(fd)}"><b><span class="car">${open ? '▾' : '▸'}</span> 📁 ${esc(fd)}${sel ? ` <span class="selc">${sel} selected</span>` : ''}</b><span class="muted" style="font-size:13px">${items.length} document${items.length === 1 ? '' : 's'}</span><button class="btn sm" data-upf="${esc(fd)}">+ Upload here</button><button class="btn sm" data-rnf="${esc(fd)}">Rename</button><button class="btn sm" data-dlf="${esc(fd)}" data-n="${items.length}">Delete folder</button></div>
       ${!open ? '' : items.length ? `<div class="grid">${items.map(t => { const on = TPL.picked.includes(t.id), th = TPL.thumbs[t.id];
@@ -938,9 +944,11 @@ function renderTpls() {
           <div class="bd"><b>${esc(t.name)}</b>${t.desc ? `<p>${esc(t.desc)}</p>` : ''}<small class="${t.fields ? '' : 'warn'}">${t.pages} page${t.pages === 1 ? '' : 's'} · ${t.fields ? t.fields + (t.fields === 1 ? ' signing field ready' : ' signing fields ready') : 'No signing fields yet — press Set up'}</small></div>
           <div class="ac"><button class="btn sm" data-pv="${esc(t.id)}">View</button><button class="btn sm" data-ed="${esc(t.id)}">Set up</button><button class="btn sm" data-more="${esc(t.id)}" title="Rename, description, move">Edit</button><button class="btn sm" data-del="${esc(t.id)}" title="Delete" aria-label="Delete">🗑</button></div></div>`; }).join('')}</div>`
         : `<div class="ti"><span></span><span class="muted">Empty folder. Press <b>+ Upload here</b> to add documents.</span><span></span></div>`}</div>`; }).join('')
-    : `<div class="empty">No documents for ${esc(TPL.co)} yet.<br>Press <b>+ Upload documents</b> to add the forms you use.</div>`;
-  const n = TPL.picked.length; $('#selBar').hidden = !n;
-  $('#selTxt').textContent = n === 1 ? '1 document selected' : n + ' documents selected — the client signs them all in one go';
+    : `<div class="empty">No documents for ${esc(TPL.co)} yet.<br>Press <b>+ Upload documents</b> to add the forms you use.</div>`);
+  const n = TPL.picked.length + TPL.extra.length; $('#selBar').hidden = !n;
+  $('#selTxt').textContent = n === 1 ? '1 document selected' : n + ' documents, in this order — the client signs them all in one go';
+  const items = [...TPL.picked.map(id => ({ k: 't', id, name: (TPL.list.find(t => t.id === id) || {}).name || '?' })), ...TPL.extra.map((x, i) => ({ k: 'x', id: i, name: '📎 ' + x.name }))];
+  $('#selList').innerHTML = items.map((it, i) => `<li>${esc(it.name)}${it.k === 't' ? `<button data-mv="${i}" data-d="-1" title="Move up">↑</button><button data-mv="${i}" data-d="1" title="Move down">↓</button>` : ''}<button data-rm="${it.k}:${it.id}" title="Remove">✕</button></li>`).join('');
   loadThumbs();
 }
 async function loadThumbs() {
@@ -967,7 +975,9 @@ $('#newFold').onclick = async () => { const n = (prompt('Folder name (e.g. Real 
 $('#tBody').addEventListener('click', async e => {
   const t = e.target.closest('button'), d = t ? t.dataset : {};
   try {
-    if (!t) { const h = e.target.closest('[data-tog]'); if (h) { const k = TPL.co + '|' + h.dataset.tog; TPL.open.has(k) ? TPL.open.delete(k) : TPL.open.add(k); renderTpls(); paintThumbs(); return; }
+    if (d.pkgdel) { e.stopPropagation(); const p = (TPL.pkgs[TPL.co] || []).find(x => x.id === d.pkgdel); if (!p || !confirm(`Delete the package "${p.name}"? The documents themselves stay.`)) return; TPL.pkgs = await run('pkgDelete', KEY, TPL.co, p.id); renderTpls(); return; }
+    if (!t) { const pg = e.target.closest('[data-pkg]'); if (pg) { const p = (TPL.pkgs[TPL.co] || []).find(x => x.id === pg.dataset.pkg); if (p) { TPL.picked = p.ids.filter(id => TPL.list.some(x => x.id === id)); renderTpls(); toast(`"${p.name}" selected. Change the order or add/remove documents below, then press Prepare for signing.`); } return; }
+      const h = e.target.closest('[data-tog]'); if (h) { const k = TPL.co + '|' + h.dataset.tog; TPL.open.has(k) ? TPL.open.delete(k) : TPL.open.add(k); renderTpls(); paintThumbs(); return; }
       const c = e.target.closest('[data-card]'); if (c) { const id = c.dataset.card; TPL.picked = TPL.picked.includes(id) ? TPL.picked.filter(x => x !== id) : TPL.picked.concat(id); renderTpls(); } return; }
     if (d.pv) { const tp = TPL.list.find(x => x.id === d.pv); $('#pvT').textContent = tp.name; $('#pvB').innerHTML = '<div class="loading">Loading…</div>'; $('#pvM').classList.add('show');
       const r = await run('tplGet', KEY, d.pv), pdf = await pdfjsLib.getDocument({ data: b64ToBytes(r.pdf) }).promise; $('#pvB').innerHTML = '';
@@ -1019,21 +1029,33 @@ $('#upGo').onclick = async () => {
   if (ok) toast(`${ok} uploaded.` + (autoN ? ` ${autoN} fields (name, address, signature…) were placed automatically — press Set up to check them.` : ` Press "Set up" to place the signature fields once — it is saved for next time.`));
   TPL.open.add(TPL.co + '|' + folder); TPL.thumbCo = TPL.co; loadTpls();
 };
-$('#selClear').onclick = () => { TPL.picked = []; renderTpls(); };
-$('#selUse').onclick = () => useTpls(TPL.picked.slice());
+$('#selClear').onclick = () => { TPL.picked = []; TPL.extra = []; renderTpls(); };
+$('#selUse').onclick = () => useTpls(TPL.picked.slice(), false, TPL.extra.slice());
+$('#selList').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.mv) { const i = +b.dataset.mv, j = i + +b.dataset.d; if (j < 0 || j >= TPL.picked.length) return; const a = TPL.picked; [a[i], a[j]] = [a[j], a[i]]; }
+  if (b.dataset.rm) { const [k, id] = b.dataset.rm.split(':'); if (k === 't') TPL.picked = TPL.picked.filter(x => x !== id); else TPL.extra.splice(+id, 1); }
+  renderTpls(); };
+$('#selAdd').onclick = () => { $('#selFile').value = ''; $('#selFile').click(); };
+$('#selFile').onchange = async () => { for (const f of $('#selFile').files) if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') TPL.extra.push({ name: f.name.replace(/\.pdf$/i, ''), bytes: new Uint8Array(await f.arrayBuffer()) }); renderTpls(); };
+$('#selSave').onclick = async () => { if (!TPL.picked.length) { toast('Pick saved documents first (an added PDF is not kept in a package).'); return; }
+  const n = (prompt('Package name (e.g. Completion Package)') || '').trim(); if (!n) return;
+  try { TPL.pkgs = await run('pkgSave', KEY, TPL.co, n, TPL.picked); renderTpls(); toast(`Saved "${n}". Next time, one click selects all ${TPL.picked.length} documents.`); } catch (err) { toast(err.message); } };
 $('#fromLib').onclick = () => { if (COS.includes($('#company').value)) { TPL.co = $('#company').value; TPL.picked = []; } view('tpl'); };
 /** Opens one or more templates in the editor; several become one package. */
-async function useTpls(ids, edit) {
+async function useTpls(ids, edit, extra) {
   toast(ids.length > 1 ? 'Joining ' + ids.length + ' documents…' : 'Opening template…');
   try {
     const parts = [];
     for (const id of ids) { const t = await run('tplGet', KEY, id); parts.push({ name: t.name, bytes: b64ToBytes(t.pdf), fields: t.fields }); }
+    for (const x of (extra || [])) parts.push({ name: x.name, bytes: x.bytes, fields: [] });
+    // documents that were never set up get their fields placed automatically, each on its own
+    if (parts.length > 1 || !edit) for (const p of parts) if (!p.fields || !p.fields.length) { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }
     const keepInfo = S.info, keepS = S.signers[0]; reset(); S.info = keepInfo; if (keepS && (keepS.name || keepS.email)) S.signers[0] = keepS; renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
     const m = parts.length > 1 ? await mergePdfs(parts) : { bytes: parts[0].bytes, fields: parts[0].fields, index: null };
     $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
     view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
     if (edit) { S.editTpl = ids[0]; $('#saveTplBtn').textContent = 'Save template'; toast(S.fields.length ? 'The fields are in place. Check them, adjust anything if needed, then press Save template — next time it is ready to send.' : 'Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
-    TPL.picked = [];
+    TPL.picked = []; TPL.extra = [];
     toast(S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.');
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) { toast(err.message); }
@@ -1053,7 +1075,7 @@ $('#saveTplBtn').onclick = async () => {
     try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, value: key ? '' : value })) });
       toast('Template saved. It is ready in Templates.'); TPL.list = []; } catch (e) { toast(e.message); }
     b.disabled = false; return; }
-  if (!TPL.list.length && !Object.keys(TPL.folders).length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; } catch (e) { } }
+  if (!TPL.list.length && !Object.keys(TPL.folders).length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; } catch (e) { } }
   $('#tpName').value = $('#title').value.trim() || S.name.replace(/\.pdf$/i, '');
   $('#tpCo').innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join(''); $('#tpCo').value = $('#company').value;
   fillFold(); $('#tplM').classList.add('show'); $('#tpName').focus();
