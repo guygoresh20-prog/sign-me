@@ -658,7 +658,7 @@ async function autoDetect(bytes) {
         const lx = r.xs[a] + 2, nextX = nx < 0 ? W - 20 : r.xs[b] - 4;
         const ln = lineNear(lx, Math.min(lx + 40, nextX), r.y - 2, r.y + 6);
         if (ln) runs.push({ a, b, x0: ln[0] + 2, x1: Math.min(ln[1], nextX), lab: m[1], base: Math.min(r.y, ln[2] - 1) });
-        else if (nextX - lx >= 80) runs.push({ a, b, x0: lx + 4, x1: nx < 0 ? Math.min(lx + 260, W - 40) : nextX, lab: m[1] });
+        else if (nextX - lx >= 80 && m[1].trim().split(/\s+/).length <= 4 && !/notice|warning|attention|important|certif|agree|acknowledg|terms|note\b/i.test(m[1])) runs.push({ a, b, x0: lx + 4, x1: nx < 0 ? Math.min(lx + 260, W - 40) : nextX, lab: m[1] });
       }
       let prev = 0;
       runs.sort((p, q) => p.a - q.a).forEach(u => {
@@ -930,7 +930,7 @@ async function useTpls(ids, edit) {
     const m = parts.length > 1 ? await mergePdfs(parts) : { bytes: parts[0].bytes, fields: parts[0].fields, index: null };
     $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
     view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
-    if (edit) { S.editTpl = ids[0]; $('#saveTplBtn').textContent = 'Save template'; toast('Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
+    if (edit) { S.editTpl = ids[0]; $('#saveTplBtn').textContent = 'Save template'; toast(S.fields.length ? 'The fields are in place. Check them, adjust anything if needed, then press Save template — next time it is ready to send.' : 'Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
     TPL.picked = [];
     toast(S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.');
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
