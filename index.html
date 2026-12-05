@@ -630,12 +630,12 @@ $('#vNew').addEventListener('click', e => {
 async function autoDetect(bytes) {
   if (window.__pdfjsReady) await window.__pdfjsReady;
   const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [], unknown = [];
-  const SKIP = /contractor|company|landlord|lessor|management|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg/i;
+  const SKIP = /contractor|company|landlord|lessor|management|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg|remodel|construction|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home/i;
   const kind = l => { l = l.toLowerCase();
     if (!l || SKIP.test(l)) return null;
     if (/initial/.test(l)) return { type: 'ini' }; if (/sign/.test(l)) return { type: 'sig' }; if (/\bdate\b|dated/.test(l)) return { type: 'date?' };
     if (/e-?mail/.test(l)) return { key: 'Email' }; if (/phone|\btel\b|cell|mobile/.test(l)) return { key: 'Phone' };
-    if (/city|zip|state/.test(l)) return { key: 'City, State, ZIP' }; if (/address|property|job ?site|location|premises/.test(l)) return { key: 'Property Address' };
+    if (/\bcity\b|\bzip\b|\bstate\b/.test(l)) return { key: 'City, State, ZIP' }; if (/address|property|job ?site|location|premises/.test(l)) return { key: 'Property Address' };
     if (/first name/.test(l)) return { key: 'First Name' }; if (/last name/.test(l)) return { key: 'Last Name' };
     if (/security deposit/.test(l)) return { key: 'Security Deposit' }; if (/down payment|deposit/.test(l)) return { key: 'Down Payment' };
     if (/revised|new contract|adjusted (contract|total)/.test(l)) return { key: 'Revised Contract Amount' };
@@ -764,7 +764,7 @@ async function autoDetect(bytes) {
     (r.fields || []).forEach(a => { const u = unknown[a.i]; if (!u || !a.type || a.type === 'skip') return; const type = a.type === 'date' ? 'date' : a.type === 'sig' ? 'sig' : a.type === 'ini' ? 'ini' : 'text';
       const w = type === 'sig' ? Math.min(Math.max(u.x1 - u.x0, 120), 230) : type === 'ini' ? 64 : Math.max(u.x1 - u.x0, 60), h = type === 'sig' ? 34 : type === 'ini' ? 30 : 18, top = u.base - h + (type === 'text' || type === 'date' ? 4 : 4);
       if (out.some(o => o.page === u.page && Math.abs(o.y * u.H - top) < 10 && u.x0 < (o.x + o.w) * u.W && o.x * u.W < u.x0 + w)) return;
-      out.push({ page: u.page, type, signer: a.signer === 'additional' ? 1 : 0, x: u.x0 / u.W, y: top / u.H, w: w / u.W, h: h / u.H, value: '', fs: 0, key: type === 'text' ? (a.key || '') : '', ai: true }); }); } catch (e) { } }
+      out.push({ page: u.page, type, signer: a.signer === 'additional' ? 1 : 0, x: u.x0 / u.W, y: top / u.H, w: w / u.W, h: h / u.H, value: '', fs: 0, key: type === 'text' ? (/^(Contract Amount)?$/.test(a.key || '') && /receipt|payment/i.test(u.context) ? 'Payments Received' : (a.key || '')) : '', ai: true }); }); } catch (e) { } }
   return out;
 }
 /** Long text: finds the printed lines under the box and sits the text on them (unless turned off for this box). */
