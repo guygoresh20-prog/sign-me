@@ -673,7 +673,7 @@ async function autoDetect(bytes) {
     const cx = cv.getContext('2d', { willReadFrequently: true }); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
     await pg.render({ canvasContext: cx, viewport: pg.getViewport({ scale: SC }) }).promise;
     const px = cx.getImageData(0, 0, cv.width, cv.height).data, CW = cv.width;
-    const dark = (x, y) => { if (x < 0 || y < 0 || x >= CW || y >= cv.height) return false; const i = (y * CW + x) * 4; return px[i] + px[i + 1] + px[i + 2] < 420; };
+    const dark = (x, y) => { if (x < 0 || y < 0 || x >= CW || y >= cv.height) return false; const i = (y * CW + x) * 4; return px[i] + px[i + 1] + px[i + 2] < 470; };
     /** Finds a horizontal line between rows y0..y1 (points) that starts near xs (points). Returns [x0, x1, y] in points. */
     const lineNear = (xs, xe, y0, y1) => { let best = null;
       for (let yy = Math.round(y0 * SC); yy <= Math.round(y1 * SC); yy++) {
@@ -728,6 +728,21 @@ async function autoDetect(bytes) {
         const ln = lineAcross(cx, r.y - r.fs - 16, r.y - r.fs + 1) || lineNear(sx - 30, sx + 20, r.y - r.fs - 14, r.y - r.fs + 1);
         if (ln) add(k, ln[0] + 2, ln[1], ln[2] - 1); }); }
     });
+    // scanned page (a picture, no text inside the PDF): the AI reads it, then each blank is snapped onto the real printed line
+    const textLen = tc.items.reduce((n, it) => n + (it.str || '').trim().length, 0);
+    if (textLen < 120 && AI.on) { try {
+      const r = await run('aiPage', KEY, cv.toDataURL('image/jpeg', 0.72), $('#company').value);
+      for (const a of (r.fields || [])) { const type = ['sig', 'ini', 'date', 'text', 'para'].includes(a.type) ? a.type : null; if (!type) continue;
+        if (type === 'para') { const y0 = (+a.y0 || 0) * H, y1 = (+a.y1 || 0) * H, xs = Math.max(0, (+a.x0 || 0.1) * W), xe = Math.min(W, (+a.x1 || 0.9) * W); if (!(y1 > y0)) continue;
+          const ls = []; let last = -99; for (let yy = y0 - 6; yy <= y1 + 6; yy += 0.5) { const ln = lineAcross((xs + xe) / 2, yy, yy); if (ln && ln[1] - ln[0] > (xe - xs) * 0.5 && ln[2] - last > 6) { ls.push(ln); last = ln[2]; } }
+          if (ls.length >= 2) { const g = ls.slice(1).map((l, i) => l[2] - ls[i][2]).sort((p, q) => p - q)[Math.floor((ls.length - 1) / 2)], x0 = Math.min(...ls.map(l => l[0])), x1 = Math.max(...ls.map(l => l[1])), top = ls[0][2] - g * 0.9, bottom = ls[ls.length - 1][2] + 2;
+            fields.push({ page: pn - 1, type: 'para', signer: 0, x: x0, y: top, w: x1 - x0, h: bottom - top, key: 'Project Description', base: bottom, ls: ls.map(l => +(l[2] - top).toFixed(2)), lg: +g.toFixed(2), fb: +(ls[0][2] - top - 3).toFixed(2) }); }
+          continue; }
+        let x0 = (+a.x0 || 0) * W, x1 = (+a.x1 || 0) * W, y = (+a.y || 0) * H; if (!(x1 > x0) || !y) continue;
+        const ln = lineAcross((x0 + x1) / 2, y - 10, y + 10); if (ln && Math.abs(ln[2] - y) < 12) { x0 = Math.max(ln[0], x0 - 20); x1 = Math.min(ln[1], x1 + 20); y = ln[2]; }
+        const k = type === 'text' ? { key: a.key || '' } : { type: type === 'date' ? 'date?' : type }; if (type === 'text' && !k.key) continue;
+        add(k, x0 + 2, x1, y - 1); }
+    } catch (e) { } }
     // a block of empty writing lines (no label) -> one Long text box for the description
     if (!fields.some(f => f.type === 'para')) {
       const block = []; let prev = null;
