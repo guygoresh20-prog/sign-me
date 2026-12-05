@@ -93,6 +93,11 @@
 </header>
 
 <main id="vNew">
+  <div class="panel" id="infoP">
+    <h3>Customer information <span class="muted" style="font-weight:400;font-size:13px">— optional, fill it first and the documents fill themselves</span></h3>
+    <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It goes into every matching place in every document you open.</p>
+    <div class="info" id="infoF"></div>
+  </div>
   <div class="panel">
     <h3>1. Document</h3>
     <div class="row" style="flex-wrap:wrap"><button class="btn pri" id="fromLib">📁 Choose from Templates</button><button class="btn" id="openBtn">Upload a new PDF</button><span class="muted" id="fname">No file selected</span></div>
@@ -108,11 +113,6 @@
     <label class="chk"><input type="checkbox" id="seq">Sign in order (each signer is emailed after the previous one signs)</label>
     <label class="chk"><input type="checkbox" id="vfy">Require an email code to open (only for sensitive documents)</label>
     <label class="fl">Message in the email (optional)<textarea id="msg" rows="3" placeholder="Hi, attached is the agreement we discussed."></textarea></label>
-  </div>
-  <div class="panel" id="infoP" hidden>
-    <h3>Customer information</h3>
-    <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It fills every matching field in the document.</p>
-    <div class="info" id="infoF"></div>
   </div>
   <div class="panel muted" id="placeHint">3. Pick a field type above, then tap the page as many times as you need (tap the button again to stop). Drag the coloured tab to move, the dot to resize.</div>
   <div id="pages" style="display:contents"></div>
@@ -581,8 +581,9 @@ async function loadDoc(buf, name, fields, parts) {
   $$('#vNew .page').forEach(p => p.remove()); const host = $('#pages'); host.innerHTML = '<div class="loading">Rendering pages…</div>';
   try { S.pages = await renderPdf(buf, $('#vNew')); host.innerHTML = ''; }
   catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }
-  renderInfo(); renderFields();
   if (!S.fields.length) await runAuto(false);
+  Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); });
+  renderInfo(); renderFields();
 }
 
 /* fields */
@@ -604,7 +605,7 @@ $('#vNew').addEventListener('click', e => {
 async function autoDetect(bytes) {
   if (window.__pdfjsReady) await window.__pdfjsReady;
   const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [];
-  const SKIP = /contractor|company|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use/i;
+  const SKIP = /contractor|company|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg/i;
   const kind = l => { l = l.toLowerCase();
     if (!l || SKIP.test(l)) return null;
     if (/initial/.test(l)) return { type: 'ini' }; if (/sign/.test(l)) return { type: 'sig' }; if (/\bdate\b|dated/.test(l)) return { type: 'date?' };
@@ -670,7 +671,7 @@ async function autoDetect(bytes) {
       });
       // labels printed UNDER a drawn line, e.g.  ________________   (line)  /  Owner Signature   Date
       if (!runs.length) { let i = 0; r.t.split(/(\s{2,})/).forEach(seg => { const st = i; i += seg.length; const lab = seg.trim(); if (!lab || lab.length > 40) return;
-        const k = kind(lab.replace(/[:#\s]+$/, '')); if (!k || !(k.type === 'sig' || k.type === 'date?' || k.type === 'ini' || k.key === 'Full Name')) return;
+        if (lab.split(/\s+/).length > 4) return; const k = kind(lab.replace(/[:#\s]+$/, '')); if (!k || !(k.type === 'sig' || k.type === 'date?' || k.type === 'ini' || (k.key === 'Full Name' && /name/i.test(lab)))) return;
         const sx = r.xs[st]; const ln = lineNear(sx - 30, sx + 20, r.y - r.fs - 14, r.y - r.fs + 1);
         if (ln && ln[0] <= sx + 20) add(k, ln[0] + 2, ln[1], ln[2] - 1); }); }
     });
@@ -729,8 +730,8 @@ function editBox(f, d, pg) {
 /* customer information: one input per tag, fills every field with that tag */
 function syncKey(k, except) { S.fields.forEach(x => { if (x.key === k && x.id !== except) x.value = S.info[k] || ''; }); }
 function renderInfo() {
-  const keys = [...new Set(S.fields.filter(f => isTxt(f) && f.key).map(f => f.key))];
-  $('#infoP').hidden = !keys.length;
+  const keys = [...new Set(['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', ...S.fields.filter(f => isTxt(f) && f.key).map(f => f.key), ...Object.keys(S.info).filter(k => S.info[k])])];
+  $('#infoP').hidden = false;
   const cur = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.key;
   $('#infoF').innerHTML = keys.map(k => { const v = S.info[k] ?? (S.fields.find(f => f.key === k && f.value) || {}).value ?? '';
     return `<label class="fl">${esc(k)}${/Description/i.test(k) ? `<textarea class="inp" rows="3" data-key="${esc(k)}">${esc(v)}</textarea>` : `<input class="inp" data-key="${esc(k)}" value="${esc(v)}">`}</label>`; }).join('');
@@ -926,7 +927,7 @@ async function useTpls(ids, edit) {
   try {
     const parts = [];
     for (const id of ids) { const t = await run('tplGet', KEY, id); parts.push({ name: t.name, bytes: b64ToBytes(t.pdf), fields: t.fields }); }
-    reset(); renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
+    const keepInfo = S.info, keepS = S.signers[0]; reset(); S.info = keepInfo; if (keepS && (keepS.name || keepS.email)) S.signers[0] = keepS; renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
     const m = parts.length > 1 ? await mergePdfs(parts) : { bytes: parts[0].bytes, fields: parts[0].fields, index: null };
     $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
     view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
@@ -940,7 +941,7 @@ $('#autoBtn').onclick = async () => { if (!S.bytes) { toast('Open a PDF first');
 async function runAuto(loud) {
   try { const found = await autoDetect(S.bytes); let n = 0;
     for (const f of found) { if (S.fields.some(o => o.page === f.page && Math.abs(o.y - f.y) < 0.012 && f.x < o.x + o.w && o.x < f.x + f.w)) continue; S.fields.push({ ...f, id: S.nextF++ }); n++; }
-    renderFields(); renderInfo(); if (loud || n) toast(n ? `Placed ${n} field${n === 1 ? '' : 's'} automatically (name, address, signature…). Check them and adjust if needed.` : 'No blanks found. Place the fields by hand.');
+    Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); }); renderFields(); renderInfo(); if (loud || n) toast(n ? `Placed ${n} field${n === 1 ? '' : 's'} automatically (name, address, signature…). Check them and adjust if needed.` : 'No blanks found. Place the fields by hand.');
     return n; } catch (e) { if (loud) toast('Could not read this PDF automatically.'); return 0; }
 }
 /* save as template */
@@ -1019,7 +1020,7 @@ function showLogin(note) {
   const d = document.createElement('div'); d.id = 'loginV'; d.className = 'lgwrap';
   d.innerHTML = `<form class="lgcard" onsubmit="return false">
     <img src="icon-192.png" alt="">
-    <h1>Sign Me</h1><p class="by">by Guy Goresh</p>
+    <h1>Sign Me</h1><p class="by">by OMRI &amp; GUY GORESH</p>
     ${note ? `<p class="muted" style="margin:-12px 0 16px;font-size:14px">${esc(note)}</p>` : ''}
     <label class="fl">Username<input id="lgU" class="inp" autocomplete="username" placeholder="mary@goresh" autocapitalize="none" spellcheck="false"></label>
     <label class="fl" style="margin-top:12px">Password<input id="lgP" class="inp" type="password" autocomplete="current-password"></label>
@@ -1039,7 +1040,7 @@ async function changePw() {
   try { await run('changePassword', KEY, o, n); toast('Password changed'); } catch (e) { toast(e.message); }
 }
 
-renderSigners();
+renderSigners(); renderInfo();
 if (!KEY) showLogin();
 else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; loadCompanies(); })
 
