@@ -51,6 +51,7 @@
 .card .bd small{display:block;margin-top:6px;font-size:12px;color:var(--mute)}.card .bd small.warn{color:#a15c00}
 .card .ac{display:flex;gap:4px;padding:6px 8px 10px;flex-wrap:wrap}.card .ac button{flex:1;min-height:32px;padding:0 6px;font-size:12px}
 .warnbox{margin-top:10px;background:#fff4e5;border:1px solid #f3c98b;color:#7a4b00;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5}
+.aibtn{background:linear-gradient(135deg,#0f8b8d,#13a3a5)!important;color:#fff!important;border-color:transparent!important;font-weight:600}
 .upl{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.upl b{font-size:13px;color:var(--mute);display:block;margin-bottom:6px}
 .selbar{position:sticky;bottom:12px;width:min(900px,100%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .sellist{margin:6px 0 0;padding-left:20px;font-size:14px;max-height:30vh;overflow:auto}.sellist li{padding:2px 0}.sellist button{background:transparent;border:1px solid #ffffff40;color:#fff;border-radius:6px;padding:0 7px;margin-left:4px;cursor:pointer;font-size:12px;line-height:20px}
@@ -91,7 +92,7 @@
       <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button><button class="btn tool" data-t="para">Long text</button>
     </div>
     <div class="grow"></div>
-    <button class="btn" id="autoBtn" title="Find blanks like Name, Address, Signature and place the fields">✨ Auto-place fields</button><button class="btn" id="saveTplBtn">Save as template</button>
+    <button class="btn aibtn" id="aiBtn" title="Tell the AI what you need in plain words">✨ AI Assistant</button><button class="btn" id="autoBtn" title="Find blanks like Name, Address, Signature and place the fields">Auto-place fields</button><button class="btn" id="saveTplBtn">Save as template</button>
     <button class="btn pri" id="sendBtn">Send for signature</button>
   </div>
 </header>
@@ -166,6 +167,12 @@
   <label class="fl" style="margin-top:10px" id="upNewL" hidden>New folder name<input id="upNew" placeholder="e.g. Home Improvement"></label>
   <div id="upList" style="max-height:46vh;overflow:auto"></div>
   <div class="acts"><button class="btn" id="upCancel">Cancel</button><button class="btn pri" id="upGo">Upload</button></div>
+</div></div>
+<div class="mask" id="aiM"><div class="modal" role="dialog" aria-modal="true" style="max-width:640px">
+  <h2>✨ AI Assistant</h2><p class="sub">Write what you need in plain words, or paste a lead card. The AI fills the customer details, writes the description and the amounts. You review everything before sending.</p>
+  <textarea class="inp" id="aiT" rows="7" placeholder="Examples:&#10;• Customer Dana Levi, 818-555-0142, dana@example.com, 18034 Ventura Blvd, Encino CA 91316&#10;• Customer cancelled the exterior painting. Original contract $17,366, $1,000 down payment kept, deduct $16,366, nothing more owed.&#10;• Write a scope of work for a kitchen remodel: new cabinets, quartz counters, backsplash."></textarea>
+  <div id="aiOut" class="warnbox" hidden style="background:#eef8f8;border-color:#bfe3e3;color:#11484a"></div>
+  <div class="acts"><button class="btn" id="aiX">Close</button><button class="btn pri" id="aiGo">Do it</button></div>
 </div></div>
 <div class="mask" id="pvM"><div class="modal" role="dialog" aria-modal="true" style="max-width:900px;width:96vw">
   <div class="row"><h2 class="grow" id="pvT" style="margin:0"></h2><button class="btn" id="pvX">Close</button></div>
@@ -1060,6 +1067,30 @@ async function useTpls(ids, edit, extra) {
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) { toast(err.message); }
 }
+$('#aiBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now. Everything else works without it.'); return; } $('#aiOut').hidden = true; $('#aiM').classList.add('show'); $('#aiT').focus(); };
+$('#aiX').onclick = () => $('#aiM').classList.remove('show');
+$('#aiGo').onclick = async () => {
+  const t = $('#aiT').value.trim(); if (!t) return; const b = $('#aiGo'); b.disabled = true; b.textContent = 'Working…';
+  try {
+    const keys = [...new Set(S.fields.filter(f => f.key).map(f => f.key))];
+    const a = await run('aiAssist', KEY, t, { company: $('#company').value, title: $('#title').value, keys });
+    const c = a.customer || {}, put = {}; for (const k in c) if (c[k] && String(c[k]).trim()) put[k] = String(c[k]).trim();
+    const n = fillInfo(put); const done = [];
+    if (n) done.push(`filled ${n} customer detail${n === 1 ? '' : 's'}`);
+    if (a.description && a.description.trim()) { const d = a.description.trim(); S.info['Project Description'] = d; syncKey('Project Description');
+      let para = S.fields.find(f => f.key === 'Project Description'); if (!para) { para = S.fields.find(f => f.type === 'para' && !f.value); if (para) { para.key = 'Project Description'; para.value = d; } }
+      if (para) { autoLines(para); done.push('wrote the description into the document'); } else done.push('wrote the description (it is in Project Description above — add a Long text box where it should go)'); }
+    const am = a.amounts || {}, setM = (k, v) => { if (v != null && !isNaN(+v)) { S.info[k] = fmtMoney(+v); if (S.auto) delete S.auto[k]; syncKey(k); } };
+    if (am.original != null || am.change != null || am.paid != null) { setM('Contract Amount', am.original); setM('Change Order Amount', am.change); setM('Payments Received', am.paid); done.push('entered the amounts (totals are calculated by the system)'); }
+    calcMoney(); renderSigners(); renderInfo(); renderFields();
+    const lines = [`<b>${esc(a.summary || 'Done.')}</b>`, done.length ? 'I ' + esc(done.join(', ')) + '.' : 'Nothing to fill.'];
+    if (a.warnings && a.warnings.length) lines.push('⚠️ ' + a.warnings.map(esc).join('<br>⚠️ '));
+    if (a.missing && a.missing.length) lines.push('Still needed: ' + a.missing.map(esc).join('; '));
+    lines.push('Please read everything before sending.');
+    $('#aiOut').innerHTML = lines.join('<br>'); $('#aiOut').hidden = false;
+  } catch (err) { $('#aiOut').innerHTML = esc(err.message); $('#aiOut').hidden = false; }
+  b.disabled = false; b.textContent = 'Do it';
+};
 $('#autoBtn').onclick = async () => { if (!S.bytes) { toast('Open a PDF first'); return; } await runAuto(true); };
 async function runAuto(loud) {
   try { const found = await autoDetect(S.bytes); let n = 0;
@@ -1166,7 +1197,7 @@ async function changePw() {
 
 renderSigners(); renderInfo();
 if (!KEY) showLogin();
-else run('whoami', KEY).then(u => { run('aiStatus', KEY).then(r => { AI.on = !!r.on; $('#aiNote').textContent = AI.on ? 'AI reading is on' : ''; }).catch(() => { }); ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; loadCompanies(); })
+else run('whoami', KEY).then(u => { run('aiStatus', KEY).then(r => { AI.on = !!r.on; $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected'; }).catch(() => { }); ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; loadCompanies(); })
 
   .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
 }
