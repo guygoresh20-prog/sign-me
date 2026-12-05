@@ -87,7 +87,7 @@
       <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button><button class="btn tool" data-t="para">Long text</button>
     </div>
     <div class="grow"></div>
-    <button class="btn" id="saveTplBtn">Save as template</button>
+    <button class="btn" id="autoBtn" title="Find blanks like Name, Address, Signature and place the fields">✨ Auto-place fields</button><button class="btn" id="saveTplBtn">Save as template</button>
     <button class="btn pri" id="sendBtn">Send for signature</button>
   </div>
 </header>
@@ -520,7 +520,8 @@ const GS = (() => {
 {
 const qs = new URLSearchParams(location.search);
 let KEY = (qs.get('k') || '').trim();
-try { if (KEY) localStorage.setItem('signme_k', KEY); else KEY = localStorage.getItem('signme_k') || ''; } catch (e) { }
+// the sign-in lasts until this window is closed, so opening the app always starts at the sign-in screen
+try { localStorage.removeItem('signme_k'); if (KEY) sessionStorage.setItem('signme_k', KEY); else KEY = sessionStorage.getItem('signme_k') || ''; } catch (e) { }
 if (qs.get('k')) history.replaceState(null, '', location.pathname);
 let ME = '', OWNER = false;
 const { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
@@ -551,7 +552,11 @@ function renderSigners() {
   renderSel();
 }
 function renderSel() { $('#activeSel').innerHTML = S.signers.map((s, i) => `<option value="${i}">${esc(sName(i))}</option>`).join(''); $('#activeSel').value = S.active; }
-$('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.k) return; S.signers[+t.dataset.i][t.dataset.k] = t.value; if (t.dataset.k === 'name') { renderSel(); renderFields(); } });
+$('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.k) return; const i = +t.dataset.i, old = S.signers[i][t.dataset.k]; S.signers[i][t.dataset.k] = t.value;
+  // signer 1 = the customer: their name and email also fill the document
+  const key = i === 0 && { name: 'Full Name', email: 'Email' }[t.dataset.k];
+  if (key && S.fields.some(f => f.key === key) && (!S.info[key] || S.info[key] === old)) { S.info[key] = t.value; syncKey(key); renderInfo(); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); }
+  if (t.dataset.k === 'name') { renderSel(); renderFields(); } });
 $('#slist').addEventListener('click', e => {
   const d = e.target.dataset.del; if (d == null) return; const i = +d;
   S.fields = S.fields.filter(f => f.signer !== i).map(f => ({ ...f, signer: f.signer > i ? f.signer - 1 : f.signer }));
@@ -577,6 +582,7 @@ async function loadDoc(buf, name, fields, parts) {
   try { S.pages = await renderPdf(buf, $('#vNew')); host.innerHTML = ''; }
   catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }
   renderInfo(); renderFields();
+  if (!S.fields.length) await runAuto(false);
 }
 
 /* fields */
@@ -593,6 +599,61 @@ $('#vNew').addEventListener('click', e => {
   else { const [w, h] = SIZE[S.tool]; add(S.tool, px - w / 2, S.tool === 'para' ? py - 10 : py - h / 2); if (S.tool === 'text' || S.tool === 'para') { S.sel = S.nextF - 1; setTool(null); } }
   renderFields();
 });
+
+/* ---------- automatic field detection: finds blanks like "Name: ______" and places the right field ---------- */
+async function autoDetect(bytes) {
+  if (window.__pdfjsReady) await window.__pdfjsReady;
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [];
+  const SKIP = /contractor|company|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use/i;
+  const kind = l => { l = l.toLowerCase();
+    if (!l || SKIP.test(l)) return null;
+    if (/initial/.test(l)) return { type: 'ini' }; if (/sign/.test(l)) return { type: 'sig' }; if (/\bdate\b|dated/.test(l)) return { type: 'date?' };
+    if (/e-?mail/.test(l)) return { key: 'Email' }; if (/phone|\btel\b|cell|mobile/.test(l)) return { key: 'Phone' };
+    if (/city|zip|state/.test(l)) return { key: 'City, State, ZIP' }; if (/address|property|job ?site|location|premises/.test(l)) return { key: 'Property Address' };
+    if (/first name/.test(l)) return { key: 'First Name' }; if (/last name/.test(l)) return { key: 'Last Name' };
+    if (/down payment|deposit/.test(l)) return { key: 'Down Payment' }; if (/amount|price|total|contract sum/.test(l)) return { key: 'Contract Amount' };
+    if (/description|scope|work to be/.test(l)) return { key: 'Project Description' };
+    if (/name|customer|client|owner|buyer|tenant|purchaser|print/.test(l)) return { key: 'Full Name' };
+    return null; };
+  for (let pn = 1; pn <= pdf.numPages; pn++) {
+    const pg = await pdf.getPage(pn), vp = pg.getViewport({ scale: 1 }), W = vp.width, H = vp.height, tc = await pg.getTextContent();
+    const rows = [];
+    for (const it of tc.items) { if (!it.str) continue; const y = H - it.transform[5], x = it.transform[4], fs = Math.hypot(it.transform[2], it.transform[3]) || 10;
+      let r = rows.find(r => Math.abs(r.y - y) < Math.max(2.5, fs * 0.35)); if (!r) rows.push(r = { y, fs, items: [] }); r.items.push({ x, w: it.width, s: it.str, fs }); }
+    rows.sort((a, b) => a.y - b.y);
+    for (const r of rows) { r.items.sort((a, b) => a.x - b.x); let t = '', xs = [], end = null;
+      for (const it of r.items) { const cw = it.s.length ? it.w / it.s.length : it.fs * 0.5;
+        if (end !== null && it.x - end > cw * 1.5) { t += '  '; xs.push(end, it.x - 0.1); }
+        for (let i = 0; i < it.s.length; i++) { t += it.s[i]; xs.push(it.x + cw * i); } end = it.x + it.w; }
+      xs.push(end); r.t = t; r.xs = xs; }
+    const fields = [];
+    const add = (f, x0, x1, base) => { const tw = x1 - x0; let w, h, top;
+      if (f.type === 'sig') { w = Math.min(Math.max(tw, 120), 230); h = 40; top = base - 34; }
+      else if (f.type === 'ini') { w = 64; h = 34; top = base - 28; }
+      else if (f.type === 'date') { w = Math.max(Math.min(tw, 130), 80); h = 18; top = base - 14; }
+      else { w = Math.max(tw, 60); h = 18; top = base - 14; }
+      x0 = Math.max(4, Math.min(W - w - 4, x0)); top = Math.max(2, Math.min(H - h - 2, top));
+      if (fields.some(o => Math.abs(o.y - top) < 10 && x0 < o.x + o.w && o.x < x0 + w)) return;
+      fields.push({ page: pn - 1, type: f.type || 'text', signer: 0, x: x0, y: top, w, h, key: f.key || '', base }); };
+    rows.forEach((r, ri) => {
+      const runs = []; let m; const re = /_{4,}/g; while ((m = re.exec(r.t))) runs.push({ a: m.index, b: m.index + m[0].length });
+      // "Label:   " followed by empty space (no underline)
+      const re2 = /([A-Za-z][A-Za-z #.'/&-]{1,40}):\s{2,}(?=\S|$)/g; while ((m = re2.exec(r.t))) { const a = m.index + m[0].length - 2; const nx = r.t.slice(a).search(/\S/); const b = nx < 0 ? r.t.length : a + nx;
+        const x0 = r.xs[m.index + m[1].length + 1] + 4, x1 = nx < 0 ? W - 40 : r.xs[b] - 6; if (x1 - x0 >= 70 && !runs.some(u => u.a <= b && u.b >= a)) runs.push({ a, b, x0, x1, lab: m[1] }); }
+      let prev = 0;
+      runs.sort((p, q) => p.a - q.a).forEach(u => {
+        let lab = u.lab || r.t.slice(prev, u.a).replace(/_+/g, ' ').trim(); prev = u.b;
+        lab = lab.split(/\s{2,}/).pop().replace(/[:#\s]+$/, '');
+        const x0 = u.x0 !== undefined ? u.x0 : r.xs[u.a], x1 = u.x1 !== undefined ? u.x1 : r.xs[u.b];
+        if (!lab) { const below = rows[ri + 1]; if (below && below.y - r.y < 22 && below.t) { let s2 = ''; below.t.split('').forEach((c, i) => { const x = below.xs[i]; if (x >= x0 - 6 && x <= x1 + 6) s2 += c; }); lab = s2.trim(); } }
+        const k = kind(lab); if (k) add(k, x0, x1, r.y);
+      });
+    });
+    fields.forEach(f => { if (f.type === 'date?') f.type = fields.some(o => o.type === 'sig' && Math.abs(o.base - f.base) < 30) ? 'date' : 'text', f.key = f.type === 'text' ? 'Contract Date' : ''; });
+    fields.forEach(f => out.push({ page: f.page, type: f.type, signer: 0, x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H, value: '', fs: 0, key: f.key }));
+  }
+  return out;
+}
 const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Project Description'];
 const isTxt = f => f.type === 'text' || f.type === 'para';
 function renderFields() {
@@ -649,7 +710,9 @@ function renderInfo() {
     return `<label class="fl">${esc(k)}${/Description/i.test(k) ? `<textarea class="inp" rows="3" data-key="${esc(k)}">${esc(v)}</textarea>` : `<input class="inp" data-key="${esc(k)}" value="${esc(v)}">`}</label>`; }).join('');
   if (cur) { const el = $(`#infoF [data-key="${CSS.escape(cur)}"]`); if (el) el.focus(); }
 }
-$('#infoF').addEventListener('input', e => { const k = e.target.dataset.key; if (!k) return; S.info[k] = e.target.value; syncKey(k); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); });
+$('#infoF').addEventListener('input', e => { const k = e.target.dataset.key; if (!k) return; const was = S.info[k] || '';
+  const sk = { 'Full Name': 'name', 'Email': 'email' }[k]; if (sk && S.signers[0] && (!S.signers[0][sk] || S.signers[0][sk] === was)) { S.signers[0][sk] = e.target.value; const inp = $(`#slist [data-i="0"][data-k="${sk}"]`); if (inp) inp.value = e.target.value; if (sk === 'name') renderSel(); }
+  S.info[k] = e.target.value; syncKey(k); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); });
 const F = id => S.fields.find(f => f.id == id);
 $('#vNew').addEventListener('click', e => {
   if (e.target.closest('[data-edit]')) { const f = F(e.target.closest('.f').dataset.id); if (S.sel !== f.id) { S.sel = f.id; renderFields(); } return; }
@@ -769,7 +832,9 @@ async function thumbOf(bytes, withPages) {
   const url = c.toDataURL('image/jpeg', 0.72); return withPages ? { url, pages: pdf.numPages } : url;
 }
 $('#tCo').onclick = e => { const c = e.target.dataset.co; if (c) { TPL.co = c; TPL.picked = []; renderTpls(); } };
+const sameFold = n => foldersOf(TPL.co).find(f => f.toLowerCase() === n.toLowerCase());
 $('#newFold').onclick = async () => { const n = (prompt('Folder name (e.g. Real Estate, Home Improvement, Completion forms)') || '').trim(); if (!n) return;
+  const ex = sameFold(n); if (ex) { TPL.open.add(TPL.co + '|' + ex); renderTpls(); toast(`"${ex}" already exists — opened it.`); return; }
   try { TPL.folders = await run('tplFolder', KEY, TPL.co, '', n); renderTpls(); } catch (e) { toast(e.message); } };
 $('#tBody').addEventListener('click', async e => {
   const t = e.target.closest('button'), d = t ? t.dataset : {};
@@ -811,17 +876,19 @@ $('#upFile').onchange = () => {
 $('#upFold').onchange = () => { $('#upNewL').hidden = $('#upFold').value !== '__new'; };
 $('#upCancel').onclick = () => $('#upM').classList.remove('show');
 $('#upGo').onclick = async () => {
-  const folder = $('#upFold').value === '__new' ? $('#upNew').value.trim() : $('#upFold').value; if (!folder) { toast('Enter a folder name'); return; }
-  const b = $('#upGo'); b.disabled = true; let ok = 0;
+  let folder = $('#upFold').value === '__new' ? $('#upNew').value.trim() : $('#upFold').value; if (!folder) { toast('Enter a folder name'); return; }
+  folder = sameFold(folder) || folder;
+  const b = $('#upGo'); b.disabled = true; let ok = 0, autoN = 0;
   for (let i = 0; i < UP.files.length; i++) {
     const name = ($(`[data-un="${i}"]`).value || UP.files[i].name).trim(), desc = $(`[data-ud="${i}"]`).value.trim();
     b.textContent = `Uploading ${i + 1} of ${UP.files.length}…`;
     try { const bytes = new Uint8Array(await UP.files[i].arrayBuffer()), th = await thumbOf(bytes, true);
-      const r = await run('tplSave', KEY, { name, desc, folder, company: TPL.co, pdf: bytesToB64(bytes), pages: th.pages, thumb: th.url, fields: [] });
+      let auto = []; try { auto = await autoDetect(bytes); } catch (x) { } autoN += auto.length;
+      const r = await run('tplSave', KEY, { name, desc, folder, company: TPL.co, pdf: bytesToB64(bytes), pages: th.pages, thumb: th.url, fields: auto });
       TPL.thumbs[r.id] = th.url; ok++; } catch (err) { toast(UP.files[i].name + ': ' + err.message); }
   }
   b.disabled = false; b.textContent = 'Upload'; $('#upM').classList.remove('show');
-  if (ok) toast(`${ok} uploaded. Press "Set up" on a document to place the signature fields once — it is saved for next time.`);
+  if (ok) toast(`${ok} uploaded.` + (autoN ? ` ${autoN} fields (name, address, signature…) were placed automatically — press Set up to check them.` : ` Press "Set up" to place the signature fields once — it is saved for next time.`));
   TPL.open.add(TPL.co + '|' + folder); TPL.thumbCo = TPL.co; loadTpls();
 };
 $('#selClear').onclick = () => { TPL.picked = []; renderTpls(); };
@@ -842,6 +909,13 @@ async function useTpls(ids, edit) {
     toast(S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.');
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) { toast(err.message); }
+}
+$('#autoBtn').onclick = async () => { if (!S.bytes) { toast('Open a PDF first'); return; } await runAuto(true); };
+async function runAuto(loud) {
+  try { const found = await autoDetect(S.bytes); let n = 0;
+    for (const f of found) { if (S.fields.some(o => o.page === f.page && Math.abs(o.y - f.y) < 0.012 && f.x < o.x + o.w && o.x < f.x + f.w)) continue; S.fields.push({ ...f, id: S.nextF++ }); n++; }
+    renderFields(); renderInfo(); if (loud || n) toast(n ? `Placed ${n} field${n === 1 ? '' : 's'} automatically (name, address, signature…). Check them and adjust if needed.` : 'No blanks found. Place the fields by hand.');
+    return n; } catch (e) { if (loud) toast('Could not read this PDF automatically.'); return 0; }
 }
 /* save as template */
 $('#saveTplBtn').onclick = async () => {
@@ -927,11 +1001,11 @@ function showLogin(note) {
   </form><div class="lgfoot">Prestige Remodeling · Target Home Remodeling · Goresh Group</div>`;
   document.body.append(d);
   const go = async () => { const b = $('#lgGo'); b.disabled = true;
-    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { localStorage.setItem('signme_k', r.key); } catch (x) { } location.reload(); }
+    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { sessionStorage.setItem('signme_k', r.key); } catch (x) { } location.reload(); }
     catch (e) { toast(e.message); b.disabled = false; } };
   $('#lgGo').onclick = go; $('#lgP').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); $('#lgU').focus();
 }
-function signOut() { try { localStorage.removeItem('signme_k'); } catch (x) { } location.href = location.pathname; }
+function signOut() { try { sessionStorage.removeItem('signme_k'); } catch (x) { } location.href = location.pathname; }
 async function changePw() {
   const o = prompt('Current password'); if (o == null) return;
   const n = prompt('New password (at least 8 characters)'); if (!n) return;
@@ -941,9 +1015,9 @@ async function changePw() {
 
 renderSigners();
 if (!KEY) showLogin();
-else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').innerHTML = OWNER ? '' : `${esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; if (!OWNER) { $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; } $('#teamTab').hidden = !OWNER; loadCompanies(); })
+else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; loadCompanies(); })
 
-  .catch(e => { if (/authorized/i.test(e.message)) { try { localStorage.removeItem('signme_k'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
+  .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
 }
 /* ---------- one-click install on the computer ---------- */
 (function () {
@@ -961,7 +1035,7 @@ else run('whoami', KEY).then(u => { ME = u.name; OWNER = u.owner; $('#who').inne
     if (ev) { ev.prompt(); const r = await ev.userChoice; ev = null; if (r.outcome === 'accepted') done(); }
     else { $('#instHint').hidden = false; $('#instBtn').hidden = true; $('#instTxt').hidden = true; }
   };
-  let signedIn = false; try { signedIn = !!localStorage.getItem('signme_k'); } catch (e) { }
+  let signedIn = false; try { signedIn = !!sessionStorage.getItem('signme_k'); } catch (e) { }
   if (signedIn && !seen && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) box.hidden = false;
 })();
 </script>
