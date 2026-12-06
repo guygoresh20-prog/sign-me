@@ -18,9 +18,11 @@
 .tool.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .who select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0 8px;font-size:16px}
 .panel h3{margin:0 0 12px;font-size:16px}
-.srow{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1.3fr) 44px;gap:8px;align-items:center;margin-bottom:8px}
+.srow{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1.3fr) 150px 44px;gap:8px;align-items:center;margin-bottom:8px}
 .dot{width:14px;height:14px;border-radius:50%}
-@media(max-width:560px){.srow{grid-template-columns:14px minmax(0,1fr) 44px}.srow .em{grid-column:2}}
+@media(max-width:560px){.srow{grid-template-columns:14px minmax(0,1fr) 44px}.srow .em,.srow .rl{grid-column:2}}
+.tab select{font:600 11px/1 Inter,system-ui,sans-serif;background:rgba(255,255,255,.22);color:#fff;border:0;border-radius:3px;padding:1px 2px;max-width:150px}.tab select option{color:#111}
+.f.rev{--c:#c53030!important;border-style:solid}.f.rev .tab{animation:pulse 1.2s infinite}@keyframes pulse{50%{opacity:.6}}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .chk{display:flex;gap:8px;align-items:center;font-size:14px;margin:10px 0}.chk input{width:18px;height:18px;accent-color:var(--acc)}
 .doc{width:min(900px,100%);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
@@ -81,7 +83,7 @@
 <header>
   <div class="r1">
     <div class="brand"><i></i>Sign Me</div>
-    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button></div>
+    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button><button data-v="kb" id="kbTab" hidden>Knowledge Base</button></div>
     <div class="grow"></div>
     <span class="muted" id="who"></span>
   </div>
@@ -103,7 +105,7 @@
     <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It goes into every matching place in every document you open.</p>
     <div class="info" id="infoF"></div>
     <div id="calcWarn" class="warnbox" hidden></div>
-    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="pasteBtn">📋 Paste a lead card or text</button><span class="muted" style="font-size:13px" id="aiNote"></span></div>
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="pasteBtn">📋 Paste a lead card or text</button><button class="btn sm" id="cookBtn">Cook Me a Printed Contract</button><span class="muted" style="font-size:13px" id="aiNote"></span></div>
     <div id="pasteBox" hidden style="margin-top:8px"><textarea class="inp" id="pasteT" rows="5" placeholder="Paste the lead card, email or any text with the customer's details"></textarea>
       <div class="row" style="margin-top:6px;gap:8px"><button class="btn sm pri" id="pasteGo">Fill in the details</button><button class="btn sm" id="pasteX">Close</button></div></div>
   </div>
@@ -121,7 +123,9 @@
     <button class="btn sm" id="addS">Add signer</button>
     <label class="chk"><input type="checkbox" id="seq">Sign in order (each signer is emailed after the previous one signs)</label>
     <label class="chk"><input type="checkbox" id="vfy">Require an email code to open (only for sensitive documents)</label>
-    <label class="fl">Message in the email (optional)<textarea id="msg" rows="3" placeholder="Hi, attached is the agreement we discussed."></textarea></label>
+    <label class="fl">Message in the email (optional)<textarea id="msg" rows="5" placeholder="Written for you when the documents are ready. You can change it or leave it empty."></textarea></label>
+    <div class="cowarn" id="msgWarn" hidden></div>
+    <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:13px">Email subject: <span id="subjShow"></span></summary><input class="inp" id="subj" style="margin-top:6px"></details>
   </div>
   <div class="panel muted" id="placeHint">3. Pick a field type above, then tap the page as many times as you need (tap the button again to stop). Drag the coloured tab to move, the dot to resize.</div>
   <div id="pages" style="display:contents"></div>
@@ -150,6 +154,41 @@
     <div class="srow" style="grid-template-columns:minmax(0,1fr) auto;margin-top:8px"><input class="inp" id="cName" placeholder="Company name"><button class="btn pri" id="cAdd">Add</button></div>
   </div>
 </main>
+<main id="vKb" hidden><div class="panel tpls">
+  <div class="row" style="flex-wrap:wrap;margin-bottom:6px"><h3 class="grow" style="margin:0">Company Knowledge Base</h3><button class="btn sm" id="kbUp">Upload source document</button><button class="btn pri" id="kbNew">+ New record</button></div>
+  <p class="muted" style="margin:0 0 12px;font-size:14px">How each company writes its scopes of work and contracts. <b>Cook Me a Printed Contract</b> uses only <b>Approved</b> records, and only the ones that match the job. New and changed records wait for your approval.</p>
+  <div class="co" id="kbCo"></div>
+  <div class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0"><input class="inp" id="kbQ" placeholder="Search" style="max-width:220px"><select class="inp" id="kbP" style="max-width:220px"></select><select class="inp" id="kbS" style="max-width:180px"><option value="">All statuses</option><option value="review">Needs review</option><option value="approved">Approved</option><option value="archived">Archived</option></select></div>
+  <div id="kbBody"><div class="loading">Loading…</div></div>
+  <input type="file" id="kbFileIn" accept="application/pdf,.pdf,.txt,text/plain" hidden>
+</div></main>
+<div class="mask" id="kbM"><div class="modal" role="dialog" aria-modal="true" style="max-width:820px;width:96vw">
+  <div class="row"><h2 class="grow" style="margin:0" id="kbMT">Knowledge record</h2><span class="muted" id="kbMS"></span></div>
+  <label class="fl" style="margin-top:10px">Title<input class="inp" id="kbTitle"></label>
+  <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+    <label class="fl" style="flex:1;min-width:180px">Company<select class="inp" id="kbCoSel"></select></label>
+    <label class="fl" style="flex:1;min-width:180px">Document type<select class="inp" id="kbDoc"></select></label>
+    <label class="fl" style="flex:1;min-width:180px">What it is<select class="inp" id="kbKind"><option value="standard">Company standard</option><option value="example">Example</option><option value="estimate">Estimate example</option><option value="instruction">Writing instruction</option><option value="legal">Legal language</option><option value="source">Source document text</option></select></label>
+  </div>
+  <div class="fl" style="margin-top:10px">Products<div id="kbProd" class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"></div><input class="inp" id="kbProdNew" placeholder="Add a new product (press Enter)" style="margin-top:6px;max-width:300px"></div>
+  <label class="fl" style="margin-top:10px">Text<textarea class="inp" id="kbText" rows="14" style="font-family:ui-monospace,Menlo,monospace;font-size:13px"></textarea></label>
+  <label class="fl" style="margin-top:10px">Review notes — unclear, outdated, duplicated or conflicting<textarea class="inp" id="kbNotes" rows="5" style="background:#fff8e6"></textarea></label>
+  <div class="muted" id="kbSrc" style="font-size:12px;margin-top:6px"></div>
+  <div class="acts" style="flex-wrap:wrap"><button class="btn" id="kbDel" hidden>Delete</button><button class="btn" id="kbArch">Archive</button><div class="grow"></div><button class="btn" id="kbX">Close</button><button class="btn" id="kbSave">Save</button><button class="btn pri" id="kbOk">Save and approve</button></div>
+</div></div>
+<div class="mask" id="cookM"><div class="modal" role="dialog" aria-modal="true" style="max-width:860px;width:96vw">
+  <div class="row"><h2 class="grow" style="margin:0">Cook Me a Printed Contract</h2><button class="btn" id="ckX">Close</button></div>
+  <div id="ckIn">
+    <p class="sub">Upload the salesperson's handwritten contract (photos or PDF) or paste the notes. Sign Me reads it, writes the work description from your approved company knowledge, and puts it into your official templates. Nothing is sent until you review it.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><label class="fl" style="flex:1;min-width:220px">Document to prepare<select class="inp" id="ckDoc"><option>Home Improvement Contract</option><option>Change Order</option><option>Additional Description Form</option></select></label>
+      <label class="fl" style="flex:1;min-width:220px">Photos or PDF of the original<input class="inp" type="file" id="ckFiles" accept="image/*,application/pdf,.pdf" multiple></label></div>
+    <div id="ckThumbs" class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"></div>
+    <label class="fl" style="margin-top:10px">Or paste the handwritten text / salesperson notes<textarea class="inp" id="ckText" rows="5" placeholder="e.g. Paint outside house, pressure wash, scrape bad paint, patch stucco, paint trim, two coats. $12,500, $1,000 down."></textarea></label>
+    <label class="fl" style="margin-top:10px">Extra instructions (optional)<textarea class="inp" id="ckIns" rows="2"></textarea></label>
+    <div class="acts"><span class="muted grow" id="ckProg"></span><button class="btn pri" id="ckGo">Read and prepare</button></div>
+  </div>
+  <div id="ckOut" hidden style="max-height:72vh;overflow:auto"></div>
+</div></div>
 <input type="file" id="file" accept="application/pdf,.pdf" hidden>
 
 <div class="mask" id="tplM"><div class="modal" role="dialog" aria-modal="true">
@@ -551,8 +590,17 @@ if (qs.get('k')) history.replaceState(null, '', location.pathname);
 let ME = '', OWNER = false;
 const { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
 let S;
-const mk = i => ({ name: '', email: '', color: COLORS[i % COLORS.length] });
-function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0)], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
+const mk = (i, role) => ({ name: '', email: '', role: role || '', color: COLORS[i % COLORS.length] });
+const ROLES = { customer: 'Customer / Homeowner', additional: 'Additional customer', company: 'Company representative', landlord: 'Landlord', tenant: 'Tenant', other: 'Other' };
+/** Contractual role -> signer. Creates the signer when the document needs one that is not there yet. */
+function roleIdx(role) {
+  let i = S.signers.findIndex(s => s.role === role); if (i >= 0) return i;
+  if (role === 'customer') { i = S.signers.findIndex(s => !s.role); if (i >= 0) { S.signers[i].role = 'customer'; return i; } }
+  S.signers.push(mk(S.signers.length, role)); return S.signers.length - 1;
+}
+/** Fields carry the role found in the document (customer / additional / company). Unclear ones are flagged for review, never given to the customer silently. */
+function assignRoles(list) { list.forEach(f => { if (f.role === 'review') { f.review = true; f.signer = roleIdx('customer'); } else if (f.role && ROLES[f.role]) { f.signer = roleIdx(f.role); f.review = false; } }); }
+function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
 reset();
 function blocked(msg) {
   document.querySelectorAll('main, #bar, #tabs').forEach(x => x.hidden = true);
@@ -562,22 +610,24 @@ function blocked(msg) {
 /* views */
 function view(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#bar').hidden = v !== 'new';
+  $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#vKb').hidden = v !== 'kb'; if (v === 'kb') loadKb(); $('#bar').hidden = v !== 'new';
   if (v === 'docs') loadDocs(); if (v === 'team') loadTeam(); if (v === 'tpl') loadTpls();
 }
 $('#tabs').onclick = e => { const v = e.target.dataset.v; if (v) view(v); };
 
 /* signers */
-const sName = i => S.signers[i].name || 'Signer ' + (i + 1);
+const sName = i => S.signers[i].name || (S.signers[i].role && S.signers[i].role !== 'customer' ? (S.signers[i].role === 'company' ? ($('#company').value || 'Company') + ' rep.' : ROLES[S.signers[i].role]) : 'Signer ' + (i + 1));
 function renderSigners() {
   $('#slist').innerHTML = S.signers.map((s, i) => `<div class="srow"><span class="dot" style="background:${s.color}"></span>
-    <input class="inp" data-i="${i}" data-k="name" placeholder="Full name" value="${esc(s.name)}" aria-label="Signer ${i + 1} name">
+    <input class="inp" data-i="${i}" data-k="name" placeholder="${s.role === 'company' ? esc(($('#company').value || 'Company') + ' representative – full name') : 'Full name'}" value="${esc(s.name)}" aria-label="Signer ${i + 1} name">
     <input class="inp em" data-i="${i}" data-k="email" type="email" placeholder="Email" value="${esc(s.email)}" aria-label="Signer ${i + 1} email">
+    <select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role"><option value="">Role…</option>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>
     <button class="btn" data-del="${i}" aria-label="Remove signer" ${S.signers.length < 2 ? 'disabled' : ''}>×</button></div>`).join('');
   renderSel();
 }
 function renderSel() { $('#activeSel').innerHTML = S.signers.map((s, i) => `<option value="${i}">${esc(sName(i))}</option>`).join(''); $('#activeSel').value = S.active; }
-$('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.k) return; const i = +t.dataset.i, old = S.signers[i][t.dataset.k]; S.signers[i][t.dataset.k] = t.value;
+$('#slist').addEventListener('change', e => { const t = e.target; if (t.dataset.k !== 'role') return; S.signers[+t.dataset.i].role = t.value; S.fields.forEach(f => { if (f.signer === +t.dataset.i) f.role = t.value; }); renderSigners(); renderFields(); });
+$('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.k || t.dataset.k === 'role') return; const i = +t.dataset.i, old = S.signers[i][t.dataset.k]; S.signers[i][t.dataset.k] = t.value;
   // signer 1 = the customer: their name and email also fill the document
   const key = i === 0 && { name: 'Full Name', email: 'Email' }[t.dataset.k];
   if (key && S.fields.some(f => f.key === key) && (!S.info[key] || S.info[key] === old)) { S.info[key] = t.value; syncKey(key); renderInfo(); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); }
@@ -589,6 +639,7 @@ $('#slist').addEventListener('click', e => {
 });
 $('#addS').onclick = () => { S.signers.push(mk(S.signers.length)); renderSigners(); $$('#slist input[data-k=name]').pop().focus(); };
 $('#activeSel').onchange = e => { S.active = +e.target.value; };
+$('#vNew').addEventListener('change', e => { const sg = e.target.closest('[data-sg]'); if (!sg) return; const f = F(e.target.closest('.f').dataset.id); f.signer = +sg.value; f.review = false; f.role = S.signers[f.signer].role || ''; renderFields(); });
 
 /* pdf */
 $('#openBtn').onclick = () => $('#file').click();
@@ -600,6 +651,8 @@ $('#file').onchange = async e => {
 /** Puts a PDF (and optional saved fields) into the editor. */
 async function loadDoc(buf, name, fields, parts) {
   S.bytes = buf; S.b64 = ''; S.name = name; S.fields = fields.map((f, i) => ({ ...f, id: i + 1 })); S.nextF = S.fields.length + 1; S.parts = parts; S.sel = null;
+  if (S.fields.some(f => f.role)) assignRoles(S.fields);
+  setTimeout(() => typeof autoMsg === 'function' && autoMsg(), 0);
   const need = S.fields.reduce((m, f) => Math.max(m, f.signer + 1), 1); while (S.signers.length < need) S.signers.push(mk(S.signers.length));
   S.active = 0; renderSigners();
   $('#fname').textContent = name; if (!$('#title').value) $('#title').value = name.replace(/\.pdf$/i, '');
@@ -631,6 +684,12 @@ async function autoDetect(bytes) {
   if (window.__pdfjsReady) await window.__pdfjsReady;
   const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [], unknown = [];
   const SKIP = /contractor|company|landlord|lessor|management|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg|remodel|construction|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home/i;
+  const COMPANYW = /prestige|target home|goresh|remodel|construction|\binc\b|\bllc\b|\bcorp/i, COMP = /contractor|company|representative|landlord|lessor|management|owner'?s? agent|prestige|target home|goresh|remodel|construction|\binc\b|\bllc\b|\bcorp/i;
+  const roleOf = t => { t = String(t || ''); const cust = /customer|homeowner|home owner|buyer|client|purchaser|tenant|lessee|releasing party/i;
+    if (/landlord|lessor|property manager|owner'?s? agent/i.test(t) && !/tenant|lessee/i.test(t)) return 'landlord';
+    if (/tenant|lessee/i.test(t) && !/landlord|lessor/i.test(t)) return /additional|co-?tenant|second/i.test(t) ? 'additional' : 'tenant';
+    if (cust.test(t) && /additional|co-?(owner|buyer|tenant|signer)|spouse|second/i.test(t)) return 'additional';
+    if (COMP.test(t) && !cust.test(t)) return 'company'; if (cust.test(t) || /\bowners?\b|owner\(s\)/i.test(t)) return 'customer'; return ''; };
   const kind = l => { l = l.toLowerCase();
     if (!l || SKIP.test(l)) return null;
     if (/initial/.test(l)) return { type: 'ini' }; if (/sign/.test(l)) return { type: 'sig' }; if (/\bdate\b|dated/.test(l)) return { type: 'date?' };
@@ -659,6 +718,8 @@ async function autoDetect(bytes) {
         if (end !== null && it.x - end > cw * 1.5) { t += '  '; xs.push(end, it.x - 0.1); }
         for (let i = 0; i < it.s.length; i++) { t += it.s[i]; xs.push(it.x + cw * i); } end = it.x + it.w; }
       xs.push(end); r.t = t; r.xs = xs; }
+    /** Who signs a bare "Signature" line: read the rows around it. Unclear -> review. */
+    const ctxRole = (ri, x0, x1) => { for (const d of [-1, 1, -2]) { const q = rows[ri + d]; if (!q) continue; let t = ''; q.t.split('').forEach((ch, i) => { const x = q.xs[i]; if (x0 === undefined || (x >= x0 - 60 && x <= x1 + 60)) t += ch; }); const r0 = roleOf(t.replace(/_+/g, ' ')); if (r0) return r0; } return 'review'; };
     const fields = [];
     const add = (f, x0, x1, base) => { const tw = x1 - x0; let w, h, top;
       if (f.type === 'sig') { w = Math.min(Math.max(tw, 120), 230); const above = rows.filter(q => q.y < base - 4).pop(); h = Math.max(22, Math.min(f.scan ? 28 : 40, above ? base - above.y - 3 : 40)); top = base - h + 4; }
@@ -667,7 +728,7 @@ async function autoDetect(bytes) {
       else { w = Math.max(tw, 60); h = 18; top = base - 14; }
       x0 = Math.max(4, Math.min(W - w - 4, x0)); top = Math.max(2, Math.min(H - h - 2, top));
       if (fields.some(o => Math.abs(o.y - top) < 10 && x0 < o.x + o.w && o.x < x0 + w)) return;
-      fields.push({ page: pn - 1, type: f.type || 'text', signer: 0, x: x0, y: top, w, h, key: f.key || '', base, cur: !!f.cur }); };
+      fields.push({ page: pn - 1, type: f.type || 'text', signer: 0, x: x0, y: top, w, h, key: f.key || '', base, cur: !!f.cur, role: f.role || '' }); };
     // printed (drawn) lines: render the page and look for dark horizontal runs
     const SC = 2, cv = document.createElement('canvas'); cv.width = Math.ceil(W * SC); cv.height = Math.ceil(H * SC);
     const cx = cv.getContext('2d', { willReadFrequently: true }); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
@@ -718,15 +779,21 @@ async function autoDetect(bytes) {
         const after = r.t.slice(u.b, u.b + 40); let k = kind(lab);
         if (/^\s*\$?\s*\(the\s*["“]?(releasing party|owner|homeowner|customer|client|buyer|purchaser)/i.test(after)) k = { key: 'Full Name' };
         else if (/^\s*\(the\s*["“]?payment/i.test(after) || (k && k.key === 'Contract Amount' && /check\s*#|the\s*["“]?payment/i.test(r.t))) k = { key: 'Payments Received', cur: true };
-        if (k && k.type === 'date?' && /(remodel|construction|contractor|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home|company|representative)[^:]{0,30}:/i.test(r.t) && !/customer|owner|client|buyer|tenant/i.test(r.t)) return;
+        const rl = roleOf(lab);
+        if (!k && (rl === 'company' || rl === 'landlord') && !/licen|lic\.?\s*#|registration|address|phone|e-?mail/i.test(lab)) k = /name|print/i.test(lab) && !/sign/i.test(lab) ? { type: 'name' } : (/sign/i.test(lab) || COMPANYW.test(lab) || /^(contractor|landlord|lessor|representative|authorized representative)$/i.test(lab.trim())) ? { type: 'sig' } : null;
+        if (k && (k.type === 'sig' || k.type === 'ini' || k.type === 'name' || k.type === 'date?')) { k = { ...k, role: rl || (k.type === 'sig' || k.type === 'ini' ? ctxRole(ri, x0, x1) : '') };
+          if (k.type === 'date?' && !rl && /(remodel|construction|contractor|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home|company|representative|landlord)[^:]{0,30}:/i.test(r.t) && !/customer|owner|client|buyer|tenant/i.test(r.t)) k.role = 'company'; }
         if (k && k.key === 'Project Description' && descBlock(r, ri)) return;
         if (k) add(u.cur ? { ...k, cur: true } : k, x0, x1, u.base || r.y); else if (lab && lab.length > 1 && !SKIP.test(lab)) unknown.push({ label: lab, context: r.t.replace(/_+/g, '___').slice(0, 160), page: pn - 1, x0, x1, base: u.base || r.y, W, H });
       });
       // labels printed UNDER a drawn line, e.g.  ________________ / (Customer's Name)   or   ______ / Owner Signature   Date
       if (!runs.length) { let i = 0; r.t.split(/(\s{2,})/).forEach(seg => { const st = i; i += seg.length; const lab = seg.trim(); if (!lab || lab.length > 40) return;
         const clean = lab.replace(/^[(\[]|[)\]]$/g, '').replace(/[:#\s]+$/, '');
-        if (clean.split(/\s+/).length > 4) return; const k = kind(clean);
-        if (!k || !(k.type === 'sig' || k.type === 'date?' || k.type === 'ini' || k.key === 'Property Address' || k.key === 'City, State, ZIP' || k.key === 'Phone' || k.key === 'Email' || (k.key === 'Full Name' && /name/i.test(clean)))) return;
+        if (clean.split(/\s+/).length > 4) return; let k = kind(clean); const rl = roleOf(clean);
+        if (!k && (rl === 'company' || rl === 'landlord') && clean.split(/\s+/).length <= 3 && !/licen|registration|address|phone/i.test(clean)) k = /name|print/i.test(clean) && !/sign/i.test(clean) ? { type: 'name' } : { type: 'sig' };
+        if (k && rl === 'company' && k.key === 'Full Name') k = { type: 'name' };
+        if (k && (k.type === 'sig' || k.type === 'ini' || k.type === 'name' || k.type === 'date?')) k = { ...k, role: rl || (k.type === 'sig' || k.type === 'ini' ? ctxRole(ri, r.xs[st], r.xs[st + lab.length]) : '') };
+        if (!k || !(k.type === 'name' || k.type === 'sig' || k.type === 'date?' || k.type === 'ini' || k.key === 'Property Address' || k.key === 'City, State, ZIP' || k.key === 'Phone' || k.key === 'Email' || (k.key === 'Full Name' && /name/i.test(clean)))) return;
         const sx = r.xs[st], ex = r.xs[st + lab.length] || sx + 40, cx = (sx + ex) / 2;
         const ln = lineAcross(cx, r.y - r.fs - 16, r.y - r.fs + 1) || lineNear(sx - 30, sx + 20, r.y - r.fs - 14, r.y - r.fs + 1);
         if (ln) add(k, ln[0] + 2, ln[1], ln[2] - 1); }); }
@@ -744,7 +811,9 @@ async function autoDetect(bytes) {
         let x0 = (+a.x0 || 0) * W, x1 = (+a.x1 || 0) * W, y = (+a.y || 0) * H; if (!(x1 > x0) || !y) continue;
         const ln = lineAcross((x0 + x1) / 2, y - 10, y + 10); if (ln && Math.abs(ln[2] - y) < 12) { x0 = Math.max(ln[0], x0 - 20); x1 = Math.min(ln[1], x1 + 20); y = ln[2]; }
         const KN = { 'City': 'City, State, ZIP', 'State': 'City, State, ZIP', 'ZIP': 'City, State, ZIP', 'Zip': 'City, State, ZIP', 'Address': 'Property Address', 'Name': 'Full Name', 'Customer Name': 'Full Name' };
-        const k = type === 'text' ? { key: KN[a.key] || a.key || '', cur: !!a.dollar } : { type: type === 'date' ? 'date?' : type, scan: true }; if (type === 'text' && !k.key) continue;
+        const party = { customer: 'customer', homeowner: 'customer', tenant: 'tenant', landlord: 'landlord', additional_customer: 'additional', company: 'company', contractor: 'company' }[String(a.party || '').toLowerCase()] || 'review';
+        if (type === 'text' && party === 'company') continue;
+        const k = type === 'text' ? { key: KN[a.key] || a.key || '', cur: !!a.dollar } : { type: type === 'date' ? 'date?' : type, scan: true, role: party }; if (type === 'text' && !k.key) continue;
         add(k, x0 + 2, x1, y - 1); }
     } catch (e) { } }
     // a block of empty writing lines (no label) -> one Long text box for the description
@@ -760,14 +829,19 @@ async function autoDetect(bytes) {
     }
     const sigs = fields.filter(o => o.type === 'sig');
     fields.forEach(f => { if (f.type === 'date?') { f.type = sigs.some(o => Math.abs(o.base - f.base) < 160) ? 'date' : 'text'; f.key = f.type === 'text' ? 'Contract Date' : ''; } });
-    fields.forEach(f => out.push({ page: f.page, type: f.type, signer: 0, x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H, value: '', fs: 0, key: f.key, ...(f.cur ? { cur: true } : {}), ...(f.ls ? { ls: f.ls, lg: f.lg, fb: f.fb, cont: true } : {}) }));
+    // a signing date / printed name belongs to the signature next to it (same row, else the one above it in the same column)
+    fields.forEach(f => { if ((f.type !== 'date' && f.type !== 'name') || (f.role && f.role !== 'review')) return;
+      const same = sigs.filter(o => Math.abs(o.base - f.base) < 14), col = sigs.filter(o => o.base < f.base + 4 && f.base - o.base < 90 && o.x < f.x + f.w + 40 && f.x < o.x + o.w + 40);
+      const near = (same.length ? same : col.length ? col : sigs.filter(o => Math.abs(o.base - f.base) < 160)).sort((a, b) => Math.abs(a.base - f.base) + Math.abs(a.x - f.x) / 4 - Math.abs(b.base - f.base) - Math.abs(b.x - f.x) / 4)[0];
+      f.role = near ? near.role : 'review'; });
+    fields.forEach(f => out.push({ page: f.page, type: f.type, signer: 0, role: f.role || (f.type === 'text' || f.type === 'para' ? '' : 'review'), x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H, value: '', fs: 0, key: f.key, ...(f.cur ? { cur: true } : {}), ...(f.ls ? { ls: f.ls, lg: f.lg, fb: f.fb, cont: true } : {}) }));
   }
   // AI (when connected) names the blanks the built-in rules could not. It only sees the printed labels.
   if (AI.on && unknown.length) { try { const r = await run('aiFields', KEY, unknown.map(u => ({ label: u.label, context: u.context })));
     (r.fields || []).forEach(a => { const u = unknown[a.i]; if (!u || !a.type || a.type === 'skip') return; if (a.type === 'ini' && !/initial/i.test(u.label + ' ' + u.context)) return; const type = a.type === 'date' ? 'date' : a.type === 'sig' ? 'sig' : a.type === 'ini' ? 'ini' : 'text';
       const w = type === 'sig' ? Math.min(Math.max(u.x1 - u.x0, 120), 230) : type === 'ini' ? 64 : Math.max(u.x1 - u.x0, 60), h = type === 'sig' ? 34 : type === 'ini' ? 30 : 18, top = u.base - h + (type === 'text' || type === 'date' ? 4 : 4);
       if (out.some(o => o.page === u.page && Math.abs(o.y * u.H - top) < 10 && u.x0 < (o.x + o.w) * u.W && o.x * u.W < u.x0 + w)) return;
-      out.push({ page: u.page, type, signer: a.signer === 'additional' ? 1 : 0, x: u.x0 / u.W, y: top / u.H, w: w / u.W, h: h / u.H, value: '', fs: 0, key: type === 'text' ? (/^(Contract Amount)?$/.test(a.key || '') && /receipt|payment/i.test(u.context) ? 'Payments Received' : (a.key || '')) : '', ai: true }); }); } catch (e) { } }
+      out.push({ page: u.page, type, signer: 0, role: type === 'text' ? '' : ({ customer: 'customer', additional: 'additional', contractor: 'company', company: 'company' }[a.signer] || 'review'), x: u.x0 / u.W, y: top / u.H, w: w / u.W, h: h / u.H, value: '', fs: 0, key: type === 'text' ? (/^(Contract Amount)?$/.test(a.key || '') && /receipt|payment/i.test(u.context) ? 'Payments Received' : (a.key || '')) : '', ai: true }); }); } catch (e) { } }
   return out;
 }
 /** Long text: finds the printed lines under the box and sits the text on them (unless turned off for this box). */
@@ -788,7 +862,9 @@ function renderFields() {
       body = (f.value ? t.html : `<div class="ph empty">${esc(tip)}</div>`) + `<div class="sh" data-edit style="background:transparent"></div>`;
     } else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
     const lbl = isTxt(f) && f.key ? f.key : LABEL[f.type];
-    d.innerHTML = `<div class="tab" data-drag>${esc(lbl)} · ${esc(sName(f.signer))}${warn}<button data-x aria-label="Remove field">×</button></div>${body}<div class="rs" data-rs></div>`;
+    if (f.review) d.classList.add('rev');
+    const opts = S.signers.map((x, i) => `<option value="${i}" ${i === f.signer && !f.review ? 'selected' : ''}>${esc(sName(i))}</option>`).join('');
+    d.innerHTML = `<div class="tab" data-drag>${esc(lbl)} · <select data-sg aria-label="Who fills this">${f.review ? '<option selected>Signer assignment required</option>' : ''}${opts}</select>${warn}<button data-x aria-label="Remove field">×</button></div>${body}<div class="rs" data-rs></div>`;
     pg.ov.append(d);
     if (S.sel === f.id && isTxt(f)) editBox(f, d, pg);
   }
@@ -897,7 +973,7 @@ $('#vNew').addEventListener('click', e => {
   if (e.target.closest('[data-edit]')) { const f = F(e.target.closest('.f').dataset.id); if (S.sel !== f.id) { S.sel = f.id; renderFields(); } return; }
   if (!e.target.closest('[data-x]')) return; const f = F(e.target.closest('.f').dataset.id); S.fields = S.fields.filter(x => x !== f); if (S.sel === f.id) S.sel = null; renderFields(); renderInfo(); });
 $('#vNew').addEventListener('pointerdown', e => {
-  const hd = e.target.closest('[data-drag],[data-rs]'); if (!hd || e.target.closest('[data-x]')) return;
+  const hd = e.target.closest('[data-drag],[data-rs]'); if (!hd || e.target.closest('[data-x]') || e.target.closest('[data-sg]')) return;
   const d = hd.closest('.f'), f = F(d.dataset.id), r = d.parentNode.getBoundingClientRect(), rs = hd.hasAttribute('data-rs'), sx = e.clientX, sy = e.clientY, o = { ...f };
   hd.setPointerCapture(e.pointerId); e.preventDefault();
   const mv = ev => { const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
@@ -911,6 +987,9 @@ $('#vNew').addEventListener('pointerdown', e => {
 $('#sendBtn').onclick = async () => {
   if (!S.bytes) { toast('Open a PDF first'); return; }
   S.sel = null; renderFields();
+  const rv = S.fields.find(f => f.review); if (rv) { toast('Choose who signs the red field (Signer assignment required).'); $(`.f[data-id="${rv.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  const ci = S.signers.findIndex(s => s.role === 'company'), cu = S.signers.findIndex(s => s.role === 'customer' || !s.role);
+  if (ci >= 0 && cu >= 0 && S.signers[ci].email.trim() && S.signers[ci].email.trim().toLowerCase() === S.signers[cu].email.trim().toLowerCase()) { toast('The company representative and the customer have the same email. Check the signers.'); return; }
   for (const [i, s] of S.signers.entries()) {
     if (!s.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email.trim())) { toast(`Signer ${i + 1} needs a name and a valid email`); return; }
     if (!S.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini'))) { toast(`${sName(i)} has no signature field`); return; }
@@ -925,12 +1004,12 @@ $('#sendBtn').onclick = async () => {
     const prep = await preparePdf(S.bytes, S.fields, $('#title').value.trim() || S.name);
     if (prep.overflow.length) throw new Error('A text box does not fit. Fix it before sending.');
     b.textContent = 'Sending…';
-    const r = await run('adminCreate', KEY, { pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, parts: S.parts || null,
+    const r = await run('adminCreate', KEY, { pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls })), signers: S.signers.map(s => ({ name: s.name, email: s.email })) });
     $('#sentSub').textContent = `${r.id} · sent as ${co}. ${$('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'} You can also send each person their link by text or WhatsApp:`;
     $('#sentLinks').innerHTML = r.links.map(l => `<div><b>${esc(l.name)}</b> <span class="muted">${esc(l.email)}</span><div class="linkbox">${esc(l.link)}</div><a class="btn sm" href="${esc(l.link)}" target="_blank" style="margin:-4px 0 12px">Sign now on this device</a></div>`).join('');
     $('#sentM').classList.add('show');
-    reset(); setTool(null); renderSigners(); renderInfo(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#seq').checked = false; $('#vfy').checked = false;
+    reset(); setTool(null); renderSigners(); renderInfo(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#subj').value = ''; MSG.dirty = MSG.sdirty = false; autoMsg(); $('#seq').checked = false; $('#vfy').checked = false;
   } catch (err) { toast(err.message); }
   b.disabled = false; b.textContent = 'Send for signature';
 };
@@ -1092,7 +1171,8 @@ async function useTpls(ids, edit, extra) {
   toast(ids.length > 1 ? 'Joining ' + ids.length + ' documents…' : 'Opening template…');
   try {
     const parts = [];
-    for (const id of ids) { const t = await run('tplGet', KEY, id); parts.push({ name: t.name, bytes: b64ToBytes(t.pdf), fields: t.fields }); }
+    // download the selected templates at the same time (not one after another)
+    (await Promise.all(ids.map(id => run('tplGet', KEY, id)))).forEach(t => parts.push({ name: t.name, bytes: b64ToBytes(t.pdf), fields: t.fields }));
     for (const x of (extra || [])) parts.push({ name: x.name, bytes: x.bytes, fields: [] });
     // documents that were never set up get their fields placed automatically, each on its own
     if (parts.length > 1 || !edit) for (const p of parts) if (!p.fields || !p.fields.length) { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }
@@ -1106,6 +1186,177 @@ async function useTpls(ids, edit, extra) {
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) { toast(err.message); }
 }
+
+/* ---------- Company Knowledge Base (owner) ---------- */
+const KB = { co: '', data: null, cur: null };
+async function loadKb() {
+  KB.co = KB.co || $('#company').value || COS[0] || '';
+  $('#kbCo').innerHTML = COS.map(c => `<button class="${c === KB.co ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
+  $('#kbBody').innerHTML = '<div class="loading">Loading…</div>';
+  try { KB.data = await run('kbList', KEY, KB.co); } catch (e) { $('#kbBody').innerHTML = `<div class="loading">${esc(e.message)}</div>`; return; }
+  $('#kbP').innerHTML = '<option value="">All products</option>' + KB.data.products.map(p => `<option>${esc(p)}</option>`).join(''); renderKb();
+}
+function renderKb() {
+  const q = $('#kbQ').value.trim().toLowerCase(), pf = $('#kbP').value, sf = $('#kbS').value;
+  const recs = KB.data.records.filter(r => (!pf || (r.products || []).includes(pf)) && (!sf || r.status === sf) && (!q || (r.title + ' ' + r.preview + ' ' + (r.products || []).join(' ')).toLowerCase().includes(q)));
+  const groups = {}; recs.forEach(r => { const g = (r.products || [])[0] || 'General'; (groups[g] = groups[g] || []).push(r); });
+  const badge = (t, c) => `<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;background:${c};margin-right:4px">${esc(t)}</span>`;
+  const st = { review: badge('Needs review', '#ffe9b3'), approved: badge('Approved', '#c9f0d6'), archived: badge('Archived', '#e3e6e8') };
+  const n = KB.data.records.filter(r => r.status === 'review').length;
+  $('#kbBody').innerHTML = (n ? `<div class="warnbox" style="margin-bottom:10px">${n} record${n === 1 ? '' : 's'} waiting for your review. They are not used until you approve them.</div>` : '') +
+    (Object.keys(groups).sort().map(g => `<h4 style="margin:14px 0 6px">${esc(g)}</h4>` + groups[g].map(r => `<div class="panel" data-kb="${r.id}" style="cursor:pointer;margin:0 0 8px;padding:12px 14px">
+      <div style="font-weight:600">${esc(r.title)}</div><div style="margin:4px 0">${st[r.status] || ''}${badge(r.docType, '#e6f2f2')}${badge(r.kind, '#eef0ff')}${badge('v' + r.version, '#f1f1f1')}${r.company === 'ALL' ? badge('Shared', '#f4e8ff') : ''}${r.notes ? badge('⚠ notes', '#fff1d6') : ''}</div>
+      <div class="muted" style="font-size:13px;white-space:pre-line;max-height:3.6em;overflow:hidden">${esc(r.preview)}</div></div>`).join('')).join('') || '<div class="loading">No records yet. Upload a source document or add a record.</div>');
+}
+$('#kbCo').onclick = e => { const c = e.target.dataset.c; if (c) { KB.co = c; loadKb(); } };
+['kbQ', 'kbP', 'kbS'].forEach(id => $('#' + id).addEventListener('input', () => KB.data && renderKb()));
+$('#kbBody').onclick = async e => { const d = e.target.closest('[data-kb]'); if (!d) return; try { kbOpen(await run('kbGet', KEY, d.dataset.kb)); } catch (err) { toast(err.message); } };
+function kbOpen(r) {
+  KB.cur = r; const D = KB.data;
+  $('#kbMT').textContent = r.id ? 'Knowledge record' : 'New knowledge record'; $('#kbMS').textContent = r.id ? `v${r.version} · ${r.status === 'review' ? 'needs review' : r.status}${r.approvedAt ? ' · approved ' + r.approvedAt.slice(0, 10) : ''}` : '';
+  $('#kbTitle').value = r.title || ''; $('#kbText').value = r.text || ''; $('#kbNotes').value = r.notes || '';
+  $('#kbCoSel').innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join('') + '<option value="ALL">Shared – all construction companies</option>'; $('#kbCoSel').value = r.company || KB.co;
+  $('#kbDoc').innerHTML = D.docTypes.map(t => `<option>${esc(t)}</option>`).join(''); $('#kbDoc').value = r.docType || 'Home Improvement Contract';
+  $('#kbKind').value = r.kind || 'example'; KB.prods = new Set(r.products || []); kbProds();
+  $('#kbSrc').textContent = r.source ? 'Source: ' + r.source : ''; $('#kbArch').textContent = r.status === 'archived' ? 'Restore' : 'Archive'; $('#kbArch').hidden = !r.id; $('#kbDel').hidden = r.status !== 'archived';
+  $('#kbOk').hidden = r.status === 'approved' && false; $('#kbM').classList.add('show');
+}
+function kbProds() { const all = [...new Set([...KB.data.products, ...KB.prods])]; $('#kbProd').innerHTML = all.map(p => `<button class="btn sm ${KB.prods.has(p) ? 'pri' : ''}" data-p="${esc(p)}">${esc(p)}</button>`).join(''); }
+$('#kbProd').onclick = e => { const p = e.target.dataset.p; if (!p) return; KB.prods.has(p) ? KB.prods.delete(p) : KB.prods.add(p); kbProds(); };
+$('#kbProdNew').onkeydown = e => { if (e.key !== 'Enter') return; const v = e.target.value.trim(); if (v) { KB.prods.add(v); e.target.value = ''; kbProds(); } };
+const kbRec = () => ({ id: KB.cur.id || '', title: $('#kbTitle').value, text: $('#kbText').value, notes: $('#kbNotes').value, company: $('#kbCoSel').value, docType: $('#kbDoc').value, kind: $('#kbKind').value, products: [...KB.prods], source: KB.cur.source || '' });
+async function kbSaveRec(approve) { const b = approve ? $('#kbOk') : $('#kbSave'); b.disabled = true;
+  try { let r = await run('kbSave', KEY, kbRec()); if (approve) r = await run('kbStatus', KEY, r.id, 'approved'); $('#kbM').classList.remove('show'); toast(approve ? 'Approved. Cook Me a Printed Contract can use it now.' : 'Saved. It waits for your approval.'); loadKb(); } catch (e) { toast(e.message); } b.disabled = false; }
+$('#kbSave').onclick = () => kbSaveRec(false); $('#kbOk').onclick = () => kbSaveRec(true);
+$('#kbX').onclick = () => $('#kbM').classList.remove('show');
+$('#kbArch').onclick = async () => { try { await run('kbStatus', KEY, KB.cur.id, KB.cur.status === 'archived' ? 'review' : 'archived'); $('#kbM').classList.remove('show'); loadKb(); } catch (e) { toast(e.message); } };
+$('#kbDel').onclick = async () => { if (!confirm('Delete this archived record for good?')) return; try { await run('kbDelete', KEY, KB.cur.id); $('#kbM').classList.remove('show'); loadKb(); } catch (e) { toast(e.message); } };
+$('#kbNew').onclick = () => { if (!KB.data) return; kbOpen({ company: KB.co, kind: 'standard', products: [] }); };
+$('#kbUp').onclick = () => $('#kbFileIn').click();
+/** Text of a PDF, line by line (for knowledge records). */
+async function pdfText(bytes) { if (window.__pdfjsReady) await window.__pdfjsReady; const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise; let out = [];
+  for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i), tc = await pg.getTextContent(), rows = [];
+    tc.items.forEach(it => { if (!it.str) return; const y = Math.round(it.transform[5]); let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) rows.push(r = { y, t: [] }); r.t.push([it.transform[4], it.str]); });
+    rows.sort((a, b) => b.y - a.y).forEach(r => out.push(r.t.sort((a, b) => a[0] - b[0]).map(x => x[1]).join(' ').replace(/\s+/g, ' ').trim())); out.push(`[page ${i}]`); }
+  return out.filter(Boolean).join('\n'); }
+$('#kbFileIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (/\.docx?$/i.test(f.name)) { toast('Save Word files as PDF first, or paste the text into a new record.'); return; }
+  const bytes = new Uint8Array(await f.arrayBuffer()); toast('Reading ' + f.name + '…');
+  try { const text = /pdf/i.test(f.type) || /\.pdf$/i.test(f.name) ? await pdfText(bytes) : new TextDecoder().decode(bytes);
+    await run('kbFile', KEY, KB.co, f.name, bytesToB64(bytes), f.type || 'application/pdf');
+    kbOpen({ company: KB.co, title: f.name.replace(/\.[a-z]+$/i, ''), text, kind: 'source', products: [], source: f.name + ' (original kept in the Knowledge folder)' });
+    toast('The original is saved. Edit the text, pick the products, then save.'); } catch (err) { toast(err.message); } };
+
+/* ---------- Cook Me a Printed Contract ---------- */
+const CK = { imgs: [] };
+$('#cookBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now.'); return; } $('#ckIn').hidden = false; $('#ckOut').hidden = true; $('#ckProg').textContent = ''; $('#cookM').classList.add('show'); };
+$('#ckX').onclick = () => $('#cookM').classList.remove('show');
+/** Pictures for the AI: photos are shrunk, PDF pages are drawn as pictures. */
+async function toJpeg(src, max) { const c = document.createElement('canvas'), s = Math.min(1, max / Math.max(src.width, src.height)); c.width = Math.round(src.width * s); c.height = Math.round(src.height * s); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.8); }
+$('#ckFiles').onchange = async e => { CK.imgs = []; CK.names = []; $('#ckThumbs').innerHTML = '';
+  for (const f of [...e.target.files]) { CK.names.push(f.name);
+    if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) { if (window.__pdfjsReady) await window.__pdfjsReady; const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+      for (let i = 1; i <= pdf.numPages && CK.imgs.length < 8; i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: cx, viewport: vp }).promise; CK.imgs.push(await toJpeg(c, 1600)); } }
+    else if (/^image\//.test(f.type) && CK.imgs.length < 8) { const im = await createImageBitmap(f); CK.imgs.push(await toJpeg(im, 1600)); } }
+  $('#ckThumbs').innerHTML = CK.imgs.map(d => `<img src="${d}" style="height:70px;border:1px solid #ddd;border-radius:4px">`).join('') + (CK.imgs.length >= 8 ? '<span class="muted">First 8 pages are read.</span>' : ''); };
+$('#ckGo').onclick = async () => {
+  const text = $('#ckText').value, company = $('#company').value, docType = $('#ckDoc').value; if (!CK.imgs.length && !text.trim()) { toast('Add photos, a PDF or text first.'); return; }
+  const b = $('#ckGo'); b.disabled = true;
+  try { $('#ckProg').textContent = '1/2 Reading the original…'; const x = await run('cookRead', KEY, { company, docType, text, images: CK.imgs, names: CK.names || [] });
+    $('#ckProg').textContent = '2/2 Writing with your approved company knowledge…'; const w = await run('cookWrite', KEY, { company, docType, extracted: x, instructions: $('#ckIns').value });
+    if (!TPL.list.length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; } catch (e) { } }
+    cookShow(x, w, company, docType); } catch (err) { toast(err.message); $('#ckProg').textContent = ''; }
+  b.disabled = false; };
+function cookShow(x, w, company, docType) {
+  CK.x = x; CK.w = w; CK.company = company; const c = x.customer || {}, warn = [], li = a => (a || []).map(v => `<li>${esc(typeof v === 'string' ? v : (v.what || v.text || JSON.stringify(v)) + (v.guess ? ' — maybe “' + v.guess + '”' : '') + (v.why ? ' — ' + v.why : ''))}</li>`).join('');
+  if (/estimate/i.test(x.sourceType)) warn.push('The original is an <b>estimate</b>, not a contract. Turning it into a contract needs your approval (tick the box below).');
+  if (x.signed) warn.push('The original is already <b>signed</b>. This becomes a proposed replacement that needs new signatures. Signatures are never copied.');
+  if (x.companyMentioned && !String(x.companyMentioned).toLowerCase().includes(company.toLowerCase().split(' ')[0])) warn.push(`The original mentions <b>${esc(x.companyMentioned)}</b>, but you are preparing it as <b>${esc(company)}</b>.`);
+  const money = v => v == null || v === '' ? '' : fmtMoney(+v);
+  const kw = { 'Home Improvement Contract': /home improvement|contract|agreement/i, 'Change Order': /change order/i, 'Additional Description Form': /additional|description/i }[docType] || /contract/i;
+  const tpls = TPL.list.filter(t => t.company === company && !/estimate/i.test(t.name));
+  const pick = tpls.filter(t => kw.test(t.name + ' ' + t.folder)).slice(0, 2).map(t => t.id);
+  const ks = ['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer'];
+  $('#ckOut').innerHTML = `${warn.map(v => `<div class="warnbox" style="margin-bottom:8px">⚠️ ${v}</div>`).join('')}
+    ${(x.unreadable || []).length ? `<div class="warnbox" style="background:#fde8e8;border-color:#f3b4b4;color:#7a1f1f;margin-bottom:8px"><b>Could not read with confidence — check against the original:</b><ul style="margin:4px 0 0 18px">${li(x.unreadable)}</ul></div>` : ''}
+    ${(w.guard || []).length ? `<div class="warnbox" style="background:#fde8e8;border-color:#f3b4b4;color:#7a1f1f;margin-bottom:8px"><b>These numbers are in the new text but not in the original:</b> ${esc(w.guard.join(', '))}. Remove them or confirm them.</div>` : ''}
+    <h3 style="margin:8px 0">Customer (from the original)</h3><div class="info">${ks.map(k => `<label class="fl">${esc(k)}<input class="inp" data-ck="${esc(k)}" value="${esc(c[k] || '')}"></label>`).join('')}</div>
+    <h3 style="margin:14px 0 6px">Price and payments (from the original)</h3>
+    <div class="info"><label class="fl">Contract Amount<input class="inp" data-ck="Contract Amount" value="${esc(money(x.price))}"></label><label class="fl">Down Payment<input class="inp" data-ck="Down Payment" value="${esc(money(x.downPayment))}"></label></div>
+    ${(x.schedule || []).length ? `<div class="muted" style="font-size:13px;margin-top:6px">Payment schedule: ${(x.schedule || []).map(s => esc(s.label + (s.amount != null ? ' ' + fmtMoney(+s.amount) : ''))).join(' · ')}</div>` : ''}
+    <h3 style="margin:14px 0 6px">Original work items (as written)</h3><ol style="margin:0 0 0 18px;font-size:14px">${li(x.items)}</ol>
+    <h3 style="margin:14px 0 6px">New professional description <span class="muted" style="font-weight:400;font-size:13px">— edit freely</span></h3><textarea class="inp" id="ckDesc" rows="14">${esc(w.text || '')}</textarea>
+    ${(w.suggestions || []).length ? `<h3 style="margin:14px 0 6px">Suggested additions <span class="muted" style="font-weight:400;font-size:13px">— not agreed by the salesperson, off unless you tick them</span></h3>${w.suggestions.map((g, i) => `<label class="chk"><input type="checkbox" data-sug="${i}">${esc(g.text)} <span class="muted">— ${esc(g.why || '')}</span></label>`).join('')}<button class="btn sm" id="ckSugAdd">Add the ticked ones to the description</button>` : ''}
+    ${(w.missing || []).length ? `<h3 style="margin:14px 0 6px">Missing information</h3><ul style="margin:0 0 0 18px">${li(w.missing)}</ul>` : ''}
+    ${(w.conflicts || []).length ? `<h3 style="margin:14px 0 6px">Conflicts with company knowledge</h3><ul style="margin:0 0 0 18px">${li(w.conflicts)}</ul>` : ''}
+    <p class="muted" style="font-size:13px;margin-top:10px">Knowledge used: ${(w.knowledge || []).length ? w.knowledge.map(k => esc(k.title + ' (v' + k.v + ')')).join(' · ') : 'none matched — written from the original only'}.</p>
+    <h3 style="margin:14px 0 6px">Official ${esc(company)} templates to fill</h3>
+    ${tpls.length ? tpls.map(t => `<label class="chk"><input type="checkbox" data-tp="${t.id}" ${pick.includes(t.id) ? 'checked' : ''}>${esc(t.name)} <span class="muted">· ${esc(t.folder)}</span></label>`).join('') : '<p class="muted">No templates for this company yet. Upload the official contract in Templates.</p>'}
+    ${/estimate/i.test(x.sourceType) ? '<label class="chk"><input type="checkbox" id="ckEst">I approve using this estimate as the basis of a contract</label>' : ''}
+    <label class="chk"><input type="checkbox" id="ckRev">I compared the new text with the original. Prices, materials, quantities, warranties and payment terms are unchanged.</label>
+    <div class="acts"><button class="btn" id="ckBack">Back</button><button class="btn pri" id="ckUse">Put it in the documents</button></div>`;
+  $('#ckIn').hidden = true; $('#ckOut').hidden = false; $('#ckOut').scrollTop = 0; $('#ckProg').textContent = '';
+}
+$('#ckOut').addEventListener('click', async e => {
+  if (e.target.id === 'ckBack') { $('#ckIn').hidden = false; $('#ckOut').hidden = true; return; }
+  if (e.target.id === 'ckSugAdd') { const add = $$('#ckOut [data-sug]').filter(c => c.checked).map(c => CK.w.suggestions[+c.dataset.sug].text); if (add.length) { $('#ckDesc').value = $('#ckDesc').value.replace(/\s*$/, '') + '\n' + add.join('\n'); $$('#ckOut [data-sug]').forEach(c => { if (c.checked) c.closest('label').remove(); }); } return; }
+  if (e.target.id !== 'ckUse') return;
+  if ($('#ckEst') && !$('#ckEst').checked) { toast('Approve using the estimate first.'); return; }
+  if (!$('#ckRev').checked) { toast('Tick that you compared it with the original.'); return; }
+  const ids = $$('#ckOut [data-tp]').filter(c => c.checked).map(c => c.dataset.tp);
+  const info = {}; $$('#ckOut [data-ck]').forEach(i => { if (i.value.trim()) info[i.dataset.ck] = i.value.trim(); }); info['Project Description'] = $('#ckDesc').value.trim();
+  $('#cookM').classList.remove('show');
+  Object.assign(S.info, info);
+  if (ids.length) { TPL.co = CK.company; await useTpls(ids); }
+  fillInfo(info);
+  const has = S.fields.some(f => f.key === 'Project Description');
+  toast(ids.length ? (has ? 'Done. Review every page, then send.' : 'The documents have no description area. The text is in Customer information — add a Long text box where it belongs.') : 'Filled in Customer information. Choose the templates next.');
+});
+
+
+/* ---------- the email message writes itself (no AI call: fixed wording per document type, filled with this job's details) ---------- */
+const MSG = { dirty: false, sdirty: false, t: 0 };
+const DOCT = [
+  [/change\s*order/i, 'Change Order', 'for Your Review', 'We\'ve prepared a Change Order{for}. Please review the changes and sign when you\'re ready.'],
+  [/cancel/i, 'Cancellation Agreement', 'for Your Signature', 'Here is the Cancellation Agreement we discussed{for}. Please review the terms and sign when you\'re ready.'],
+  [/settlement/i, 'Final Settlement Agreement', 'for Your Signature', 'Here is the Final Settlement Agreement{for}. Please review it and sign when you\'re ready.'],
+  [/waiver|release/i, 'Waiver and Release', 'for Your Signature', 'Here is the Waiver and Release{for}. Please review it and sign when you\'re ready.'],
+  [/complet/i, 'Completion Certificate', '', 'We\'ve prepared the Completion Certificate{for}. Please review it and sign once everything looks right to you.'],
+  [/additional\s*desc|description\s*form/i, 'Additional Description Form', 'for Your Review', 'Here is the Additional Description Form with the full details of your project{for}. Please review it and sign when you\'re ready.'],
+  [/payment/i, 'Payment Agreement', 'for Your Signature', 'Here is the Payment Agreement{for}. Please review it and sign when you\'re ready.'],
+  [/warrant/i, 'Warranty Document', '', 'Here is your warranty document{for}. Please review it and sign to confirm you received it.'],
+  [/estimate|proposal|quote/i, 'Estimate', 'for Your Review', 'Here is your estimate{for}. Take your time to look it over, and let us know if you have any questions.'],
+  [/renewal/i, 'Lease Renewal', 'for Signature', 'Your Lease Renewal{for} is ready. Please review it and sign when you\'re ready.'],
+  [/addend/i, 'Rental Addendum', 'for Signature', 'Here is the Rental Addendum{for}. Please review it and sign when you\'re ready.'],
+  [/lease|rental/i, 'Lease Agreement', 'for Signature', 'Your Lease Agreement{for} is ready. Please review it and sign when you\'re ready.'],
+  [/home\s*improvement|contract|agreement/i, 'Home Improvement Contract', '', 'Your Home Improvement Contract{for} is ready for your review. Please read it over and sign when you\'re ready.']];
+const docTypeOf = t => { for (const d of DOCT) if (d[0].test(t || '')) return d; return null; };
+/** What the documents really are: the names of the parts, then what the fields inside say. */
+function docsInfo() {
+  const names = (S.parts && S.parts.length ? S.parts.map(p => p.name) : [S.name || '']).filter(Boolean);
+  const keys = S.fields.map(f => f.key || '').join(' ');
+  const types = []; names.forEach(n => { const d = docTypeOf(n); if (d && !types.includes(d)) types.push(d); });
+  if (!types.length && /Change Order Amount|Revised Contract/.test(keys)) types.push(DOCT[0]);
+  return types;
+}
+function autoMsg() {
+  const co = $('#company').value || 'our team', addr = (S.info['Property Address'] || '').trim(), fr = addr ? ' for ' + addr : '';
+  const types = S.bytes ? docsInfo() : [], tt = docTypeOf($('#title').value);
+  let body = '', subj = '';
+  if (!S.bytes) { body = ''; subj = ''; }
+  else if (types.length > 1) { const list = types.map(d => d[1]); body = `We've prepared your documents${fr}: ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}. Please review each one and sign when you're ready.`; subj = `${co} — Documents for Your Signature`; }
+  else { const d = types[0] || tt; body = d ? d[3].replace('{for}', fr) : `Your documents${fr} are ready for your review. Please read them over and sign when you're ready.`; subj = d ? `${co} — ${d[1]}${d[2] ? ' ' + d[2] : ''}` : `${co} — Documents for Your Signature`; }
+  if (body) body += ` If you have any questions, just reply to this email and we'll be happy to help.\n\nThank you,\n${co}`;
+  if (!MSG.dirty) $('#msg').value = body; if (!MSG.sdirty) $('#subj').value = subj; $('#subjShow').textContent = $('#subj').value || '—';
+  // title says one thing, the documents another
+  const w = tt && types.length === 1 && types[0] !== tt && !(tt[1] === 'Home Improvement Contract') ? `The title says “${tt[1]}”, but the document looks like a ${types[0][1]}. Check the title before sending.` : '';
+  $('#msgWarn').textContent = w; $('#msgWarn').hidden = !w;
+}
+const schedMsg = () => { clearTimeout(MSG.t); MSG.t = setTimeout(autoMsg, 250); };
+$('#msg').addEventListener('input', () => { MSG.dirty = true; });
+$('#subj').addEventListener('input', () => { MSG.sdirty = true; $('#subjShow').textContent = $('#subj').value || '—'; });
+$('#company').addEventListener('change', schedMsg); $('#title').addEventListener('input', schedMsg);
+document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#infoF')) schedMsg(); });
+
 $('#aiBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now. Everything else works without it.'); return; } $('#aiOut').hidden = true; $('#aiM').classList.add('show'); $('#aiT').focus(); };
 $('#aiX').onclick = () => $('#aiM').classList.remove('show');
 $('#aiGo').onclick = async () => {
@@ -1133,7 +1384,8 @@ $('#aiGo').onclick = async () => {
 $('#autoBtn').onclick = async () => { if (!S.bytes) { toast('Open a PDF first'); return; } await runAuto(true); };
 async function runAuto(loud) {
   try { const found = await autoDetect(S.bytes); let n = 0;
-    for (const f of found) { if (S.fields.some(o => o.page === f.page && Math.abs(o.y - f.y) < 0.012 && f.x < o.x + o.w && o.x < f.x + f.w)) continue; S.fields.push({ ...f, id: S.nextF++ }); n++; }
+    const added = []; for (const f of found) { if (S.fields.some(o => o.page === f.page && Math.abs(o.y - f.y) < 0.012 && f.x < o.x + o.w && o.x < f.x + f.w)) continue; const nf = { ...f, id: S.nextF++ }; S.fields.push(nf); added.push(nf); n++; }
+    assignRoles(added); renderSigners();
     const need = S.fields.reduce((m, f) => Math.max(m, f.signer + 1), 1); if (S.signers.length < need) { while (S.signers.length < need) S.signers.push(mk(S.signers.length)); renderSigners(); }
     Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); }); calcMoney(); renderFields(); renderInfo(); if (loud || n) toast(n ? `Placed ${n} field${n === 1 ? '' : 's'} automatically (name, address, signature…). Check them and adjust if needed.` : 'No blanks found. Place the fields by hand.');
     return n; } catch (e) { if (loud) toast('Could not read this PDF automatically.'); return 0; }
@@ -1142,7 +1394,7 @@ async function runAuto(loud) {
 $('#saveTplBtn').onclick = async () => {
   if (!S.bytes) { toast('Open a PDF first'); return; }
   if (S.editTpl) { const b = $('#saveTplBtn'); b.disabled = true;
-    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, value: key ? '' : value })) });
+    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: key ? '' : value })) });
       toast('Template saved. It is ready in Templates.'); TPL.list = []; } catch (e) { toast(e.message); }
     b.disabled = false; return; }
   if (!TPL.list.length && !Object.keys(TPL.folders).length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; } catch (e) { } }
@@ -1160,7 +1412,7 @@ $('#tpGo').onclick = async () => {
   const keep = $('#tpKeep').checked, b = $('#tpGo'); b.disabled = true;
   try {
     await run('tplSave', KEY, { name, folder, company: $('#tpCo').value, pdf: bytesToB64(S.bytes), pages: S.pages.length,
-      fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, value: keep && !key ? value : '' })) });
+      fields: S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: keep && !key ? value : '' })) });
     $('#tplM').classList.remove('show'); toast('Saved in ' + $('#tpCo').value + ' › ' + folder); TPL.list = []; 
   } catch (e) { toast(e.message); }
   b.disabled = false;
@@ -1236,7 +1488,7 @@ async function changePw() {
 
 renderSigners(); renderInfo();
 if (!KEY) showLogin();
-else run('whoami', KEY).then(u => { run('aiStatus', KEY).then(r => { AI.on = !!r.on; $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected'; }).catch(() => { }); ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; loadCompanies(); })
+else run('whoami', KEY).then(u => { run('aiStatus', KEY).then(r => { AI.on = !!r.on; $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected'; }).catch(() => { }); ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; loadCompanies(); })
 
   .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
 }
