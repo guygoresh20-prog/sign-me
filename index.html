@@ -1074,6 +1074,21 @@ $('#vDocs').addEventListener('click', async e => {
 });
 
 
+
+/* Template PDFs are kept in this browser (they never change: a new PDF gets a new file id), so opening a template again does not download it again. */
+const PDFC = (() => { let dbp = null; const db = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.open('signme', 1); r.onupgradeneeded = () => { r.result.createObjectStore('pdf'); r.result.createObjectStore('map'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
+  const op = (store, mode, fn) => db().then(d => new Promise((ok, no) => { const tx = d.transaction(store, mode), q = fn(tx.objectStore(store)); tx.oncomplete = () => ok(q && q.result); tx.onerror = () => no(tx.error); }));
+  return { get: (s, k) => op(s, 'readonly', st => st.get(k)).catch(() => null), put: (s, k, v) => op(s, 'readwrite', st => st.put(v, k)).catch(() => null),
+    keys: s => op(s, 'readonly', st => st.getAllKeys()).catch(() => []), del: (s, k) => op(s, 'readwrite', st => st.delete(k)).catch(() => null) }; })();
+async function getTpl(id) {
+  const fid = await PDFC.get('map', id), have = fid ? await PDFC.get('pdf', fid) : null;
+  const t = await run('tplGet', KEY, id, have ? fid : '');
+  let bytes;
+  if (t.pdf) { bytes = b64ToBytes(t.pdf); PDFC.put('pdf', t.fileId, { b: bytes, at: Date.now() }); PDFC.put('map', id, t.fileId);
+    PDFC.keys('pdf').then(async ks => { if (ks.length <= 40) return; const all = await Promise.all(ks.map(async k => [k, (await PDFC.get('pdf', k) || {}).at || 0])); all.sort((a, b) => a[1] - b[1]).slice(0, ks.length - 40).forEach(([k]) => PDFC.del('pdf', k)); }); }
+  else { bytes = have.b; PDFC.put('pdf', fid, { b: bytes, at: Date.now() }); }
+  return { ...t, bytes };
+}
 /* templates */
 let TPL = { list: [], folders: {}, pkgs: {}, co: '', picked: [], extra: [], thumbs: {}, thumbCo: '', open: new Set() };
 const coSel = () => TPL.co || $('#company').value || COS[0];
@@ -1110,7 +1125,7 @@ async function loadThumbs() {
   const co = TPL.co; if (TPL.thumbCo === co) return; TPL.thumbCo = co;
   try { Object.assign(TPL.thumbs, await run('tplThumbs', KEY, co)); } catch (e) { }
   const miss = TPL.list.filter(t => t.company === co && !TPL.thumbs[t.id]);
-  for (const t of miss) { try { const d = await run('tplGet', KEY, t.id), th = await thumbOf(b64ToBytes(d.pdf)); TPL.thumbs[t.id] = th; run('tplUpdate', KEY, t.id, { thumb: th }).catch(() => { }); } catch (e) { TPL.thumbs[t.id] = ''; } }
+  for (const t of miss) { try { const d = await getTpl(t.id), th = await thumbOf(d.bytes); TPL.thumbs[t.id] = th; run('tplUpdate', KEY, t.id, { thumb: th }).catch(() => { }); } catch (e) { TPL.thumbs[t.id] = ''; } }
   if (TPL.co === co) paintThumbs();
 }
 function paintThumbs() { $$('#tBody .card').forEach(c => { const th = TPL.thumbs[c.dataset.card], el = c.querySelector('.th'); if (th) { el.style.backgroundImage = `url('${th}')`; el.textContent = ''; } else if (th === '') el.textContent = 'No preview'; }); }
@@ -1135,7 +1150,7 @@ $('#tBody').addEventListener('click', async e => {
       const h = e.target.closest('[data-tog]'); if (h) { const k = TPL.co + '|' + h.dataset.tog; TPL.open.has(k) ? TPL.open.delete(k) : TPL.open.add(k); renderTpls(); paintThumbs(); return; }
       const c = e.target.closest('[data-card]'); if (c) { const id = c.dataset.card; TPL.picked = TPL.picked.includes(id) ? TPL.picked.filter(x => x !== id) : TPL.picked.concat(id); renderTpls(); } return; }
     if (d.pv) { const tp = TPL.list.find(x => x.id === d.pv); $('#pvT').textContent = tp.name; $('#pvB').innerHTML = '<div class="loading">Loading…</div>'; $('#pvM').classList.add('show');
-      const r = await run('tplGet', KEY, d.pv), pdf = await pdfjsLib.getDocument({ data: b64ToBytes(r.pdf) }).promise; $('#pvB').innerHTML = '';
+      const r = await getTpl(d.pv), pdf = await pdfjsLib.getDocument({ data: r.bytes.slice() }).promise; $('#pvB').innerHTML = '';
       for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i), v = pg.getViewport({ scale: 1.4 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; c.style.cssText = 'width:100%;display:block;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15)'; $('#pvB').appendChild(c); await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; } }
     else if (d.ed) { await useTpls([d.ed], true); }
     else if (d.more) { const tp = TPL.list.find(x => x.id === d.more);
@@ -1202,7 +1217,7 @@ async function useTpls(ids, edit, extra) {
   try {
     const parts = [];
     // download the selected templates at the same time (not one after another)
-    (await Promise.all(ids.map(id => run('tplGet', KEY, id)))).forEach(t => parts.push({ name: t.name, bytes: b64ToBytes(t.pdf), fields: t.fields }));
+    (await Promise.all(ids.map(id => getTpl(id)))).forEach(t => parts.push({ name: t.name, bytes: t.bytes.slice(), fields: t.fields }));
     for (const x of (extra || [])) parts.push({ name: x.name, bytes: x.bytes, fields: [] });
     // documents that were never set up get their fields placed automatically, each on its own
     if (parts.length > 1 || !edit) for (const p of parts) if (!p.fields || !p.fields.length) { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }
