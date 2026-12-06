@@ -1274,7 +1274,8 @@ function cookShow(x, w, company, docType) {
   const money = v => v == null || v === '' ? '' : fmtMoney(+v);
   const kw = { 'Home Improvement Contract': /home improvement|contract|agreement/i, 'Change Order': /change order/i, 'Additional Description Form': /additional|description/i }[docType] || /contract/i;
   const tpls = TPL.list.filter(t => t.company === company && !/estimate/i.test(t.name));
-  const pick = tpls.filter(t => kw.test(t.name + ' ' + t.folder)).slice(0, 2).map(t => t.id);
+  const other = docType === 'Home Improvement Contract' ? /change\s*order|completion|waiver|release|cancel|estimate|additional/i : /^$/;
+  const pick = tpls.filter(t => kw.test(t.name + ' ' + t.folder) && !other.test(t.name + ' ' + t.folder)).slice(0, 2).map(t => t.id);
   const ks = ['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer'];
   $('#ckOut').innerHTML = `${warn.map(v => `<div class="warnbox" style="margin-bottom:8px">⚠️ ${v}</div>`).join('')}
     ${(x.unreadable || []).length ? `<div class="warnbox" style="background:#fde8e8;border-color:#f3b4b4;color:#7a1f1f;margin-bottom:8px"><b>Could not read with confidence — check against the original:</b><ul style="margin:4px 0 0 18px">${li(x.unreadable)}</ul></div>` : ''}
