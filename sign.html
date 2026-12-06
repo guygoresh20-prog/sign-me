@@ -134,19 +134,35 @@ const GS = (() => {
   const fontPx = (f, pg) => (f.h * pg.h / pg.w * 100 * 0.6).toFixed(3) + 'cqw';
   const place = (d, f) => Object.assign(d.style, { left: f.x * 100 + '%', top: f.y * 100 + '%', width: f.w * 100 + '%', height: f.h * 100 + '%' });
 
+  /** Shows a PDF fast: every page gets its real size at once, but only the pages on or near the screen are drawn.
+   *  Pages far away are released again, so long documents do not eat memory. Same page sizes and coordinates as before. */
   async function renderPdf(bytes, main) {
     if (window.__pdfjsReady) await window.__pdfjsReady;
+    if (main.__pdf) { try { main.__io.forEach(o => o.disconnect()); main.__pdf.destroy(); } catch (e) { } }
     const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pages = [];
+    main.__pdf = pdf;
     const dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.min(900, main.clientWidth - 24);
-    for (let n = 1; n <= pdf.numPages; n++) {
-      const pg = await pdf.getPage(n), v1 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: cw / v1.width * dpr });
-      const wrap = document.createElement('div'); wrap.className = 'page'; wrap.style.aspectRatio = v1.width + '/' + v1.height; wrap.dataset.p = n - 1;
-      const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    const info = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1).then(pg => ({ pg, v1: pg.getViewport({ scale: 1 }) }))));
+    info.forEach(({ v1 }, i) => {
+      const wrap = document.createElement('div'); wrap.className = 'page'; wrap.style.aspectRatio = v1.width + '/' + v1.height; wrap.dataset.p = i;
+      const c = document.createElement('canvas'); c.width = 0; c.height = 0;
       const ov = document.createElement('div'); ov.className = 'ov';
-      const pn = document.createElement('div'); pn.className = 'pn'; pn.textContent = `Page ${n} of ${pdf.numPages}`;
+      const pn = document.createElement('div'); pn.className = 'pn'; pn.textContent = `Page ${i + 1} of ${pdf.numPages}`;
       wrap.append(c, ov, pn); main.append(wrap); pages.push({ w: v1.width, h: v1.height, el: wrap, ov });
-      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-    }
+    });
+    const draw = i => { const P = pages[i]; if (P.job) return P.job;
+      P.job = (async () => { const { pg, v1 } = info[i], vp = pg.getViewport({ scale: cw / v1.width * dpr }), c = P.el.querySelector('canvas');
+        const off = document.createElement('canvas'); off.width = vp.width; off.height = vp.height;   // draw off-screen, then swap in one step (no white flash)
+        const x = off.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, off.width, off.height);
+        await pg.render({ canvasContext: x, viewport: vp }).promise;
+        if (P.gone) return; c.width = vp.width; c.height = vp.height; c.getContext('2d').drawImage(off, 0, 0); off.width = 0; })();
+      return P.job; };
+    const free = i => { const P = pages[i]; if (!P.job || P.near) return; P.job.then(() => { if (P.near) return; const c = P.el.querySelector('canvas'); c.width = 0; c.height = 0; P.job = null; }); };
+    const near = new IntersectionObserver(es => es.forEach(e => { const i = +e.target.dataset.p; pages[i].near = e.isIntersecting; if (e.isIntersecting) draw(i); }), { rootMargin: '1200px 0px' });
+    const far = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting && pages.length > 4) free(+e.target.dataset.p); }), { rootMargin: '5000px 0px' });
+    pages.forEach(P => { near.observe(P.el); far.observe(P.el); }); main.__io = [near, far];
+    pages.draw = draw;
+    await draw(0);
     return pages;
   }
 
@@ -233,7 +249,7 @@ const GS = (() => {
   }
   /** Finds printed writing lines inside a field's area on the rendered page. Returns {lg, fb} in points, or null. */
   function detectLines(f, pg) {
-    const c = pg.el.querySelector('canvas'); if (!c) return null;
+    const c = pg.el.querySelector('canvas'); if (!c || !c.width) return null;
     const sx = c.width / pg.w, x0 = Math.round(f.x * pg.w * sx), x1 = Math.round((f.x + f.w) * pg.w * sx), y0 = Math.round(f.y * pg.h * sx), y1 = Math.round((f.y + f.h) * pg.h * sx);
     const W = x1 - x0, H = y1 - y0; if (W < 20 || H < 10) return null;
     const d = c.getContext('2d').getImageData(x0, y0, W, H).data, rows = [];

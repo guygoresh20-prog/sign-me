@@ -321,19 +321,35 @@ const GS = (() => {
   const fontPx = (f, pg) => (f.h * pg.h / pg.w * 100 * 0.6).toFixed(3) + 'cqw';
   const place = (d, f) => Object.assign(d.style, { left: f.x * 100 + '%', top: f.y * 100 + '%', width: f.w * 100 + '%', height: f.h * 100 + '%' });
 
+  /** Shows a PDF fast: every page gets its real size at once, but only the pages on or near the screen are drawn.
+   *  Pages far away are released again, so long documents do not eat memory. Same page sizes and coordinates as before. */
   async function renderPdf(bytes, main) {
     if (window.__pdfjsReady) await window.__pdfjsReady;
+    if (main.__pdf) { try { main.__io.forEach(o => o.disconnect()); main.__pdf.destroy(); } catch (e) { } }
     const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pages = [];
+    main.__pdf = pdf;
     const dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.min(900, main.clientWidth - 24);
-    for (let n = 1; n <= pdf.numPages; n++) {
-      const pg = await pdf.getPage(n), v1 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: cw / v1.width * dpr });
-      const wrap = document.createElement('div'); wrap.className = 'page'; wrap.style.aspectRatio = v1.width + '/' + v1.height; wrap.dataset.p = n - 1;
-      const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    const info = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1).then(pg => ({ pg, v1: pg.getViewport({ scale: 1 }) }))));
+    info.forEach(({ v1 }, i) => {
+      const wrap = document.createElement('div'); wrap.className = 'page'; wrap.style.aspectRatio = v1.width + '/' + v1.height; wrap.dataset.p = i;
+      const c = document.createElement('canvas'); c.width = 0; c.height = 0;
       const ov = document.createElement('div'); ov.className = 'ov';
-      const pn = document.createElement('div'); pn.className = 'pn'; pn.textContent = `Page ${n} of ${pdf.numPages}`;
+      const pn = document.createElement('div'); pn.className = 'pn'; pn.textContent = `Page ${i + 1} of ${pdf.numPages}`;
       wrap.append(c, ov, pn); main.append(wrap); pages.push({ w: v1.width, h: v1.height, el: wrap, ov });
-      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-    }
+    });
+    const draw = i => { const P = pages[i]; if (P.job) return P.job;
+      P.job = (async () => { const { pg, v1 } = info[i], vp = pg.getViewport({ scale: cw / v1.width * dpr }), c = P.el.querySelector('canvas');
+        const off = document.createElement('canvas'); off.width = vp.width; off.height = vp.height;   // draw off-screen, then swap in one step (no white flash)
+        const x = off.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, off.width, off.height);
+        await pg.render({ canvasContext: x, viewport: vp }).promise;
+        if (P.gone) return; c.width = vp.width; c.height = vp.height; c.getContext('2d').drawImage(off, 0, 0); off.width = 0; })();
+      return P.job; };
+    const free = i => { const P = pages[i]; if (!P.job || P.near) return; P.job.then(() => { if (P.near) return; const c = P.el.querySelector('canvas'); c.width = 0; c.height = 0; P.job = null; }); };
+    const near = new IntersectionObserver(es => es.forEach(e => { const i = +e.target.dataset.p; pages[i].near = e.isIntersecting; if (e.isIntersecting) draw(i); }), { rootMargin: '1200px 0px' });
+    const far = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting && pages.length > 4) free(+e.target.dataset.p); }), { rootMargin: '5000px 0px' });
+    pages.forEach(P => { near.observe(P.el); far.observe(P.el); }); main.__io = [near, far];
+    pages.draw = draw;
+    await draw(0);
     return pages;
   }
 
@@ -420,7 +436,7 @@ const GS = (() => {
   }
   /** Finds printed writing lines inside a field's area on the rendered page. Returns {lg, fb} in points, or null. */
   function detectLines(f, pg) {
-    const c = pg.el.querySelector('canvas'); if (!c) return null;
+    const c = pg.el.querySelector('canvas'); if (!c || !c.width) return null;
     const sx = c.width / pg.w, x0 = Math.round(f.x * pg.w * sx), x1 = Math.round((f.x + f.w) * pg.w * sx), y0 = Math.round(f.y * pg.h * sx), y1 = Math.round((f.y + f.h) * pg.h * sx);
     const W = x1 - x0, H = y1 - y0; if (W < 20 || H < 10) return null;
     const d = c.getContext('2d').getImageData(x0, y0, W, H).data, rows = [];
@@ -588,7 +604,9 @@ let KEY = (qs.get('k') || '').trim();
 try { localStorage.removeItem('signme_k'); if (KEY) sessionStorage.setItem('signme_k', KEY); else KEY = sessionStorage.getItem('signme_k') || ''; } catch (e) { }
 if (qs.get('k')) history.replaceState(null, '', location.pathname);
 let ME = '', OWNER = false;
-const { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
+const { $, $$, COLORS, LABEL, SIZE, esc, toast, run: run0, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
+/** Server call. Anything that changes templates or packages marks the saved template list as out of date. */
+const run = (fn, ...a) => { if (/^(tpl|pkg)/.test(fn) && !/^tpl(List|Get|Thumbs)$/.test(fn) && typeof TPL !== 'undefined') TPL.fresh = 0; return run0(fn, ...a); };
 let S;
 const mk = (i, role) => ({ name: '', email: '', role: role || '', color: COLORS[i % COLORS.length] });
 const ROLES = { customer: 'Customer / Homeowner', additional: 'Additional customer', company: 'Company representative', landlord: 'Landlord', tenant: 'Tenant', other: 'Other' };
@@ -659,9 +677,9 @@ async function loadDoc(buf, name, fields, parts) {
   $$('#vNew .page').forEach(p => p.remove()); const host = $('#pages'); host.innerHTML = '<div class="loading">Rendering pages…</div>';
   try { S.pages = await renderPdf(buf, $('#vNew')); host.innerHTML = ''; }
   catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }
-  if (!S.fields.length) await runAuto(false);
   Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); });
   renderInfo(); renderFields();
+  if (!S.fields.length) { const mine = S.bytes; toast('Finding the fields…'); runAuto(false, mine); }   // in the background: the page is usable right away
 }
 
 /* fields */
@@ -680,9 +698,10 @@ $('#vNew').addEventListener('click', e => {
 });
 
 /* ---------- automatic field detection: finds blanks like "Name: ______" and places the right field ---------- */
-async function autoDetect(bytes) {
+async function autoDetect(bytes, onPage) {
   if (window.__pdfjsReady) await window.__pdfjsReady;
-  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [], unknown = [];
+  const open = $('#vNew').__pdf, reuse = open && bytes === S.bytes;   // the editor already parsed this PDF: do not parse it again
+  const pdf = reuse ? open : await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [], unknown = [];
   const SKIP = /contractor|company|landlord|lessor|management|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg|remodel|construction|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home/i;
   const COMPANYW = /prestige|target home|goresh|remodel|construction|\binc\b|\bllc\b|\bcorp/i, COMP = /contractor|company|representative|landlord|lessor|management|owner'?s? agent|prestige|target home|goresh|remodel|construction|\binc\b|\bllc\b|\bcorp/i;
   const roleOf = t => { t = String(t || ''); const cust = /customer|homeowner|home owner|buyer|client|purchaser|tenant|lessee|releasing party/i;
@@ -708,6 +727,8 @@ async function autoDetect(bytes) {
     if (/name|customer|client|owner|buyer|tenant|purchaser|print/.test(l)) return { key: 'Full Name' };
     return null; };
   for (let pn = 1; pn <= pdf.numPages; pn++) {
+    if (pn > 1) await new Promise(r => setTimeout(r, 0));   // let clicks and typing through between pages
+    if (onPage && onPage(pn, pdf.numPages) === false) return [];
     const pg = await pdf.getPage(pn), vp = pg.getViewport({ scale: 1 }), W = vp.width, H = vp.height, tc = await pg.getTextContent();
     const rows = [];
     for (const it of tc.items) { if (!it.str) continue; const y = H - it.transform[5], x = it.transform[4], fs = Math.hypot(it.transform[2], it.transform[3]) || 10;
@@ -835,6 +856,7 @@ async function autoDetect(bytes) {
       const near = (same.length ? same : col.length ? col : sigs.filter(o => Math.abs(o.base - f.base) < 160)).sort((a, b) => Math.abs(a.base - f.base) + Math.abs(a.x - f.x) / 4 - Math.abs(b.base - f.base) - Math.abs(b.x - f.x) / 4)[0];
       f.role = near ? near.role : 'review'; });
     fields.forEach(f => out.push({ page: f.page, type: f.type, signer: 0, role: f.role || (f.type === 'text' || f.type === 'para' ? '' : 'review'), x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H, value: '', fs: 0, key: f.key, ...(f.cur ? { cur: true } : {}), ...(f.ls ? { ls: f.ls, lg: f.lg, fb: f.fb, cont: true } : {}) }));
+    cv.width = 0; cv.height = 0;   // free the detection picture right away
   }
   // AI (when connected) names the blanks the built-in rules could not. It only sees the printed labels.
   if (AI.on && unknown.length) { try { const r = await run('aiFields', KEY, unknown.map(u => ({ label: u.label, context: u.context })));
@@ -1017,10 +1039,16 @@ $('#sentOk').onclick = () => $('#sentM').classList.remove('show');
 
 /* documents */
 const fmt = t => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+let DOCS = null;
 async function loadDocs() {
-  const v = $('#vDocs'); v.innerHTML = '<div class="loading">Loading…</div>';
+  const v = $('#vDocs');
+  if (DOCS) showDocs(DOCS); else v.innerHTML = '<div class="loading">Loading…</div>';   // last list at once, fresh one a moment later
+  try { const list = await run('adminList', KEY); const same = JSON.stringify(list) === JSON.stringify(DOCS); DOCS = list; if (!same) showDocs(list); }
+  catch (e) { if (!DOCS) v.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+function showDocs(list) {
+  const v = $('#vDocs');
   try {
-    const list = await run('adminList', KEY);
     if (!list.length) { v.innerHTML = '<div class="empty">Nothing sent yet.</div>'; return; }
     v.innerHTML = list.map(d => `<div class="doc" data-id="${esc(d.id)}">
       <div class="row"><h4 class="grow">${esc(d.title)}</h4><span class="pill ${esc(d.status)}">${esc(d.status === 'sent' ? 'out for signature' : d.status)}</span></div>
@@ -1050,10 +1078,12 @@ $('#vDocs').addEventListener('click', async e => {
 let TPL = { list: [], folders: {}, pkgs: {}, co: '', picked: [], extra: [], thumbs: {}, thumbCo: '', open: new Set() };
 const coSel = () => TPL.co || $('#company').value || COS[0];
 async function loadTpls() {
-  $('#tBody').innerHTML = '<div class="loading">Loading…</div>';
-  try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; } catch (e) { $('#tBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-  TPL.co = TPL.co && COS.includes(TPL.co) ? TPL.co : (COS.includes($('#company').value) ? $('#company').value : COS[0]);
-  renderTpls();
+  const pickCo = () => { TPL.co = TPL.co && COS.includes(TPL.co) ? TPL.co : (COS.includes($('#company').value) ? $('#company').value : COS[0]); };
+  if (TPL.at) { pickCo(); renderTpls(); if (Date.now() - (TPL.fresh || 0) < 20000) return; }   // shown instantly from memory; refreshed below
+  else $('#tBody').innerHTML = '<div class="loading">Loading…</div>';
+  const before = JSON.stringify([TPL.list, TPL.folders, TPL.pkgs]);
+  try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; TPL.at = TPL.fresh = Date.now(); } catch (e) { if (!TPL.at) $('#tBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  pickCo(); if (JSON.stringify([TPL.list, TPL.folders, TPL.pkgs]) !== before || !$('#tBody .fold, #tBody .card')) renderTpls();
 }
 function foldersOf(co) { return [...new Set([...(TPL.folders[co] || []), ...TPL.list.filter(t => t.company === co).map(t => t.folder || 'General')])]; }
 function renderTpls() {
@@ -1383,8 +1413,11 @@ $('#aiGo').onclick = async () => {
   b.disabled = false; b.textContent = 'Do it';
 };
 $('#autoBtn').onclick = async () => { if (!S.bytes) { toast('Open a PDF first'); return; } await runAuto(true); };
-async function runAuto(loud) {
-  try { const found = await autoDetect(S.bytes); let n = 0;
+async function runAuto(loud, mine) {
+  mine = mine || S.bytes;
+  try { const found = await autoDetect(mine, (p, n) => { if (S.bytes !== mine) return false; if (n > 3) toast(`Finding the fields… page ${p} of ${n}`); });
+    if (S.bytes !== mine) return 0;   // another document was opened meanwhile: drop these results
+    let n = 0;
     const added = []; for (const f of found) { if (S.fields.some(o => o.page === f.page && Math.abs(o.y - f.y) < 0.012 && f.x < o.x + o.w && o.x < f.x + f.w)) continue; const nf = { ...f, id: S.nextF++ }; S.fields.push(nf); added.push(nf); n++; }
     assignRoles(added); renderSigners();
     const need = S.fields.reduce((m, f) => Math.max(m, f.signer + 1), 1); if (S.signers.length < need) { while (S.signers.length < need) S.signers.push(mk(S.signers.length)); renderSigners(); }
@@ -1427,8 +1460,12 @@ function coWarn() { const c = COINFO[$('#company').value]; const w = $('#coWarn'
   else w.hidden = true; }
 $('#company').addEventListener('change', coWarn);
 async function loadCompanies() {
-  try { COS = await run('adminCompanies', KEY); } catch (e) { COS = []; }
-  try { (await run('adminCompanyInfo', KEY)).forEach(c => COINFO[c.name] = c); } catch (e) { }
+  let cos = [], info = [];
+  [cos, info] = await Promise.all([run('adminCompanies', KEY).catch(() => []), run('adminCompanyInfo', KEY).catch(() => [])]);
+  applyCompanies(cos, info); try { const b = JSON.parse(sessionStorage.getItem('signme_boot') || 'null'); if (b) { b.companies = cos; b.companyInfo = info; sessionStorage.setItem('signme_boot', JSON.stringify(b)); } } catch (e) { }
+}
+function applyCompanies(cos, info) {
+  COS = cos || []; (info || []).forEach(c => COINFO[c.name] = c);
   const sel = $('#company'), keep = sel.value;
   sel.innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join(''); if (COS.includes(keep)) sel.value = keep; coWarn();
   $('#cList').innerHTML = COS.map((c, i) => `<div class="sg" style="grid-template-columns:minmax(0,1fr) auto"><div>${esc(c)}</div><button class="btn sm" data-crm="${i}" ${COS.length < 2 ? 'disabled' : ''}>Remove</button></div>`).join('');
@@ -1475,11 +1512,11 @@ function showLogin(note) {
   </form><div class="lgfoot">Prestige Remodeling · Target Home Remodeling · Goresh Group</div>`;
   document.body.append(d);
   const go = async () => { const b = $('#lgGo'); b.disabled = true;
-    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { sessionStorage.setItem('signme_k', r.key); } catch (x) { } location.reload(); }
+    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { sessionStorage.setItem('signme_k', r.key); sessionStorage.removeItem('signme_boot'); } catch (x) { } location.reload(); }
     catch (e) { toast(e.message); b.disabled = false; } };
   $('#lgGo').onclick = go; $('#lgP').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); $('#lgU').focus();
 }
-function signOut() { try { sessionStorage.removeItem('signme_k'); } catch (x) { } location.href = location.pathname; }
+function signOut() { try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); } catch (x) { } location.href = location.pathname; }
 async function changePw() {
   const o = prompt('Current password'); if (o == null) return;
   const n = prompt('New password (at least 8 characters)'); if (!n) return;
@@ -1489,9 +1526,22 @@ async function changePw() {
 
 renderSigners(); renderInfo();
 if (!KEY) showLogin();
-else run('whoami', KEY).then(u => { run('aiStatus', KEY).then(r => { AI.on = !!r.on; $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected'; }).catch(() => { }); ME = u.name; OWNER = u.owner; $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); }; $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; loadCompanies(); })
+else {
+  /* Opening the app: show what we had a moment ago at once, then refresh it from the server in ONE call. */
+  const applyBoot = b => {
+    ME = b.me.name; OWNER = b.me.owner; AI.on = !!(b.ai && b.ai.on);
+    $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected';
+    $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
+    $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER;
+    applyCompanies(b.companies, b.companyInfo);
+    if (b.tpl) { TPL.list = b.tpl.templates; TPL.folders = b.tpl.folders; TPL.pkgs = b.tpl.packages || {}; TPL.at = TPL.fresh = Date.now(); }
+  };
+  let had = null; try { had = JSON.parse(sessionStorage.getItem('signme_boot') || 'null'); if (had && had.k !== KEY.slice(0, 6)) had = null; } catch (e) { }
+  if (had) applyBoot(had);
+  run('bootstrap', KEY).then(b => { applyBoot(b); try { b.k = KEY.slice(0, 6); sessionStorage.setItem('signme_boot', JSON.stringify(b)); } catch (e) { } })
 
-  .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
+  .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
+}
 }
 /* ---------- one-click install on the computer ---------- */
 (function () {
