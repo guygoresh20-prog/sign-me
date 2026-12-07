@@ -99,6 +99,7 @@
     </div>
     <div class="grow"></div>
     <button class="btn aibtn" id="aiBtn" title="Tell the AI what you need in plain words">✨ AI Assistant</button><button class="btn" id="autoBtn" title="Find blanks like Name, Address, Signature and place the fields">Auto-place fields</button><button class="btn" id="saveTplBtn">Save as template</button>
+    <button class="btn" id="draftSaveBtn" title="Keep this unfinished document on this computer">Save draft</button><button class="btn" id="pvBtn" title="See the final document, print it or download the PDF — no email needed">Preview / Print</button>
     <button class="btn pri" id="sendBtn">Send for signature</button>
   </div>
 </header>
@@ -154,6 +155,7 @@
     <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto"><input class="inp" id="tUser" placeholder="Username, e.g. mary@goresh" autocapitalize="none"><input class="inp" id="tPass" placeholder="Password (8+ characters)"><button class="btn pri" id="tAdd">Add</button></div>
   </div>
   <div class="panel"><h3>Team</h3><div id="tList"></div></div>
+  <div class="panel"><h3>Company profile and signatures</h3><p class="muted" style="margin:0 0 8px;font-size:14px">Filled into the company side of every document of that company: company name, license, address, and the representative's printed name, signature and initials.</p><div class="co" id="cpCo" style="margin-bottom:10px"></div><div id="cpBody"></div></div>
   <div class="panel">
     <h3>Companies</h3>
     <p class="muted" style="margin:0 0 12px;font-size:14px">The sender picks one per document. Its name appears on the emails, the signing page and the certificate.</p>
@@ -237,6 +239,11 @@
   <div class="row" style="gap:6px;margin-top:6px;align-items:center"><button class="btn sm mic" type="button" data-mic="aiT" title="Speak instead of typing">🎤 Speak</button><select class="inp micLang" style="width:auto;padding:4px 6px;font-size:13px" title="Language you speak"><option value="en-US">English</option><option value="he-IL">עברית</option><option value="es-US">Español</option></select><span class="muted micSt" style="font-size:13px"></span></div>
   <div id="aiOut" class="warnbox" hidden style="background:#eef8f8;border-color:#bfe3e3;color:#11484a"></div>
   <div class="acts"><button class="btn" id="aiX">Close</button><button class="btn pri" id="aiGo">Do it</button></div>
+</div></div>
+<div class="mask" id="prvM"><div class="modal" role="dialog" aria-modal="true" style="max-width:920px;width:96vw">
+  <div class="row" style="gap:8px;flex-wrap:wrap"><h2 class="grow" id="prvT" style="margin:0"></h2><button class="btn" id="prvPr">🖨 Print</button><button class="btn" id="prvDl">⬇ Download PDF</button><button class="btn pri" id="prvX">Back to editing</button></div>
+  <div class="muted" id="prvNote" style="font-size:13px;margin-top:6px"></div>
+  <div id="prvB" style="max-height:74vh;overflow:auto;margin-top:10px;background:#eef1f2;padding:10px;border-radius:10px"></div>
 </div></div>
 <div class="mask" id="pvM"><div class="modal" role="dialog" aria-modal="true" style="max-width:900px;width:96vw">
   <div class="row"><h2 class="grow" id="pvT" style="margin:0"></h2><button class="btn" id="pvX">Close</button></div>
@@ -539,6 +546,9 @@ const GS = (() => {
     const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold), ink = rgb(.07, .08, .1);
     const pages = doc.getPages(), keep = [], overflow = [], extra = [];
     for (const f of fields) {
+      if (f.img) {   // a signature already applied before sending (e.g. the company's saved signature): burned in, not signed again
+        const pg = pages[f.page]; if (!pg) continue; const im = await doc.embedPng(f.img), { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, k = Math.min(w / im.width, h / im.height);
+        pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k }); continue; }
       const fixed = (f.type === 'text' || f.type === 'para') && String(f.value || '').trim();
       if (!fixed) { keep.push(f); continue; }
       const pg = pages[f.page]; if (!pg) continue;
@@ -628,7 +638,7 @@ let KEY = (qs.get('k') || '').trim();
 // the sign-in lasts until this window is closed, so opening the app always starts at the sign-in screen
 try { localStorage.removeItem('signme_k'); if (KEY) sessionStorage.setItem('signme_k', KEY); else KEY = sessionStorage.getItem('signme_k') || ''; } catch (e) { }
 if (qs.get('k')) history.replaceState(null, '', location.pathname);
-let ME = '', OWNER = false;
+let ME = '', OWNER = false, PROF = {};
 const { $, $$, COLORS, LABEL, SIZE, esc, toast, run: run0, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
 /** Server call. Anything that changes templates or packages marks the saved template list as out of date. */
 const run = (fn, ...a) => { if (/^(tpl|pkg)/.test(fn) && !/^tpl(List|Get|Thumbs)$/.test(fn) && typeof TPL !== 'undefined') { TPL.fresh = 0; TPL.at = 0;   // the cached copy of a changed template must not be used
@@ -660,22 +670,32 @@ function blocked(msg) {
 function view(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#vKb').hidden = v !== 'kb'; if (v === 'kb') loadKb(); $('#bar').hidden = v !== 'new';
-  if (v === 'docs') loadDocs(); if (v === 'team') loadTeam(); if (v === 'tpl') loadTpls();
+  if (v === 'docs') loadDocs(); if (v === 'team') { loadTeam(); loadProfiles(); } if (v === 'tpl') loadTpls();
 }
 $('#tabs').onclick = e => { const v = e.target.dataset.v; if (v) view(v); };
 
 /* signers */
 const sName = i => S.signers[i].name || (S.signers[i].role && S.signers[i].role !== 'customer' ? (S.signers[i].role === 'company' ? ($('#company').value || 'Company') + ' rep.' : ROLES[S.signers[i].role]) : 'Signer ' + (i + 1));
+function coChoice(i) {
+  const reps = coReps(), m = S.co || {}, cur = m.mode === 'rep' ? 'rep:' + m.repId : m.mode || 'esign';
+  return `<div class="cochoice" style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;margin:-2px 0 6px 18px"><span class="muted">Company side:</span><select class="inp" data-co="${i}" style="width:auto;padding:4px 8px;font-size:13px">
+    ${reps.map(r => `<option value="rep:${r.id}" ${cur === 'rep:' + r.id ? 'selected' : ''}>✍ Signed now with ${esc(r.name)}'s saved signature</option>`).join('')}
+    <option value="blank" ${cur === 'blank' ? 'selected' : ''}>Leave blank (sign on paper)</option><option value="esign" ${cur === 'esign' ? 'selected' : ''}>Send to the representative to sign by email</option></select>
+    ${!reps.length ? `<span class="muted">${OWNER ? 'Add a representative with a saved signature in Team → Company profile.' : 'No saved company signature you are allowed to use.'}</span>` : ''}</div>`;
+}
 function renderSigners() {
-  $('#slist').innerHTML = S.signers.map((s, i) => `<div class="srow"><span class="dot" style="background:${s.color}"></span>
+  const coI = typeof coIdx === 'function' ? coIdx() : [], pre = coI.length && S.co && S.co.mode !== 'esign';
+  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — ${S.co.mode === 'rep' ? 'signed by the company before it goes out' : 'left blank'}</div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role">${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
     <input class="inp" data-i="${i}" data-k="name" placeholder="${s.role === 'company' ? esc(($('#company').value || 'Company') + ' representative – full name') : 'Full name'}" value="${esc(s.name)}" aria-label="Signer ${i + 1} name">
     <input class="inp em" data-i="${i}" data-k="email" type="email" placeholder="Email" value="${esc(s.email)}" aria-label="Signer ${i + 1} email">
     <select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role"><option value="">Role…</option>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>
-    <button class="btn" data-del="${i}" aria-label="Remove signer" ${S.signers.length < 2 ? 'disabled' : ''}>×</button></div>`).join('');
+    <button class="btn" data-del="${i}" aria-label="Remove signer" ${S.signers.length < 2 ? 'disabled' : ''}>×</button>${coI.includes(i) ? coChoice(i) : ''}</div>`).join('');
   renderSel();
 }
 function renderSel() { $('#activeSel').innerHTML = S.signers.map((s, i) => `<option value="${i}">${esc(sName(i))}</option>`).join(''); $('#activeSel').value = S.active; }
-$('#slist').addEventListener('change', e => { const t = e.target; if (t.dataset.k !== 'role') return; S.signers[+t.dataset.i].role = t.value; S.fields.forEach(f => { if (f.signer === +t.dataset.i) f.role = t.value; }); renderSigners(); renderFields(); });
+$('#slist').addEventListener('change', e => { const t = e.target;
+  if (t.dataset.co !== undefined) { const v = t.value; S.co = { company: $('#company').value, mode: v.startsWith('rep:') ? 'rep' : v, repId: v.startsWith('rep:') ? v.slice(4) : '' }; coFill(); renderSigners(); renderInfo(); renderFields(); return; }
+  if (t.dataset.k !== 'role') return; S.signers[+t.dataset.i].role = t.value; S.fields.forEach(f => { if (f.signer === +t.dataset.i) f.role = t.value; }); renderSigners(); renderFields(); });
 $('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.k || t.dataset.k === 'role') return; const i = +t.dataset.i, old = S.signers[i][t.dataset.k]; S.signers[i][t.dataset.k] = t.value;
   // signer 1 = the customer: their name and email also fill the document
   const key = i === 0 && { name: 'Full Name', email: 'Email' }[t.dataset.k];
@@ -709,6 +729,7 @@ async function loadDoc(buf, name, fields, parts) {
   try { S.pages = await renderPdf(buf, $('#vNew')); host.innerHTML = ''; }
   catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }
   Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); });
+  coDefault(); coFill(); renderSigners();
   renderInfo(); renderFields();
   if (!S.fields.length) { const mine = S.bytes; toast('Finding the fields…'); S.autoP = runAuto(false, mine); }   // in the background: the page is usable right away
 }
@@ -910,7 +931,7 @@ async function autoDetect(bytes, onPage) {
 /** Long text: finds the printed lines under the box and sits the text on them (unless turned off for this box). */
 function autoLines(f) { if (!f || f.type !== 'para' || f.nl) return; const pg = S.pages[f.page]; if (!pg) return; const r = detectLines(f, pg);
   if (r && r.count >= 2) { f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; } else { f.lg = 0; f.fb = 0; f.ls = null; } }
-const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Project Description', 'Rent Amount', 'Security Deposit', 'Lease Start', 'Lease End'];
+const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Project Description', 'Rent Amount', 'Security Deposit', 'Lease Start', 'Lease End', 'Company Name', 'Company Representative', 'Representative Title', 'Company License', 'Company Address', 'Company Phone', 'Company Email'];
 const isTxt = f => f.type === 'text' || f.type === 'para';
 function renderFields() {
   S.pages.forEach(pg => pg.ov.innerHTML = '');
@@ -923,6 +944,9 @@ function renderFields() {
       if (f._over) { d.classList.add('over'); warn = ' · does not fit'; }
       const tip = f.key ? f.key : f.type === 'para' ? 'Paste or type the text' : 'Signer fills in, or type to fill now';
       body = (f.value ? t.html : `<div class="ph empty">${esc(tip)}</div>`) + `<div class="sh" data-edit style="background:transparent"></div>`;
+    } else if (coSide(f) && S.co && S.co.mode !== 'esign') { const r = coRep();
+      body = S.co.mode === 'rep' && r ? (f.type === 'sig' || f.type === 'ini' ? ((f.type === 'sig' ? r.sig : r.ini) ? `<img src="${f.type === 'sig' ? r.sig : r.ini}" style="max-width:100%;max-height:100%;object-fit:contain;display:block;margin:auto">` : '<div class="ph">No saved initials</div>') : `<div class="ph val" style="text-align:left">${esc(f.type === 'date' ? today() : r.name)}</div>`) : '<div class="ph">Blank — on paper</div>';
+      d.classList.add('cofield');
     } else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
     const lbl = isTxt(f) && f.key ? f.key : LABEL[f.type];
     if (f.review) d.classList.add('rev');
@@ -931,6 +955,7 @@ function renderFields() {
     pg.ov.append(d);
     if (S.sel === f.id && isTxt(f)) editBox(f, d, pg);
   }
+  if (typeof draftSoon === 'function') draftSoon();
 }
 /** Text editing box + small settings bar for the selected text field. */
 function editBox(f, d, pg) {
@@ -967,6 +992,7 @@ function editBox(f, d, pg) {
 function syncKey(k, except) { S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
 function renderInfo() {
   const keys = [...new Set(['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', ...S.fields.filter(f => isTxt(f) && f.key).map(f => f.key), ...Object.keys(S.info).filter(k => S.info[k]), ...(S.fields.some(f => /Change Order|Revised|Balance/.test(f.key || '')) ? ['Contract Amount'] : [])])];
+    for (let q = keys.length - 1; q >= 0; q--) if (CO_KEYS.includes(keys[q])) keys.splice(q, 1);
   $('#infoP').hidden = false;
   const cur = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.key;
   $('#infoF').innerHTML = keys.map(k => { const v = S.info[k] ?? (S.fields.find(f => f.key === k && f.value) || {}).value ?? '';
@@ -1094,24 +1120,29 @@ $('#sendBtn').onclick = async () => {
   if (!S.bytes) { toast('Open a PDF first'); return; }
   S.sel = null; renderFields();
   const rv = S.fields.find(f => f.review); if (rv) { toast('Choose who signs the red field (Signer assignment required).'); $(`.f[data-id="${rv.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  // the company side is signed now (saved signature) or left blank: then the representative is not emailed
+  const fin = finalSet(true), coI = coIdx(), keepS = S.signers.map((s, i) => i).filter(i => !coI.includes(i) || fin.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini') && !f.img));
   const ci = S.signers.findIndex(s => s.role === 'company'), cu = S.signers.findIndex(s => s.role === 'customer' || !s.role);
-  if (ci >= 0 && cu >= 0 && S.signers[ci].email.trim() && S.signers[ci].email.trim().toLowerCase() === S.signers[cu].email.trim().toLowerCase()) { toast('The company representative and the customer have the same email. Check the signers.'); return; }
-  for (const [i, s] of S.signers.entries()) {
-    if (!s.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email.trim())) { toast(`Signer ${i + 1} needs a name and a valid email`); return; }
-    if (!S.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini'))) { toast(`${sName(i)} has no signature field`); return; }
+  if (ci >= 0 && cu >= 0 && keepS.includes(ci) && S.signers[ci].email.trim() && S.signers[ci].email.trim().toLowerCase() === S.signers[cu].email.trim().toLowerCase()) { toast('The company representative and the customer have the same email. Check the signers.'); return; }
+  for (const i of keepS) { const s = S.signers[i];
+    if (!s.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email.trim())) { toast(`${sName(i)} needs a name and a valid email`); return; }
+    if (!fin.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini') && !f.img)) { toast(`${sName(i)} has no signature field`); return; }
   }
-  const missing = S.fields.filter(f => isTxt(f) && f.key && !String(f.value || '').trim()).map(f => f.key);
+  const remap = new Map(keepS.map((o, n) => [o, n]));
+  fin.fields = fin.fields.filter(f => f.img || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim())).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
+  const missing = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !String(f.value || '').trim()).map(f => f.key);
   if (missing.length) { toast('Fill in: ' + [...new Set(missing)].join(', ')); $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const bad = S.fields.find(f => f._over);
   if (bad) { toast('A text box does not fit. Make it bigger, choose a smaller size, or tick "Continue on extra page".'); S.sel = bad.id; renderFields(); $(`.f[data-id="${bad.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const co = $('#company').value;
   const b = $('#sendBtn'); b.disabled = true; b.textContent = 'Preparing…';
   try {
-    const prep = await preparePdf(S.bytes, S.fields, $('#title').value.trim() || S.name);
+    const prep = await preparePdf(S.bytes, fin.fields, $('#title').value.trim() || S.name);
     if (prep.overflow.length) throw new Error('A text box does not fit. Fix it before sending.');
     b.textContent = 'Sending…';
     const r = await run('adminCreate', KEY, { pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
-      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls })), signers: S.signers.map(s => ({ name: s.name, email: s.email })) });
+      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls })), signers: keepS.map(i => ({ name: S.signers[i].name, email: S.signers[i].email })), companySigned: fin.rep ? { repId: fin.rep.id } : null });
+    if (S.draftId) PDFC.del('map', S.draftId);
     $('#sentSub').textContent = `${r.id} · sent as ${co}. ${$('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'} You can also send each person their link by text or WhatsApp:`;
     $('#sentLinks').innerHTML = r.links.map(l => `<div><b>${esc(l.name)}</b> <span class="muted">${esc(l.email)}</span><div class="linkbox">${esc(l.link)}</div><a class="btn sm" href="${esc(l.link)}" target="_blank" style="margin:-4px 0 12px">Sign now on this device</a></div>`).join('');
     $('#sentM').classList.add('show');
@@ -1120,6 +1151,131 @@ $('#sendBtn').onclick = async () => {
   b.disabled = false; b.textContent = 'Send for signature';
 };
 $('#sentOk').onclick = () => $('#sentM').classList.remove('show');
+
+/* ---------- Company side: profile fields, saved company signature, preview / print / download, drafts ---------- */
+const CO_KEYS = ['Company Name', 'Company Representative', 'Representative Title', 'Company License', 'Company Address', 'Company Phone', 'Company Email'];
+const CO_ROLES = ['company', 'landlord'];
+const coIdx = () => S.signers.map((s, i) => CO_ROLES.includes(s.role) ? i : -1).filter(i => i >= 0);
+const coSide = f => coIdx().includes(f.signer) && ['sig', 'ini', 'date', 'name'].includes(f.type);
+const coReps = () => ((PROF[$('#company').value] || {}).reps || []).filter(r => r.canUse && r.sig);
+function coDefault(force) {
+  const c = $('#company').value; if (S.co && S.co.company === c && !force) return;
+  const r = coReps()[0]; S.co = { company: c, mode: r ? 'rep' : 'esign', repId: r ? r.id : '' };
+}
+const coRep = () => S.co && S.co.mode === 'rep' ? coReps().find(r => r.id === S.co.repId) : null;
+const today = () => new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
+/** Company details go into company-side boxes (never into customer boxes); a value typed by hand is kept. */
+function coFill() {
+  const p = PROF[$('#company').value]; if (!p) return; const r = coRep();
+  const v = { 'Company Name': p.legalName, 'Company Representative': r ? r.name : '', 'Representative Title': r ? r.title : '', 'Company License': p.license, 'Company Address': p.address, 'Company Phone': p.phone, 'Company Email': p.email };
+  S.coAuto = S.coAuto || {};
+  CO_KEYS.forEach(k => { if (!S.fields.some(f => f.key === k)) return; const cur = S.info[k] || '';
+    if (cur && cur !== S.coAuto[k]) return; S.info[k] = v[k] || ''; S.coAuto[k] = S.info[k]; syncKey(k); });
+}
+function coRefresh() { coDefault(); coFill(); renderSigners(); renderFields(); }
+$('#company').addEventListener('change', () => { if (S.bytes) { coDefault(true); coFill(); renderSigners(); renderFields(); } });
+/** The fields as they will be finalized: company side signed / filled / left blank. forSend keeps e-sign company fields for the representative. */
+function finalSet(forSend) {
+  const rep = coRep(), mode = S.co ? S.co.mode : 'esign', co = new Set(coIdx());
+  let fields = S.fields.map(f => ({ ...f }));
+  if (mode !== 'esign' || !forSend) fields = fields.flatMap(f => {
+    if (!co.has(f.signer) || !['sig', 'ini', 'date', 'name'].includes(f.type)) return [f];
+    if (mode === 'rep' && rep) { if (f.type === 'sig') return [{ ...f, img: rep.sig }]; if (f.type === 'ini') return rep.ini ? [{ ...f, img: rep.ini }] : [];
+      return [{ ...f, type: 'text', value: f.type === 'date' ? today() : rep.name }]; }
+    return [];   // left blank: signed by hand on paper, or by the representative later
+  });
+  return { fields, rep: mode === 'rep' && rep && fields.some(f => f.img) ? rep : null };
+}
+/* Preview: exactly the PDF the customer gets (no field borders, no controls). Print and Download need no email. */
+const PV = { bytes: null, rep: null, title: '' };
+async function buildFinal() {
+  if (!S.bytes) throw new Error('Open a document first.');
+  S.sel = null; renderFields();
+  const bad = S.fields.find(f => f._over); if (bad) { $(`.f[data-id="${bad.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); throw new Error('A text box does not fit. Fix it first (bigger box, smaller text, or an Additional Description Form).'); }
+  const fin = finalSet(false), title = $('#title').value.trim() || S.name.replace(/\.pdf$/i, '');
+  const prep = await preparePdf(S.bytes, fin.fields, title); if (prep.overflow.length) throw new Error('A text box does not fit. Fix it first.');
+  return { bytes: prep.bytes, rep: fin.rep, title };
+}
+$('#pvBtn').onclick = async () => {
+  try { const b = $('#pvBtn'); b.disabled = true; Object.assign(PV, await buildFinal()); b.disabled = false;
+    const miss = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !String(f.value || '').trim()).map(f => f.key);
+    $('#prvNote').innerHTML = (miss.length ? `⚠️ Still empty: <b>${esc([...new Set(miss)].join(', '))}</b>. ` : '') + (PV.rep ? `Company signature: <b>${esc(PV.rep.name)}</b> (saved signature). ` : '') + 'Customer signature lines stay empty for signing.';
+    $('#prvT').textContent = PV.title; $('#prvB').innerHTML = '<div class="loading">Drawing the pages…</div>'; $('#prvM').classList.add('show');
+    if (window.__pdfjsReady) await window.__pdfjsReady; const pdf = await pdfjsLib.getDocument({ data: PV.bytes.slice() }).promise; $('#prvB').innerHTML = '';
+    for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i), v = pg.getViewport({ scale: 1.5 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; c.style.cssText = 'width:100%;display:block;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px #0002';
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; $('#prvB').append(c); }
+  } catch (e) { $('#pvBtn').disabled = false; toast(e.message); }
+};
+$('#prvX').onclick = () => $('#prvM').classList.remove('show');
+const pvLog = action => { if (PV.rep) run('repUse', KEY, { company: $('#company').value, repId: PV.rep.id, title: PV.title, action }).catch(e => toast(e.message)); };
+$('#prvDl').onclick = () => { const u = URL.createObjectURL(new Blob([PV.bytes], { type: 'application/pdf' })), a = document.createElement('a'); a.href = u; a.download = PV.title.replace(/[\\/:*?"<>|]+/g, ' ') + '.pdf'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); pvLog('download'); toast('Downloaded. It is not marked as signed — it is a copy to sign on paper or keep.'); };
+$('#prvPr').onclick = () => { const u = URL.createObjectURL(new Blob([PV.bytes], { type: 'application/pdf' })); let f = $('#prvFrame'); if (f) f.remove(); f = document.createElement('iframe'); f.id = 'prvFrame'; f.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;border:0;right:0;bottom:0';
+  f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(u, '_blank'); } }; f.src = u; document.body.append(f); pvLog('print'); };
+/* ---------- Team → Company profile and authorized representatives (owner) ---------- */
+const CP = { co: '', team: [] };
+async function loadProfiles() {
+  try { PROF = await run('coProfileList', KEY); } catch (e) { $('#cpBody').innerHTML = esc(e.message); return; }
+  try { CP.team = await run('adminTeam', KEY); } catch (e) { CP.team = []; }
+  CP.co = CP.co || $('#company').value || COS[0]; renderProfiles();
+}
+function renderProfiles() {
+  const p = PROF[CP.co] || { reps: [] };
+  $('#cpCo').innerHTML = COS.map(c => `<button class="${c === CP.co ? 'on' : ''}" data-cpc="${esc(c)}">${esc(c)}</button>`).join('');
+  const f = (k, l, ph) => `<label class="fl">${l}<input class="inp" data-cp="${k}" value="${esc(p[k] || '')}" placeholder="${esc(ph || '')}"></label>`;
+  $('#cpBody').innerHTML = `<div class="info">${f('legalName', 'Company legal name', CP.co)}${f('license', 'License number', 'e.g. CSLB #')}${f('phone', 'Phone')}${f('email', 'Email')}${f('address', 'Address')}</div>
+    <div class="acts" style="margin-top:6px"><button class="btn" id="cpSave">Save company details</button></div>
+    <h4 style="margin:14px 0 6px">Authorized representatives</h4>
+    <p class="muted" style="margin:0 0 8px;font-size:13px">Their saved signature is put on the company side of documents. Only the people you tick may use it, and every use is recorded (sent documents: in the audit trail; printed or downloaded: in the use log).</p>
+    ${(p.reps || []).map(r => repRow(r)).join('')}${repRow({ id: '', name: '', title: '', allowed: [] })}
+    <details class="ckD"><summary>Use log of saved signatures</summary><div id="cpLog" class="muted" style="font-size:13px">Open to load…</div></details>`;
+}
+function repRow(r) {
+  const img = (d, w) => d ? `<img src="${d}" style="height:${w}px;max-width:200px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px">` : '<span class="muted" style="font-size:13px">none</span>';
+  return `<div class="panel" data-rep="${esc(r.id)}" style="margin:0 0 8px;padding:12px">
+    <div class="info"><label class="fl">${r.id ? 'Full name' : 'New representative — full name'}<input class="inp" data-rf="name" value="${esc(r.name)}"></label><label class="fl">Title<input class="inp" data-rf="title" value="${esc(r.title || '')}" placeholder="e.g. President"></label></div>
+    <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px"><span>Signature</span>${img(r.sig, 40)}<button class="btn sm" data-adopt="sig">Draw / type signature</button><span>Initials</span>${img(r.ini, 32)}<button class="btn sm" data-adopt="ini">Draw / type initials</button></div>
+    <div style="margin-top:8px;font-size:13px"><b>Who may use it</b> <span class="muted">(you always can)</span><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px">${CP.team.map(u => `<label class="chk" style="margin:0"><input type="checkbox" data-al="${esc(u.email)}" ${(r.allowed || []).includes(String(u.email).toLowerCase()) ? 'checked' : ''}>${esc(u.name)}</label>`).join('') || '<span class="muted">No team members yet.</span>'}</div></div>
+    <div class="acts" style="margin-top:8px">${r.id ? '<button class="btn" data-rdel>Delete</button>' : ''}<button class="btn pri" data-rsave>${r.id ? 'Save' : 'Add representative'}</button></div></div>`;
+}
+$('#cpCo').onclick = e => { const c = e.target.dataset.cpc; if (c) { CP.co = c; renderProfiles(); } };
+$('#cpBody').addEventListener('click', async e => {
+  const t = e.target;
+  if (t.id === 'cpSave') { const o = {}; $$('#cpBody [data-cp]').forEach(i => o[i.dataset.cp] = i.value); try { PROF[CP.co] = await run('coProfileSave', KEY, CP.co, o); toast('Company details saved.'); renderProfiles(); } catch (err) { toast(err.message); } return; }
+  if (t.closest('details') && t.tagName === 'SUMMARY') { try { const l = await run('repUseLog', KEY); $('#cpLog').innerHTML = l.length ? l.map(x => `<div>${esc(fmt(x.t))} · <b>${esc(x.by)}</b> ${esc(x.action)} “${esc(x.doc)}” with ${esc(x.rep)}'s signature (${esc(x.company)})</div>`).join('') : 'No printed or downloaded uses yet.'; } catch (err) { $('#cpLog').textContent = err.message; } return; }
+  const row = t.closest('[data-rep]'); if (!row) return;
+  const rec = () => ({ id: row.dataset.rep, name: row.querySelector('[data-rf=name]').value, title: row.querySelector('[data-rf=title]').value, allowed: [...row.querySelectorAll('[data-al]')].filter(c => c.checked).map(c => c.dataset.al), ...(row._img || {}) });
+  if (t.dataset.adopt) { const name = row.querySelector('[data-rf=name]').value.trim(); if (!name) { toast('Enter the full name first.'); return; }
+    const r = await GS.adopt({ name, kind: t.dataset.adopt }); if (!r || !r.img) return; row._img = Object.assign(row._img || {}, { [t.dataset.adopt]: r.img });
+    t.previousElementSibling.outerHTML = `<img src="${r.img}" style="height:${t.dataset.adopt === 'sig' ? 40 : 32}px;max-width:200px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px">`; toast('Press Save to keep it.'); return; }
+  if (t.dataset.rsave !== undefined) { try { PROF[CP.co] = await run('repSave', KEY, CP.co, rec()); toast('Representative saved.'); renderProfiles(); if (S.bytes) coRefresh(); } catch (err) { toast(err.message); } return; }
+  if (t.dataset.rdel !== undefined) { if (!confirm('Delete this representative and the saved signature?')) return; try { PROF[CP.co] = await run('repDelete', KEY, CP.co, row.dataset.rep); renderProfiles(); if (S.bytes) coRefresh(); } catch (err) { toast(err.message); } }
+});
+
+/* Drafts: unfinished work is kept on this computer and can be reopened from Documents. */
+const DRAFT = { t: 0 };
+async function draftSave(quiet) {
+  if (!S.bytes) { if (!quiet) toast('Open a document first.'); return; }
+  S.draftId = S.draftId || 'draft:' + Date.now().toString(36);
+  const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
+  await PDFC.put('map', S.draftId, d); if (!quiet) toast('Draft saved on this computer. Find it under Documents → Drafts.');
+}
+function draftSoon() { if (!S.bytes) return; clearTimeout(DRAFT.t); DRAFT.t = setTimeout(() => draftSave(true), 4000); }
+$('#draftSaveBtn').onclick = () => draftSave(false);
+async function draftList() { const ks = (await PDFC.keys('map')).filter(k => String(k).startsWith('draft:')); const out = []; for (const k of ks) { const d = await PDFC.get('map', k); if (d) out.push(d); } return out.sort((a, b) => b.at - a.at); }
+async function renderDrafts() {
+  const box = $('#draftBox'); if (!box) return; const l = await draftList();
+  box.hidden = !l.length; box.innerHTML = l.length ? `<h3 style="margin:0 0 6px">Drafts on this computer</h3>${l.map(d => `<div class="doc" style="cursor:default"><div class="row"><h4 class="grow">${esc(d.title)}</h4><span class="pill">draft</span></div>
+    <div class="muted" style="font-size:13px">${esc(d.company)} · ${esc((d.info && d.info['Full Name']) || '')} · saved ${fmt(d.at)}</div><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm pri" data-dopen="${esc(d.id)}">Open</button><button class="btn sm" data-ddel="${esc(d.id)}">Delete</button></div></div>`).join('')}` : '';
+}
+document.addEventListener('click', async e => {
+  const o = e.target.closest('[data-dopen]'), x = e.target.closest('[data-ddel]');
+  if (x) { if (confirm('Delete this draft?')) { await PDFC.del('map', x.dataset.ddel); renderDrafts(); } return; }
+  if (!o) return; const d = await PDFC.get('map', o.dataset.dopen); if (!d) return;
+  view('new'); reset(); S.draftId = d.id; S.info = d.info || {}; S.signers = d.signers && d.signers.length ? d.signers : S.signers; S.co = d.co || null; S.coAuto = d.coAuto || {};
+  $('#company').value = d.company; coWarn(); $('#title').value = d.title || ''; $('#msg').value = d.msg || ''; $('#subj').value = d.subj || '';
+  await loadDoc(d.bytes, d.name, d.fields || [], d.parts || null); renderSigners(); toast('Draft opened. Continue where you stopped.');
+});
+
 
 /* documents */
 const fmt = t => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
@@ -1133,8 +1289,8 @@ async function loadDocs() {
 function showDocs(list) {
   const v = $('#vDocs');
   try {
-    if (!list.length) { v.innerHTML = '<div class="empty">Nothing sent yet.</div>'; return; }
-    v.innerHTML = list.map(d => `<div class="doc" data-id="${esc(d.id)}">
+    if (!list.length) { v.innerHTML = '<div id="draftBox" class="panel" style="margin-bottom:12px"></div><div class="empty">Nothing sent yet.</div>'; renderDrafts(); return; }
+    v.innerHTML = '<div id="draftBox" class="panel" style="margin-bottom:12px"></div>' + list.map(d => `<div class="doc" data-id="${esc(d.id)}">
       <div class="row"><h4 class="grow">${esc(d.title)}</h4><span class="pill ${esc(d.status)}">${esc(d.status === 'sent' ? 'out for signature' : d.status)}</span></div>
       <div class="meta">${esc(d.company || '')} · ${esc(d.id)} · sent ${esc(fmt(d.created))}${OWNER && d.sender ? ' by ' + esc(d.sender) : ''}${d.completedAt ? ' · completed ' + esc(fmt(d.completedAt)) : ''}</div>
       ${d.signers.map((s, i) => `<div class="sg"><div>${esc(s.name)}<small>${esc(s.email)} · ${s.status === 'signed' ? 'signed ' + esc(fmt(s.signedAt)) : s.viewedAt ? 'opened ' + esc(fmt(s.viewedAt)) : esc(s.status)}</small></div>
@@ -1145,6 +1301,7 @@ function showDocs(list) {
         ${d.status === 'finalizing' ? '<button class="btn sm pri" data-final>Finalize</button>' : ''}
         ${d.status === 'sent' ? '<button class="btn sm" data-void>Void</button>' : ''}
       </div>${d.signedHash ? `<div class="meta" style="margin:8px 0 0;overflow-wrap:anywhere">Signed SHA-256: ${esc(d.signedHash)}</div>` : ''}</div>`).join('');
+    renderDrafts();
   } catch (err) { v.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 $('#vDocs').addEventListener('click', async e => {
@@ -1795,7 +1952,7 @@ if (!KEY) showLogin();
 else {
   /* Opening the app: show what we had a moment ago at once, then refresh it from the server in ONE call. */
   const applyBoot = b => {
-    ME = b.me.name; OWNER = b.me.owner; AI.on = !!(b.ai && b.ai.on);
+    ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on);
     $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected';
     $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
     $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER;
