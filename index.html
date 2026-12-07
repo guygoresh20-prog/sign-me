@@ -704,7 +704,7 @@ async function loadDoc(buf, name, fields, parts) {
   catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }
   Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); });
   renderInfo(); renderFields();
-  if (!S.fields.length) { const mine = S.bytes; toast('Finding the fields…'); runAuto(false, mine); }   // in the background: the page is usable right away
+  if (!S.fields.length) { const mine = S.bytes; toast('Finding the fields…'); S.autoP = runAuto(false, mine); }   // in the background: the page is usable right away
 }
 
 /* fields */
@@ -727,11 +727,11 @@ async function autoDetect(bytes, onPage) {
   if (window.__pdfjsReady) await window.__pdfjsReady;
   const open = $('#vNew').__pdf, reuse = open && bytes === S.bytes;   // the editor already parsed this PDF: do not parse it again
   const pdf = reuse ? open : await pdfjsLib.getDocument({ data: bytes.slice() }).promise, out = [], unknown = [];
-  const SKIP = /contractor|company|landlord|lessor|management|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg|remodel|construction|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home/i;
-  const COMPANYW = /prestige|target home|goresh|remodel|construction|\binc\b|\bllc\b|\bcorp/i, COMP = /contractor|company|representative|landlord|lessor|management|owner'?s? agent|prestige|target home|goresh|remodel|construction|\binc\b|\bllc\b|\bcorp/i;
+  const SKIP = /contractor|company|landlord|housing provider|lessor|management|salesperson|sales rep|representative|\brep\b|licen[cs]e|lic\.?\s*#|agent|broker|witness|notary|by:\s*$|office use|notice|warning|attention|important|undersigned|acknowledg|remodel|construction|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home/i;
+  const COMPANYW = /prestige|target home|goresh|remodel|construction|\binc\b|\bllc\b|\bcorp/i, COMP = /contractor|company|representative|landlord|housing provider|lessor|management|owner'?s? agent|prestige|target home|goresh|remodel|construction|\binc\b|\bllc\b|\bcorp/i;
   const roleOf = t => { t = String(t || ''); const cust = /customer|homeowner|home owner|buyer|client|purchaser|tenant|lessee|releasing party/i;
-    if (/landlord|lessor|property manager|owner'?s? agent/i.test(t) && !/tenant|lessee/i.test(t)) return 'landlord';
-    if (/tenant|lessee/i.test(t) && !/landlord|lessor/i.test(t)) return /additional|co-?tenant|second/i.test(t) ? 'additional' : 'tenant';
+    if (/landlord|housing provider|lessor|property manager|owner'?s? agent/i.test(t) && !/tenant|lessee/i.test(t)) return 'landlord';
+    if (/tenant|lessee/i.test(t) && !/landlord|housing provider|lessor/i.test(t)) return /additional|co-?tenant|second/i.test(t) ? 'additional' : 'tenant';
     if (cust.test(t) && /additional|co-?(owner|buyer|tenant|signer)|spouse|second/i.test(t)) return 'additional';
     if (COMP.test(t) && !cust.test(t)) return 'company'; if (cust.test(t) || /\bowners?\b|owner\(s\)/i.test(t)) return 'customer'; return ''; };
   const kind = l => { l = l.toLowerCase();
@@ -772,7 +772,7 @@ async function autoDetect(bytes, onPage) {
     const fields = [];
     const add = (f, x0, x1, base) => { const tw = x1 - x0; let w, h, top;
       if (f.type === 'sig') { w = Math.min(Math.max(tw, 120), 230); const above = rows.filter(q => q.y < base - 4).pop(); h = Math.max(22, Math.min(f.scan ? 28 : 40, above ? base - above.y - 3 : 40)); top = base - h + 4; }
-      else if (f.type === 'ini') { w = 64; h = 34; top = base - 28; }
+      else if (f.type === 'ini') { w = Math.min(64, Math.max(tw, 34)); h = 34; top = base - 28; }
       else if (f.type === 'date' || f.type === 'date?') { w = Math.max(Math.min(tw, 130), 80); h = 18; top = base - 14; }
       else { w = Math.max(tw, 60); h = 18; top = base - 14; }
       x0 = Math.max(4, Math.min(W - w - 4, x0)); top = Math.max(2, Math.min(H - h - 2, top));
@@ -819,7 +819,7 @@ async function autoDetect(bytes, onPage) {
         if (ln) runs.push({ a, b, x0: ln[0] + 2, x1: Math.min(ln[1], nextX), lab: m[1], base: Math.min(r.y, ln[2] - 1), cur: m[2].includes('$') });
         else if (nextX - lx >= 80 && m[1].trim().split(/\s+/).length <= 4 && !/notice|warning|attention|important|certif|agree|acknowledg|terms|note\b/i.test(m[1])) runs.push({ a, b, x0: lx + 4, x1: nx < 0 ? Math.min(lx + 260, W - 40) : nextX, lab: m[1] });
       }
-      let prev = 0;
+      let prev = 0, lastIni = null;
       runs.sort((p, q) => p.a - q.a).forEach(u => {
         let lab = u.lab || r.t.slice(prev, u.a).replace(/_+/g, ' ').trim(); prev = u.b;
         lab = lab.split(/\s{2,}/).pop().replace(/[:#\s]+$/, '');
@@ -829,10 +829,14 @@ async function autoDetect(bytes, onPage) {
         if (/^\s*\$?\s*\(the\s*["“]?(releasing party|owner|homeowner|customer|client|buyer|purchaser)/i.test(after)) k = { key: 'Full Name' };
         else if (/^\s*\(the\s*["“]?payment/i.test(after) || (k && k.key === 'Contract Amount' && /check\s*#|the\s*["“]?payment/i.test(r.t))) k = { key: 'Payments Received', cur: true };
         const rl = roleOf(lab);
+        if (!k && (rl === 'company' || rl === 'landlord') && /initial/i.test(lab)) k = { type: 'ini' };
+        // "Tenant's Initials ____/____": the slot after the slash is the second tenant; a second landlord slot is left empty
+        if (!k && /^\/?$/.test(lab.trim()) && lastIni) { if (lastIni.role === 'tenant' || lastIni.role === 'customer') k = { type: 'ini', role: 'additional', fixed: true }; lastIni = null; }
         if (!k && (rl === 'company' || rl === 'landlord') && !/licen|lic\.?\s*#|registration|address|phone|e-?mail/i.test(lab)) k = /name|print/i.test(lab) && !/sign/i.test(lab) ? { type: 'name' } : (/sign/i.test(lab) || COMPANYW.test(lab) || /^(contractor|landlord|lessor|representative|authorized representative)$/i.test(lab.trim())) ? { type: 'sig' } : null;
-        if (k && (k.type === 'sig' || k.type === 'ini' || k.type === 'name' || k.type === 'date?')) { k = { ...k, role: rl || (k.type === 'sig' || k.type === 'ini' ? ctxRole(ri, x0, x1) : '') };
+        if (k && !k.fixed && (k.type === 'sig' || k.type === 'ini' || k.type === 'name' || k.type === 'date?')) { k = { ...k, role: rl || (k.type === 'sig' || k.type === 'ini' ? ctxRole(ri, x0, x1) : '') };
           /* a date without its own label takes the role of the signature next to it (resolved below) */ }
         if (k && k.key === 'Project Description' && descBlock(r, ri)) return;
+        if (k && k.type === 'ini' && !k.fixed) lastIni = k;
         if (k) add(u.cur ? { ...k, cur: true } : k, x0, x1, u.base || r.y); else if (lab && lab.length > 1 && !SKIP.test(lab)) unknown.push({ label: lab, context: r.t.replace(/_+/g, '___').slice(0, 160), page: pn - 1, x0, x1, base: u.base || r.y, W, H });
       });
       // labels printed UNDER a drawn line, e.g.  ________________ / (Customer's Name)   or   ______ / Owner Signature   Date
@@ -877,6 +881,9 @@ async function autoDetect(bytes, onPage) {
         if (!fields.some(o => o.y < bottom && top < o.y + o.h)) fields.push({ page: pn - 1, type: 'para', signer: 0, x: x0, y: top, w: x1 - x0, h: bottom - top, key: 'Project Description', base: bottom, ls: block.map(l => +(l[2] - top).toFixed(2)), lg: +g.toFixed(2), fb: +(block[0][2] - top - 3).toFixed(2) }); }
     }
     const sigs = fields.filter(o => o.type === 'sig');
+    // two signature lines of the same party stacked in one block (Tenant / Tenant, Owner / Owner): the second one is the second person
+    sigs.slice().sort((a, b) => a.page - b.page || a.base - b.base).forEach(s => { if (s.role !== 'tenant' && s.role !== 'customer') return;
+      if (sigs.some(p => p !== s && p.page === s.page && p.role === s.role && s.base - p.base > 8 && s.base - p.base < 70 && Math.abs(p.x - s.x) < 80)) s.role = 'additional'; });
     fields.forEach(f => { if (f.type === 'date?') { f.type = sigs.some(o => Math.abs(o.base - f.base) < 160) ? 'date' : 'text'; f.key = f.type === 'text' ? 'Contract Date' : ''; } });
     // a signing date / printed name belongs to the signature next to it (same row, else the one above it in the same column)
     fields.forEach(f => { if ((f.type !== 'date' && f.type !== 'name') || (f.role && f.role !== 'review')) return;
@@ -1604,6 +1611,15 @@ $('#tpGo').onclick = async () => {
   b.disabled = false;
 };
 
+/* owner tools for bulk import from Drive (used by the setup assistant; every call is checked on the server) */
+window.__smx = {
+  get S() { return S; }, renderFields, renderInfo,
+  payload() { return S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: '' })); },
+  async open(fileId) { const r = await run('driveRead', KEY, fileId); const b = b64ToBytes(r.b64); reset(); renderSigners(); renderInfo(); await loadDoc(b, r.name.replace(/\.(docx?|pdf)$/i, '') + '.pdf', [], null); this.bytes = b; if (S.autoP) await S.autoP; return { name: r.name, size: b.length, pages: S.pages.length }; },
+  async thumb() { return await thumbOf(this.bytes, true); },
+  async save(fileId, meta) { const th = await this.thumb(); return await run('tplImportDrive', KEY, { ...meta, fileId, pages: th.pages, thumb: th.url, fields: this.payload() }); },
+  list: () => run('tplList', KEY)
+};
 /* team */
 let COS = [];
 let COINFO = {};
