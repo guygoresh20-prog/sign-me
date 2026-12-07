@@ -105,8 +105,11 @@
     <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It goes into every matching place in every document you open.</p>
     <div class="info" id="infoF"></div>
     <div id="calcWarn" class="warnbox" hidden></div>
-    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="pasteBtn">📋 Paste a lead card or text</button><button class="btn sm" id="cookBtn">Cook Me a Printed Contract</button><span class="muted" style="font-size:13px" id="aiNote"></span></div>
-    <div id="pasteBox" hidden style="margin-top:8px"><textarea class="inp" id="pasteT" rows="5" placeholder="Paste the lead card, email or any text with the customer's details"></textarea>
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="pasteBtn">📋 Paste a lead card, text or file</button><button class="btn sm" id="cookBtn">Cook Me a Printed Contract</button><span class="muted" style="font-size:13px" id="aiNote"></span></div>
+    <div id="pasteBox" hidden style="margin-top:8px"><textarea class="inp" id="pasteT" rows="5" placeholder="Paste the lead card, email or any text with the customer's details, drop a file below, or press 🎤 and speak (name, address, phone, email, scope of work)"></textarea>
+      <div class="row" style="gap:6px;margin-top:6px;align-items:center"><button class="btn sm mic" type="button" data-mic="pasteT" title="Speak instead of typing">🎤 Speak</button><select class="inp micLang" style="width:auto;padding:4px 6px;font-size:13px" title="Language you speak"><option value="en-US">English</option><option value="he-IL">עברית</option><option value="es-US">Español</option></select><span class="muted micSt" style="font-size:13px"></span></div>
+      <label id="pasteDrop" style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:6px;padding:14px;border:2px dashed #b8c4cc;border-radius:10px;color:#5b6770;font-size:14px;cursor:pointer;text-align:center">📎 Drag a photo or PDF here (ID, contract, estimate, screenshot) — or click to choose. You can also paste a screenshot.<input type="file" id="pasteF" accept="image/*,application/pdf,.pdf" multiple hidden></label>
+      <div id="pasteThumbs" class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"></div>
       <div class="row" style="margin-top:6px;gap:8px"><button class="btn sm pri" id="pasteGo">Fill in the details</button><button class="btn sm" id="pasteX">Close</button></div></div>
   </div>
   <div class="panel">
@@ -210,6 +213,7 @@
 <div class="mask" id="aiM"><div class="modal" role="dialog" aria-modal="true" style="max-width:640px">
   <h2>✨ AI Assistant</h2><p class="sub">Write what you need in plain words, or paste a lead card. The AI fills the customer details, writes the description and the amounts. You review everything before sending.</p>
   <textarea class="inp" id="aiT" rows="7" placeholder="Examples:&#10;• Customer Dana Levi, 818-555-0142, dana@example.com, 18034 Ventura Blvd, Encino CA 91316&#10;• Customer cancelled the exterior painting. Original contract $17,366, $1,000 down payment kept, deduct $16,366, nothing more owed.&#10;• Write a scope of work for a kitchen remodel: new cabinets, quartz counters, backsplash."></textarea>
+  <div class="row" style="gap:6px;margin-top:6px;align-items:center"><button class="btn sm mic" type="button" data-mic="aiT" title="Speak instead of typing">🎤 Speak</button><select class="inp micLang" style="width:auto;padding:4px 6px;font-size:13px" title="Language you speak"><option value="en-US">English</option><option value="he-IL">עברית</option><option value="es-US">Español</option></select><span class="muted micSt" style="font-size:13px"></span></div>
   <div id="aiOut" class="warnbox" hidden style="background:#eef8f8;border-color:#bfe3e3;color:#11484a"></div>
   <div class="acts"><button class="btn" id="aiX">Close</button><button class="btn pri" id="aiGo">Do it</button></div>
 </div></div>
@@ -617,7 +621,11 @@ function roleIdx(role) {
   S.signers.push(mk(S.signers.length, role)); return S.signers.length - 1;
 }
 /** Fields carry the role found in the document (customer / additional / company). Unclear ones are flagged for review, never given to the customer silently. */
-function assignRoles(list) { list.forEach(f => { if (f.role === 'review') { f.review = true; f.signer = roleIdx('customer'); } else if (f.role && ROLES[f.role]) { f.signer = roleIdx(f.role); f.review = false; } }); }
+function assignRoles(list) {
+  // a lease has a tenant instead of a customer: the first signer, if still unused, becomes the tenant
+  if (list.some(f => f.role === 'tenant') && !list.some(f => f.role === 'customer') && !S.signers.some(s => s.role === 'tenant')) {
+    const i0 = S.signers.findIndex(s => s.role === 'customer' || !s.role); if (i0 >= 0 && !S.fields.some(f => f.signer === i0 && !list.includes(f))) S.signers[i0].role = 'tenant'; }
+  list.forEach(f => { if (f.role === 'review') { f.review = true; f.signer = roleIdx('customer'); } else if (f.role && ROLES[f.role]) { f.signer = roleIdx(f.role); f.review = false; } }); }
 function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
 reset();
 function blocked(msg) {
@@ -711,7 +719,10 @@ async function autoDetect(bytes, onPage) {
     if (COMP.test(t) && !cust.test(t)) return 'company'; if (cust.test(t) || /\bowners?\b|owner\(s\)/i.test(t)) return 'customer'; return ''; };
   const kind = l => { l = l.toLowerCase();
     if (!l || SKIP.test(l)) return null;
-    if (/initial/.test(l)) return { type: 'ini' }; if (/sign/.test(l)) return { type: 'sig' }; if (/\bdate\b|dated/.test(l)) return { type: 'date?' };
+    if (/initial/.test(l)) return { type: 'ini' }; if (/sign/.test(l)) return { type: 'sig' };
+    if (/lease (start|begin)|commenc|move.?in/.test(l)) return { key: 'Lease Start' }; if (/lease end|terminat|move.?out|expir/.test(l)) return { key: 'Lease End' };
+    if (/start date|starting date/.test(l)) return { key: 'Start Date' }; if (/completion date|finish date/.test(l)) return { key: 'Completion Date' };
+    if (/\bdate\b|dated/.test(l)) return { type: 'date?' };
     if (/e-?mail/.test(l)) return { key: 'Email' }; if (/phone|\btel\b|cell|mobile/.test(l)) return { key: 'Phone' };
     if (/\bcity\b|\bzip\b|\bstate\b/.test(l)) return { key: 'City, State, ZIP' }; if (/address|property|job ?site|location|premises/.test(l)) return { key: 'Property Address' };
     if (/first name/.test(l)) return { key: 'First Name' }; if (/last name/.test(l)) return { key: 'Last Name' };
@@ -803,7 +814,7 @@ async function autoDetect(bytes, onPage) {
         const rl = roleOf(lab);
         if (!k && (rl === 'company' || rl === 'landlord') && !/licen|lic\.?\s*#|registration|address|phone|e-?mail/i.test(lab)) k = /name|print/i.test(lab) && !/sign/i.test(lab) ? { type: 'name' } : (/sign/i.test(lab) || COMPANYW.test(lab) || /^(contractor|landlord|lessor|representative|authorized representative)$/i.test(lab.trim())) ? { type: 'sig' } : null;
         if (k && (k.type === 'sig' || k.type === 'ini' || k.type === 'name' || k.type === 'date?')) { k = { ...k, role: rl || (k.type === 'sig' || k.type === 'ini' ? ctxRole(ri, x0, x1) : '') };
-          if (k.type === 'date?' && !rl && /(remodel|construction|contractor|\binc\b|\bllc\b|\bcorp|goresh|prestige|target home|company|representative|landlord)[^:]{0,30}:/i.test(r.t) && !/customer|owner|client|buyer|tenant/i.test(r.t)) k.role = 'company'; }
+          /* a date without its own label takes the role of the signature next to it (resolved below) */ }
         if (k && k.key === 'Project Description' && descBlock(r, ri)) return;
         if (k) add(u.cur ? { ...k, cur: true } : k, x0, x1, u.base || r.y); else if (lab && lab.length > 1 && !SKIP.test(lab)) unknown.push({ label: lab, context: r.t.replace(/_+/g, '___').slice(0, 160), page: pn - 1, x0, x1, base: u.base || r.y, W, H });
       });
@@ -973,22 +984,65 @@ function fillInfo(o, why) {
   renderSigners(); renderInfo(); calcMoney(); renderFields(); return n;
 }
 $('#pasteBtn').onclick = () => { $('#pasteBox').hidden = false; $('#pasteT').focus(); };
-$('#pasteX').onclick = () => { $('#pasteBox').hidden = true; };
-$('#pasteGo').onclick = async () => {
-  const t = $('#pasteT').value; if (!t.trim()) return; const b = $('#pasteGo'); b.disabled = true;
-  const o = readLead(t), notes = [];
-  if (AI.on) { b.textContent = 'Reading…';
-    try { const a = await run('aiExtract', KEY, t, $('#company').value);
-      const map = { fullName: 'Full Name', phone: 'Phone', email: 'Email', address: 'Property Address', cityStateZip: 'City, State, ZIP', additionalSigner: 'Additional Signer' };
+$('#pasteX').onclick = () => { $('#pasteBox').hidden = true; PASTE.imgs = []; PASTE.text = ''; $('#pasteThumbs').innerHTML = ''; };
+const PASTE = { imgs: [], text: '', names: [] };
+/** Photos / PDF -> page pictures (and the PDF's own text when it has one). Nothing is uploaded until "Fill in". */
+async function filesToPages(files, max) { const imgs = [], texts = [], names = [];
+  for (const f of files) { names.push(f.name || 'pasted picture');
+    if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name || '')) { if (window.__pdfjsReady) await window.__pdfjsReady; const bytes = new Uint8Array(await f.arrayBuffer());
+      try { const t = await pdfText(bytes); if (t && String(t).trim()) texts.push(String(t).slice(0, 6000)); } catch (e) { }
+      const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+      for (let i = 1; i <= pdf.numPages && imgs.length < max; i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: cx, viewport: vp }).promise; imgs.push(await toJpeg(c, 1600)); c.width = c.height = 0; } }
+    else if (/^image\//.test(f.type) && imgs.length < max) { const im = await createImageBitmap(f); imgs.push(await toJpeg(im, 1600)); } }
+  return { imgs, text: texts.join('\n\n'), names }; }
+async function pasteAdd(files) { files = [...files].filter(f => /^image\//.test(f.type) || /pdf/i.test(f.type) || /\.pdf$/i.test(f.name || '')); if (!files.length) { toast('Use a photo (JPG, PNG…) or a PDF.'); return; }
+  $('#pasteBox').hidden = false; $('#pasteDrop').firstChild.textContent = '⏳ Reading the file…';
+  try { const r = await filesToPages(files, 6 - PASTE.imgs.length); PASTE.imgs.push(...r.imgs); PASTE.text = [PASTE.text, r.text].filter(Boolean).join('\n\n'); PASTE.names.push(...r.names); } catch (e) { toast('Could not open that file: ' + e.message); }
+  $('#pasteDrop').firstChild.textContent = '📎 Drag a photo or PDF here (ID, contract, estimate, screenshot) — or click to choose. You can also paste a screenshot.';
+  $('#pasteThumbs').innerHTML = PASTE.imgs.map(d => `<img src="${d}" style="height:64px;border:1px solid #ddd;border-radius:4px">`).join('') + (PASTE.imgs.length ? ' <button class="btn sm" id="pasteClr">Remove files</button>' : '') + (PASTE.imgs.length >= 6 ? '<span class="muted">First 6 pages are read.</span>' : '');
+  const c = $('#pasteClr'); if (c) c.onclick = e => { e.preventDefault(); PASTE.imgs = []; PASTE.text = ''; PASTE.names = []; $('#pasteThumbs').innerHTML = ''; };
+  if (PASTE.imgs.length && !AI.on) toast('Reading files needs the AI. You can still type or paste text.'); }
+/** 🎤 dictation into a text box (Chrome / Edge speech recognition). Words are added where the cursor is; nothing is sent until you press the button. */
+const MIC = { r: null, btn: null };
+function micStop() { if (MIC.r) { try { MIC.r.stop(); } catch (e) { } } }
+document.addEventListener('click', e => { const b = e.target.closest('[data-mic]'); if (!b) return; e.preventDefault();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; const st = b.parentNode.querySelector('.micSt');
+  if (!SR) { toast('Speaking is not supported in this browser. Use Chrome or Edge.'); return; }
+  if (MIC.r && MIC.btn === b) { micStop(); return; } micStop();
+  const ta = $('#' + b.dataset.mic), lang = (b.parentNode.querySelector('.micLang') || {}).value || 'en-US', r = new SR(); r.lang = lang; r.continuous = true; r.interimResults = true;
+  let base = ta.value, fin = '';
+  r.onresult = ev => { let interim = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += (fin && !/\s$/.test(fin) ? ' ' : '') + t.trim(); else interim += t; }
+    ta.value = base + (base && !/\s$/.test(base) ? '\n' : '') + fin + (interim ? ' ' + interim : ''); ta.dispatchEvent(new Event('input', { bubbles: true })); };
+  r.onerror = ev => { if (st) st.textContent = ev.error === 'not-allowed' ? 'Allow the microphone for this site in the browser.' : 'Mic: ' + ev.error; };
+  r.onend = () => { b.classList.remove('pri'); b.textContent = '🎤 Speak'; if (st && !/Allow|Mic:/.test(st.textContent)) st.textContent = fin ? 'Done. Check the text, then press Fill in the details.' : ''; MIC.r = null; MIC.btn = null; };
+  MIC.r = r; MIC.btn = b; b.classList.add('pri'); b.textContent = '⏹ Stop'; if (st) st.textContent = 'Listening… speak now.'; r.start(); });
+$('#pasteF').onchange = e => { pasteAdd(e.target.files); e.target.value = ''; };
+['dragenter', 'dragover'].forEach(ev => $('#pasteBox').addEventListener(ev, e => { e.preventDefault(); $('#pasteDrop').style.borderColor = '#0f8b8d'; $('#pasteDrop').style.background = '#eef8f8'; }));
+['dragleave', 'drop'].forEach(ev => $('#pasteBox').addEventListener(ev, e => { e.preventDefault(); $('#pasteDrop').style.borderColor = '#b8c4cc'; $('#pasteDrop').style.background = ''; }));
+$('#pasteBox').addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) pasteAdd(e.dataTransfer.files); });
+$('#pasteBtn').addEventListener('dragover', e => e.preventDefault());
+$('#pasteBtn').addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) pasteAdd(e.dataTransfer.files); });
+$('#pasteT').addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); pasteAdd(fs); } });
+$('#pasteGo').onclick = async () => { micStop();
+  const typed = $('#pasteT').value, hasFiles = PASTE.imgs.length > 0; if (!typed.trim() && !hasFiles) { toast('Paste text or add a file first.'); return; }
+  if (hasFiles && !AI.on) { toast('Reading files needs the AI, which is not connected.'); return; }
+  const t = [typed, PASTE.text].filter(x => x && x.trim()).join('\n\n'); const b = $('#pasteGo'); b.disabled = true;
+  const o = t.trim() ? readLead(t) : {}, notes = [];
+  if (AI.on) { b.textContent = hasFiles ? 'Reading the file…' : 'Reading…';
+    try { const a = await run('aiExtract', KEY, t, $('#company').value, PASTE.imgs);
+      const map = { fullName: 'Full Name', phone: 'Phone', email: 'Email', address: 'Property Address', cityStateZip: 'City, State, ZIP', additionalSigner: 'Additional Signer', contractDate: 'Contract Date' };
       for (const x in map) if (a[x]) o[map[x]] = a[x];
-      if (a.companyMentioned && $('#company').value && !a.companyMentioned.toLowerCase().includes($('#company').value.toLowerCase().split(' ')[0])) notes.push(`The text mentions "${a.companyMentioned}", but you are sending as ${$('#company').value}. The sender was not changed.`);
+      if (a.contractAmount && !S.info['Contract Amount']) o['Contract Amount'] = fmtMoney(+a.contractAmount);
+      if (a.scope && String(a.scope).trim() && !S.info['Project Description']) o['Project Description'] = String(a.scope).trim();
+      if (/id card/i.test(a.sourceKind || '')) notes.push('The address was read from an ID card. Make sure it is the address of the job.');
+      if (a.companyMentioned && $('#company').value && !a.companyMentioned.toLowerCase().includes($('#company').value.toLowerCase().split(' ')[0])) notes.push(`The material mentions "${a.companyMentioned}", but you are sending as ${$('#company').value}. The sender was not changed.`);
       if (a.uncertain && a.uncertain.length) notes.push('Please double-check: ' + a.uncertain.join(', ') + '.');
-    } catch (e) { notes.push('AI was not available, so the built-in reader was used. ' + e.message); } }
+    } catch (e) { notes.push((hasFiles ? 'The file could not be read by the AI. ' : 'AI was not available, so the built-in reader was used. ') + e.message); } }
   const n = fillInfo(o); b.disabled = false; b.textContent = 'Fill in the details';
   const miss = ['Full Name', 'Email', 'Property Address'].filter(k => !S.info[k]);
-  toast(n ? `Filled ${n} detail${n === 1 ? '' : 's'}.` + (miss.length ? ' Still missing: ' + miss.join(', ') + '.' : '') : 'No details found in that text.');
+  toast(n ? `Filled ${n} detail${n === 1 ? '' : 's'}.` + (miss.length ? ' Still missing: ' + miss.join(', ') + '.' : '') : 'No details found.');
   if (notes.length) { $('#calcWarn').hidden = false; $('#calcWarn').innerHTML = notes.map(x => '⚠️ ' + esc(x)).join('<br>'); }
-  if (n) $('#pasteBox').hidden = true;
+  if (n) { $('#pasteBox').hidden = true; PASTE.imgs = []; PASTE.text = ''; PASTE.names = []; $('#pasteThumbs').innerHTML = ''; }
 };
 const F = id => S.fields.find(f => f.id == id);
 $('#vNew').addEventListener('click', e => {
