@@ -770,10 +770,10 @@ async function loadAct() {
   if (!hl || DC.age('actLive') > 15000) run('actLive', KEY).then(l => { DC.set('actLive', l); renderLive(l); }).catch(e => { if (!hl) $('#acLive').innerHTML = esc(e.message); });
   loadActRep();
 }
-async function loadActRep() {
+async function loadActRep(pre) {
   const [f, t] = acRange(AC.p); const pf = new Date(f + 'T12:00:00'); pf.setMonth(pf.getMonth() - 1); pf.setDate(1);   // previous month too, for month-over-month
   const from = ymd(pf) < f ? ymd(pf) : f, key = 'actRep:' + from + ':' + t, had = DC.get(key);
-  AC.f = f; AC.t = t; if (had) { AC.rep = had; renderRep(); } else $('#acSum').innerHTML = '<div class="loading">Loading…</div>';
+  AC.f = f; AC.t = t; if (had) { AC.rep = had; renderRep(); } else $('#acSum').innerHTML = '<div class="loading">Loading…</div>';   // (prefetch at sign-in fills this in the background)
   if (had && DC.age(key) < 60000) return;
   try { const r = await run('actReport', KEY, from, t); DC.set(key, r); if (AC.f === f && AC.t === t) { AC.rep = r; renderRep(); } } catch (e) { if (!had) $('#acSum').innerHTML = esc(e.message); }
 }
@@ -2234,7 +2234,7 @@ else {
     // every other screen's list in ONE quiet call, so switching screens never waits for the server
     const co = $('#company').value || COS[0] || '', calls = [{ fn: 'adminList', id: 'docs' }];
     if (OWNER) calls.push({ fn: 'adminTeam', id: 'team' }, { fn: 'kbList', id: 'kb:' + co, args: [co] }, { fn: 'actLive', id: 'actLive' });
-    setTimeout(() => run('batch', KEY, calls).then(r => { Object.keys(r).forEach(id => { if (r[id].ok) DC.set(id, r[id].data); }); if (r.docs && r.docs.ok && !DOCS) DOCS = r.docs.data; }).catch(() => { }), 300);
+    setTimeout(() => run('batch', KEY, calls).then(r => { Object.keys(r).forEach(id => { if (r[id].ok) DC.set(id, r[id].data); }); if (r.docs && r.docs.ok && !DOCS) DOCS = r.docs.data; if (OWNER) setTimeout(() => { if ($('#vAct').hidden) loadActRep(true); }, 500); }).catch(() => { }), 300);
     // quietly bring the saved packages' PDFs to this computer, one at a time, so the first open is fast too
     setTimeout(async () => { try { const ids = [...new Set(Object.values(TPL.pkgs || {}).flat().flatMap(p => p.ids || []))];
       for (const id of ids) { const cm = await PDFC.get('map', 'm:' + id), meta = TPL.list.find(t => t.id === id); if (cm && meta && cm.u === meta.u && await PDFC.get('pdf', cm.fileId)) continue; await getTpl(id).catch(() => { }); } } catch (e) { } }, 4000); })

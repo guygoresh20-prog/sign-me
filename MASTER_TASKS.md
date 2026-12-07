@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v30 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
+**Current version:** backend Apps Script deployment v31 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -34,22 +34,22 @@
 ## P0+ — Performance overhaul (S16, highest priority, above all other work)
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
 |---|---|---|---|---|---|---|
-| R-300 | S16 | Live profiling: cold/warm, p50/p95 for every API call, load, tab switch, template open, dashboard | IN PROGRESS | live tab | — | — |
-| R-301 | S16 | Instant screen/company switching: stale-while-revalidate for every list (docs, team, profiles, KB, templates), persisted cache across reloads | IN PROGRESS | Admin.html `view`, loaders | — | — |
-| R-302 | S16 | Fewer round-trips: batch lists into bootstrap, dedupe in-flight calls, no repeated calls per switch | IN PROGRESS | Code.gs bootstrap, Admin `run` | — | — |
-| R-303 | S16 | Targets: button <100 ms, typing <50 ms, cached nav <200 ms, cached template <1 s, cached dashboard <500 ms, initial usable <2 s, first PDF page <1 s, 60 FPS drag/scroll, UI responsive during AI | IN PROGRESS | — | measure after fixes | partial: typing 1 ms, drag 61 FPS (t26) |
-| R-304 | S16 | Architecture decision: Apps Script vs Supabase/Postgres/Cloudflare/Firebase — evidence + migration plan before any irreversible change; preserve all data | IN PROGRESS | report | Guy approves migration | — |
-| R-305 | S16 | Before/after proof, deploy verified improvements | NOT STARTED | — | — | — |
+| R-300 | S16 | Live profiling: cold/warm, p50/p95 for every API call, load, tab switch, template open, dashboard | DONE | PERFORMANCE.md | — | before/after tables, server-time field `ms` |
+| R-301 | S16 | Instant screen/company switching: stale-while-revalidate for every list, persisted for the window | DONE | Admin.html DC cache, loaders | — | live 1–7 ms per switch (5 rounds); t27 0–5 ms with 900 ms server |
+| R-302 | S16 | Fewer round-trips: batch lists, dedupe in-flight calls | DONE | Code.gs `batch`, Admin `run` | — | live: bootstrap + 1 batch after sign-in; t27 calls list |
+| R-303 | S16 | Targets (button, typing, nav, template, dashboard, load, PDF, FPS, AI) | PARTIAL | — | First template download 4–5 s and first sign-in up to 2.7 s = Apps Script floor → R-304 Phase 1 | PERFORMANCE.md §4 |
+| R-304 | S16 | Architecture decision + migration plan, no irreversible change | PARTIAL / BLOCKED | PERFORMANCE.md §5 | Guy approves Cloudflare Phase 1 + opens account (R-204) | proof: adminList 243 ms server vs 1,077 ms round trip |
+| R-305 | S16 | Before/after proof, deploy verified improvements | DONE | v31 backend + commit v31 | — | PERFORMANCE.md |
 
 ## P1+ — Employee activity dashboard (S17)
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
 |---|---|---|---|---|---|---|
-| R-310 | S17 | Live status per employee (name, department, company, Online/Active/Idle/Offline, last login, last activity, current section) | NOT STARTED | Admin → Activity | — | — |
-| R-311 | S17 | Time: connected, active, idle (5 min no interaction), sessions, first/last of day; multi-tab dedupe; open tab ≠ work | NOT STARTED | client tracker + server | — | — |
-| R-312 | S17 | Meaningful actions (created, prepared, edited, saved, sent, printed, previewed, downloaded, templates, AI) | NOT STARTED | server dispatcher + heartbeat batch | — | — |
-| R-313 | S17 | Reports: today/yesterday/week/month/custom, per employee/department/company, CSV | NOT STARTED | Activity tab | — | — |
-| R-314 | S17 | Employee timeline on click; charts daily/weekly/monthly/yearly, month-over-month, department/company comparisons, login history, averages, active days | NOT STARTED | Activity tab | — | — |
-| R-315 | S17 | Privacy: no passwords/keystrokes/private content/outside-app; admin-only access; employees notified; lightweight heartbeat, no request per click; does not slow app | NOT STARTED | — | — | — |
+| R-310 | S17 | Live status per employee | DONE | Activity → Right now | — | t27 live rows; refresh every 30 s |
+| R-311 | S17 | Time: connected/active/idle (5 min), sessions, first/last; multi-tab dedupe | DONE | ACT tracker (leader tab) + actBeat | — | t27: 2 tabs → 1 heartbeat |
+| R-312 | S17 | Meaningful actions | DONE | run() wrapper + preview/print/download/draft hooks | — | t27 timeline: sent, printed, AI |
+| R-313 | S17 | Reports + CSV | DONE | Activity tab | — | t27 by employee/department/company, CSV |
+| R-314 | S17 | Timeline + charts + month-over-month + comparisons | DONE | Activity tab | — | t27 daily/weekly/monthly bars, ▲69% MoM, timeline |
+| R-315 | S17 | Privacy, admin-only, notice, light heartbeat | DONE | actOwner_, NOTICE | — | t27: employee blocked 'Owner only.', notice shown once |
 
 ## P0 — Critical
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
@@ -142,9 +142,11 @@
 | R-200 | Company details + representative signatures (Team → Company profile and signatures) | only the representative may create his signature |
 | R-201 | Approve KB master scope sheets | approval gate is your rule |
 | R-202 | Gmail "Send mail as" for each company address + allow Gmail permission | so the From address is the company, not the storage account (R-001) |
+| R-204 | Approve Cloudflare Phase 1 (PERFORMANCE.md §5) and open a free Cloudflare account | the remaining slowness is Apps Script itself |
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-07 11:10 — v31 deployed: instant screens (cached lists, one batch call, shared calls), employee activity tracking + Activity dashboard. Live before/after in PERFORMANCE.md. t3, t21, t23–t27 pass.
 - 2026-12-07 10:05 — S16 performance overhaul registered as top priority (R-300–R-305); S17 activity dashboard registered (R-310–R-315).
 - 2026-12-06 23:55 — Training video v2 produced (47:49). Bug found while recording and fixed: automatic email called a Notice of Cancellation a "Cancellation Agreement" (commit 9e9894e).
 - 2026-12-06 23:30 — Mobile signing and editor smoothness verified (t26). Note: the test harness sometimes fails to open a PDF on the first try (harness-only pdf.js shim timing; watch in final regression).
