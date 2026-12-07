@@ -71,6 +71,10 @@
 .inst img{width:84px;height:84px;border-radius:20px}.inst h2{margin:14px 0 6px;font-size:24px}.inst p{color:var(--mute);margin:0 0 22px;line-height:1.5}
 .inst .big{width:100%;min-height:58px;font-size:18px;border-radius:12px}.inst .link{background:none;border:0;color:var(--mute);margin-top:14px;cursor:pointer;text-decoration:underline;font-size:14px}
 .inst .hint{background:#eef7f7;border-radius:10px;padding:14px;color:var(--ink);text-align:left;font-size:15px;line-height:1.6;margin-bottom:6px}
+.ckSteps{display:flex;gap:6px;margin:4px 0 10px;font-size:13px}.ckSteps span{padding:3px 10px;border-radius:999px;background:#eef1f2;color:var(--mute)}.ckSteps .on{background:var(--teal,#0f766e);color:#fff}.ckSteps .done{background:#d7efe9;color:#0f5b52}
+#ckOut h3{margin:14px 0 6px;font-size:15px}.ckU input.inp{border-color:#e0a800;background:#fffbe8}.ckU.ok input.inp{border-color:var(--line);background:#fff}.ckNote{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:12px;color:#8a5a00;margin-top:3px;line-height:1.3}.ckNote label{display:inline-flex;align-items:center;gap:4px;margin-left:6px;font-weight:600;color:#5b4300;white-space:nowrap}.ckNote input[type=checkbox]{width:16px;height:16px;margin:0;padding:0;flex:none}.ckU.ok .ckNote{color:#0f5b52}
+.ckD{margin:8px 0;font-size:14px}.ckD summary{cursor:pointer;color:var(--mute)}.ckD ul{margin:4px 0 6px 18px}.ckOrig{display:flex;flex-direction:column;gap:8px;margin-top:6px}.ckOrig img{width:100%;border:1px solid #ddd;border-radius:6px}
+.ckFoot{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 2px 4px;margin-top:12px;z-index:2}.ckReq{background:#fff8e1;border-radius:6px;padding:6px;margin-top:6px}.ckReq.need{outline:2px solid #d33;background:#fff1f1}#ckErr{color:#b42318;font-size:14px;margin-top:4px}
 </style>
 <div class="inst" id="inst" hidden><div>
   <img src="icon-192.png" alt="">
@@ -182,7 +186,7 @@
 <div class="mask" id="cookM"><div class="modal" role="dialog" aria-modal="true" style="max-width:860px;width:96vw">
   <div class="row"><h2 class="grow" style="margin:0">Cook Me a Printed Contract</h2><button class="btn" id="ckX">Close</button></div>
   <div id="ckIn">
-    <p class="sub">Upload the salesperson's handwritten contract (photos or PDF) or paste the notes. Sign Me reads it, writes the work description from your approved company knowledge, and puts it into your official templates. Nothing is sent until you review it.</p>
+    <div class="ckSteps"><span class="on">1 Upload</span><span>2 Review</span><span>3 Prepare</span><span>4 Send</span></div><p class="sub">Upload the salesperson's contract (photos or PDF, up to 30 pages) or paste the notes. Sign Me reads it, writes a professional scope of work, picks the right documents and fills them. Nothing is sent until you review it.</p>
     <div class="row" style="gap:8px;flex-wrap:wrap"><label class="fl" style="flex:1;min-width:220px">Document to prepare<select class="inp" id="ckDoc"><option>Home Improvement Contract</option><option>Change Order</option><option>Additional Description Form</option></select></label>
       <label class="fl" style="flex:1;min-width:220px">Photos or PDF of the original<input class="inp" type="file" id="ckFiles" accept="image/*,application/pdf,.pdf" multiple></label></div>
     <div id="ckThumbs" class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"></div>
@@ -190,7 +194,7 @@
     <label class="fl" style="margin-top:10px">Extra instructions (optional)<textarea class="inp" id="ckIns" rows="2"></textarea></label>
     <div class="acts"><span class="muted grow" id="ckProg"></span><button class="btn pri" id="ckGo">Read and prepare</button></div>
   </div>
-  <div id="ckOut" hidden style="max-height:72vh;overflow:auto"></div>
+  <div id="ckOut" hidden style="max-height:78vh;overflow:auto"></div>
 </div></div>
 <div class="mask" id="drM"><div class="modal" role="dialog" aria-modal="true" style="max-width:900px;width:96vw">
   <div class="row"><h2 class="grow" style="margin:0">Draft a new document</h2><button class="btn" id="drX">Close</button></div>
@@ -627,7 +631,9 @@ if (qs.get('k')) history.replaceState(null, '', location.pathname);
 let ME = '', OWNER = false;
 const { $, $$, COLORS, LABEL, SIZE, esc, toast, run: run0, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
 /** Server call. Anything that changes templates or packages marks the saved template list as out of date. */
-const run = (fn, ...a) => { if (/^(tpl|pkg)/.test(fn) && !/^tpl(List|Get|Thumbs)$/.test(fn) && typeof TPL !== 'undefined') TPL.fresh = 0; return run0(fn, ...a); };
+const run = (fn, ...a) => { if (/^(tpl|pkg)/.test(fn) && !/^tpl(List|Get|Thumbs)$/.test(fn) && typeof TPL !== 'undefined') { TPL.fresh = 0; TPL.at = 0;   // the cached copy of a changed template must not be used
+    if (/^tpl(Update|Delete)$/.test(fn) && typeof a[1] === 'string') PDFC.put('map', 'm:' + a[1], null); }
+  return run0(fn, ...a); };
 let S;
 const mk = (i, role) => ({ name: '', email: '', role: role || '', color: COLORS[i % COLORS.length] });
 const ROLES = { customer: 'Customer / Homeowner', additional: 'Additional customer', company: 'Company representative', landlord: 'Landlord', tenant: 'Tenant', other: 'Other' };
@@ -1159,8 +1165,12 @@ const PDFC = (() => { let dbp = null; const db = () => dbp || (dbp = new Promise
   return { get: (s, k) => op(s, 'readonly', st => st.get(k)).catch(() => null), put: (s, k, v) => op(s, 'readwrite', st => st.put(v, k)).catch(() => null),
     keys: s => op(s, 'readonly', st => st.getAllKeys()).catch(() => []), del: (s, k) => op(s, 'readwrite', st => st.delete(k)).catch(() => null) }; })();
 async function getTpl(id) {
+  // unchanged template (same version as in the fresh template list) + PDF on this computer: open with no server call at all
+  const meta = TPL.list.find(t => t.id === id), cm = await PDFC.get('map', 'm:' + id);
+  if (meta && meta.u && cm && cm.u === meta.u && Date.now() - (TPL.at || 0) < 600000) { const p = await PDFC.get('pdf', cm.fileId); if (p && p.b) { PDFC.put('pdf', cm.fileId, { b: p.b, at: Date.now() }); return { ...cm, fields: JSON.parse(JSON.stringify(cm.fields)), bytes: p.b }; } }
   const fid = await PDFC.get('map', id), have = fid ? await PDFC.get('pdf', fid) : null;
   const t = await run('tplGet', KEY, id, have ? fid : '');
+  if (t.u) PDFC.put('map', 'm:' + id, { id: t.id, name: t.name, company: t.company, folder: t.folder, fields: t.fields, fileId: t.fileId, u: t.u });
   let bytes;
   if (t.pdf) { bytes = b64ToBytes(t.pdf); PDFC.put('pdf', t.fileId, { b: bytes, at: Date.now() }); PDFC.put('map', id, t.fileId);
     PDFC.keys('pdf').then(async ks => { if (ks.length <= 40) return; const all = await Promise.all(ks.map(async k => [k, (await PDFC.get('pdf', k) || {}).at || 0])); all.sort((a, b) => a[1] - b[1]).slice(0, ks.length - 40).forEach(([k]) => PDFC.del('pdf', k)); }); }
@@ -1298,7 +1308,7 @@ async function useTpls(ids, edit, extra) {
     (await Promise.all(ids.map(id => getTpl(id)))).forEach(t => parts.push({ name: t.name, bytes: t.bytes.slice(), fields: t.fields }));
     for (const x of (extra || [])) parts.push({ name: x.name, bytes: x.bytes, fields: [] });
     // documents that were never set up get their fields placed automatically, each on its own
-    if (parts.length > 1 || !edit) for (const p of parts) if (!p.fields || !p.fields.length) { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }
+    if (parts.length > 1 || !edit) await Promise.all(parts.filter(p => !p.fields || !p.fields.length).map(async p => { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }));
     const keepInfo = S.info, keepS = S.signers[0]; reset(); S.info = keepInfo; if (keepS && (keepS.name || keepS.email)) S.signers[0] = keepS; renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
     const m = parts.length > 1 ? await mergePdfs(parts) : { bytes: parts[0].bytes, fields: parts[0].fields, index: null };
     $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
@@ -1371,7 +1381,7 @@ $('#kbFileIn').onchange = async e => { const f = e.target.files[0]; e.target.val
 
 /* ---------- Cook Me a Printed Contract ---------- */
 const CK = { imgs: [] };
-$('#cookBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now.'); return; } $('#ckIn').hidden = false; $('#ckOut').hidden = true; $('#ckProg').textContent = ''; $('#cookM').classList.add('show'); };
+$('#cookBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now.'); return; } $('#ckIn').hidden = false; $('#ckOut').hidden = true; $('#ckProg').textContent = ''; $('#cookM').classList.add('show'); if (!TPL.list.length) run('tplList', KEY).then(r => { TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; }).catch(() => { }); };
 $('#ckX').onclick = () => $('#cookM').classList.remove('show');
 /* ---------- Draft a new document with the AI (a draft to review, not legal advice) ---------- */
 const DR = { d: null, hist: [] };
@@ -1439,71 +1449,147 @@ async function drOpen(asTpl) { micStop(); const title = $('#drTitle').value.trim
 $('#drOpen').onclick = () => drOpen(false);
 $('#drTpl').onclick = () => drOpen(true);
 
-/** Pictures for the AI: photos are shrunk, PDF pages are drawn as pictures. */
-async function toJpeg(src, max) { const c = document.createElement('canvas'), s = Math.min(1, max / Math.max(src.width, src.height)); c.width = Math.round(src.width * s); c.height = Math.round(src.height * s); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.8); }
-$('#ckFiles').onchange = async e => { CK.imgs = []; CK.names = []; $('#ckThumbs').innerHTML = '';
+/** Pictures for the AI: photos are shrunk; with enhance the levels are stretched so faint pen and grey photos read better. */
+async function toJpeg(src, max, enhance) {
+  const c = document.createElement('canvas'), s = Math.min(1, max / Math.max(src.width, src.height)); c.width = Math.round(src.width * s); c.height = Math.round(src.height * s);
+  const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(src, 0, 0, c.width, c.height);
+  if (enhance) { try { const im = cx.getImageData(0, 0, c.width, c.height), d = im.data, hist = new Uint32Array(256);
+    for (let i = 0; i < d.length; i += 16) hist[(d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++;
+    const tot = d.length / 16; let lo = 0, hi = 255, acc = 0; for (; lo < 255; lo++) { acc += hist[lo]; if (acc > tot * 0.01) break; } acc = 0; for (; hi > 0; hi--) { acc += hist[hi]; if (acc > tot * 0.02) break; }
+    if (hi - lo > 40 && (lo > 8 || hi < 245)) { const k = 255 / (hi - lo), lut = new Uint8ClampedArray(256); for (let v = 0; v < 256; v++) lut[v] = (v - lo) * k;
+      for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; } cx.putImageData(im, 0, 0); } } catch (e) { } }
+  return c.toDataURL('image/jpeg', 0.82);
+}
+const CK_MAX = 30;
+$('#ckFiles').onchange = async e => {
+  CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; $('#ckThumbs').innerHTML = '<span class="muted">Reading the files…</span>';
   for (const f of [...e.target.files]) { CK.names.push(f.name);
     if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) { if (window.__pdfjsReady) await window.__pdfjsReady; const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
-      for (let i = 1; i <= pdf.numPages && CK.imgs.length < 8; i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: cx, viewport: vp }).promise; CK.imgs.push(await toJpeg(c, 1600)); } }
-    else if (/^image\//.test(f.type) && CK.imgs.length < 8) { const im = await createImageBitmap(f); CK.imgs.push(await toJpeg(im, 1600)); } }
-  $('#ckThumbs').innerHTML = CK.imgs.map(d => `<img src="${d}" style="height:70px;border:1px solid #ddd;border-radius:4px">`).join('') + (CK.imgs.length >= 8 ? '<span class="muted">First 8 pages are read.</span>' : ''); };
+      for (let i = 1; i <= pdf.numPages; i++) { CK.total++; const pg = await pdf.getPage(i);
+        try { const tc = await pg.getTextContent(), t = tc.items.map(x => x.str).join(' ').replace(/\s+/g, ' ').trim(); if (t.length > 40) CK.pdfText += `\n[${f.name} page ${i}]\n` + t; } catch (er) { }
+        if (CK.imgs.length >= CK_MAX) continue;
+        const vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+        await pg.render({ canvasContext: cx, viewport: vp }).promise; CK.imgs.push(await toJpeg(c, 1600, true)); } }
+    else if (/^image\//.test(f.type)) { CK.total++; if (CK.imgs.length < CK_MAX) { const im = await createImageBitmap(f); CK.imgs.push(await toJpeg(im, 1600, true)); } } }
+  const skipped = CK.total - CK.imgs.length;
+  $('#ckThumbs').innerHTML = CK.imgs.map(d => `<img src="${d}" style="height:70px;border:1px solid #ddd;border-radius:4px">`).join('') +
+    (skipped > 0 ? `<div class="warnbox" style="width:100%;margin-top:6px">⚠️ This upload has ${CK.total} pages. Pages ${CK_MAX + 1}–${CK.total} will <b>not</b> be read as pictures${CK.pdfText ? ' (their typed text is still read)' : ''}. Upload them separately if they hold handwriting.</div>` : '');
+};
+function ckTimer(on) { clearInterval(CK.tm); if (!on) { $('#ckProg').textContent = ''; return; } const t0 = Date.now();
+  const say = () => { const s = Math.round((Date.now() - t0) / 1000); $('#ckProg').textContent = (s < 12 ? 'Reading the original…' : 'Writing the professional scope…') + ' ' + s + ' s'; }; say(); CK.tm = setInterval(say, 1000); }
 $('#ckGo').onclick = async () => {
-  const text = $('#ckText').value, company = $('#company').value, docType = $('#ckDoc').value; if (!CK.imgs.length && !text.trim()) { toast('Add photos, a PDF or text first.'); return; }
-  const b = $('#ckGo'); b.disabled = true;
-  try { $('#ckProg').textContent = '1/2 Reading the original…'; const x = await run('cookRead', KEY, { company, docType, text, images: CK.imgs, names: CK.names || [] });
-    $('#ckProg').textContent = '2/2 Writing with your approved company knowledge…'; const w = await run('cookWrite', KEY, { company, docType, extracted: x, instructions: $('#ckIns').value });
-    if (!TPL.list.length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; } catch (e) { } }
-    cookShow(x, w, company, docType); } catch (err) { toast(err.message); $('#ckProg').textContent = ''; }
-  b.disabled = false; };
+  const text = [$('#ckText').value, CK.pdfText || ''].filter(s => s.trim()).join('\n'), company = $('#company').value, docType = $('#ckDoc').value;
+  if (!(CK.imgs || []).length && !text.trim()) { toast('Add photos, a PDF or text first.'); return; }
+  const b = $('#ckGo'); b.disabled = true; ckTimer(true);
+  try {
+    const tl = TPL.list.length ? null : run('tplList', KEY).then(r => { TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; }).catch(() => { });
+    const r = await run('cookRun', KEY, { company, docType, text, images: CK.imgs || [], names: CK.names || [], instructions: $('#ckIns').value });
+    if (tl) await tl; CK.ms = r.ms; cookShow(r.x, r.w, company, docType);
+  } catch (err) { toast(err.message); }
+  ckTimer(false); b.disabled = false;
+};
 const ckClean = v => String(v == null ? '' : v).replace(/\s*\((?:hand|unclear|uncertain|illegible|maybe|possibly|not sure|unverified|partially|check|written)[^)]*\)?/gi, '').replace(/\s*\?+$/, '').trim();
-/** The description is printed as is: drop lines the AI meant for the employee (advice, questions). */
 const ckDescClean = t => String(t || '').split('\n').filter(l => !/^\s*(?:[-•*]\s*)?(?:add (?:a|an|the) |confirm |verify |check |please |ask |note:|todo|tbd|recommend|consider |make sure )/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+/** The documents to prepare: saved packages and single templates, with the best one picked from what the original says. */
+function ckChoices(company, docType, x) {
+  const tpls = TPL.list.filter(t => t.company === company), pk = (TPL.pkgs[company] || []).filter(p => p.ids.some(id => tpls.some(t => t.id === id)));
+  const best = re => tpls.filter(t => re.test(t.name) && t.fields > 0).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
+  const opts = pk.map(p => ({ label: '📦 ' + p.name, ids: p.ids.filter(id => tpls.some(t => t.id === id)) })).concat(tpls.filter(t => t.fields > 0).map(t => ({ label: t.name, ids: [t.id] })));
+  const fin = x.financed === true || (x.financed !== false && /financ|apr|lender|\bmo(nths?)?\b/i.test([x.finance || ''].concat((x.schedule || []).map(s => s.label)).join(' '))), old = x.ownerAge65 === true;
+  let rec = null, why = '';
+  const byName = re => opts.find(o => re.test(o.label));
+  if (/change order/i.test(docType)) { const t = best(/change order/i); if (t) { rec = opts.find(o => o.ids.length === 1 && o.ids[0] === t.id); why = 'Change order'; } }
+  else if (/additional/i.test(docType)) { const t = best(/additional description/i); if (t) { rec = opts.find(o => o.ids.length === 1 && o.ids[0] === t.id); why = 'Additional Description Form'; } }
+  else {
+    rec = old ? byName(/📦.*65/) : fin ? byName(/📦.*financ/i) : byName(/📦.*cash/i);
+    if (rec && old && fin) { const fa = best(/finance acknowledg/i); if (fa && !rec.ids.includes(fa.id)) { rec = { label: rec.label + ' + Finance Acknowledgement', ids: rec.ids.concat(fa.id) }; opts.unshift(rec); } }
+    if (!rec) { const t = best(old ? /full contract.*65/i : /^full contract(?!.*65)/i) || best(old ? /home improvement contract.*65/i : /^home improvement contract(?!.*65)/i); if (t) rec = opts.find(o => o.ids.length === 1 && o.ids[0] === t.id); }
+    why = [old ? 'owner 65+' : '', fin ? 'financed' : 'cash'].filter(Boolean).join(', ');
+  }
+  return { opts, rec: rec ? opts.indexOf(rec) : -1, why };
+}
+const CK_FIELDS = ['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer'];
+const CK_UMAP = { price: 'Contract Amount', downPayment: 'Down Payment', finance: 'Finance Charge', contractDate: 'Contract Date', startDate: 'Start Date', completionDate: 'Completion Date' };
 function cookShow(x, w, company, docType) {
   x.customer = Object.fromEntries(Object.entries(x.customer || {}).map(([k, v]) => [k, ckClean(v)])); w.text = ckDescClean(w.text);
-  CK.x = x; CK.w = w; CK.company = company; const c = x.customer || {}, warn = [], li = a => (a || []).map(v => `<li>${esc(typeof v === 'string' ? v : (v.what || v.text || JSON.stringify(v)) + (v.guess ? ' — maybe “' + v.guess + '”' : '') + (v.why ? ' — ' + v.why : ''))}</li>`).join('');
-  if (/estimate/i.test(x.sourceType)) warn.push('The original is an <b>estimate</b>, not a contract. Turning it into a contract needs your approval (tick the box below).');
-  if (x.signed) warn.push('The original is already <b>signed</b>. This becomes a proposed replacement that needs new signatures. Signatures are never copied.');
+  CK.x = x; CK.w = w; CK.company = company; CK.docType = docType;
+  const c = x.customer, money = v => v == null || v === '' ? '' : fmtMoney(+v), unc = {}, itemUnc = [];
+  (x.uncertain || []).forEach(u => { const k = CK_UMAP[u.field] || u.field; if (/^item \d+/i.test(k)) itemUnc.push(u); else unc[k] = u; });
+  const vals = Object.assign({}, c, { 'Contract Amount': money(x.price), 'Down Payment': money(x.downPayment), 'Finance Charge': ckClean(x.finance), 'Contract Date': ckClean(x.contractDate), 'Start Date': ckClean(x.startDate), 'Completion Date': ckClean(x.completionDate) });
+  const fld = k => { const u = unc[k]; return `<label class="fl${u ? ' ckU' : ''}" data-uw="${u ? esc(k) : ''}">${esc(k)}<input class="inp" data-ck="${esc(k)}" value="${esc(vals[k] || '')}">${u ? `<span class="ckNote">Not sure${(u.alternatives || []).length ? ' — could also be “' + esc(u.alternatives.join('” / “')) + '”' : (u.value && u.value !== vals[k] ? ' — read as “' + esc(u.value) + '”' : '')}<label><input type="checkbox" data-conf="${esc(k)}"> correct</label></span>` : ''}</label>`; };
+  const warn = [];
+  if (/estimate/i.test(x.sourceType)) warn.push('The original is an <b>estimate</b>, not a contract. Approve using it as a contract below.');
+  if (x.signed) warn.push('The original is already <b>signed</b>. This becomes a new document that needs new signatures. Signatures are never copied.');
   if (x.companyMentioned && !String(x.companyMentioned).toLowerCase().includes(company.toLowerCase().split(' ')[0])) warn.push(`The original mentions <b>${esc(x.companyMentioned)}</b>, but you are preparing it as <b>${esc(company)}</b>.`);
-  const money = v => v == null || v === '' ? '' : fmtMoney(+v);
-  const kw = { 'Home Improvement Contract': /home improvement|contract|agreement/i, 'Change Order': /change order/i, 'Additional Description Form': /additional|description/i }[docType] || /contract/i;
-  const tpls = TPL.list.filter(t => t.company === company && !/estimate/i.test(t.name));
-  const other = docType === 'Home Improvement Contract' ? /change\s*order|completion|waiver|release|cancel|estimate|additional/i : /^$/;
-  const pick = tpls.filter(t => kw.test(t.name + ' ' + t.folder) && !other.test(t.name + ' ' + t.folder)).slice(0, 2).map(t => t.id);
-  const ks = ['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer'];
-  $('#ckOut').innerHTML = `${warn.map(v => `<div class="warnbox" style="margin-bottom:8px">⚠️ ${v}</div>`).join('')}
-    ${(x.unreadable || []).length ? `<div class="warnbox" style="background:#fde8e8;border-color:#f3b4b4;color:#7a1f1f;margin-bottom:8px"><b>Could not read with confidence — check against the original:</b><ul style="margin:4px 0 0 18px">${li(x.unreadable)}</ul></div>` : ''}
-    ${(w.guard || []).length ? `<div class="warnbox" style="background:#fde8e8;border-color:#f3b4b4;color:#7a1f1f;margin-bottom:8px"><b>These numbers are in the new text but not in the original:</b> ${esc(w.guard.join(', '))}. Remove them or confirm them.</div>` : ''}
-    <h3 style="margin:8px 0">Customer (from the original)</h3><div class="info">${ks.map(k => `<label class="fl">${esc(k)}<input class="inp" data-ck="${esc(k)}" value="${esc(c[k] || '')}"></label>`).join('')}</div>
-    <h3 style="margin:14px 0 6px">Price and payments (from the original)</h3>
-    <div class="info"><label class="fl">Contract Amount<input class="inp" data-ck="Contract Amount" value="${esc(money(x.price))}"></label><label class="fl">Down Payment<input class="inp" data-ck="Down Payment" value="${esc(money(x.downPayment))}"></label></div>
-    ${(x.schedule || []).length ? `<div class="muted" style="font-size:13px;margin-top:6px">Payment schedule: ${(x.schedule || []).map(s => esc(s.label + (s.amount != null ? ' ' + fmtMoney(+s.amount) : ''))).join(' · ')}</div>` : ''}
-    <h3 style="margin:14px 0 6px">Original work items (as written)</h3><ol style="margin:0 0 0 18px;font-size:14px">${li(x.items)}</ol>
-    <h3 style="margin:14px 0 6px">New professional description <span class="muted" style="font-weight:400;font-size:13px">— edit freely</span></h3><textarea class="inp" id="ckDesc" rows="14">${esc(w.text || '')}</textarea>
-    ${(w.suggestions || []).length ? `<h3 style="margin:14px 0 6px">Suggested additions <span class="muted" style="font-weight:400;font-size:13px">— not agreed by the salesperson, off unless you tick them</span></h3>${w.suggestions.map((g, i) => `<label class="chk"><input type="checkbox" data-sug="${i}">${esc(g.text)} <span class="muted">— ${esc(g.why || '')}</span></label>`).join('')}<button class="btn sm" id="ckSugAdd">Add the ticked ones to the description</button>` : ''}
-    ${(w.missing || []).length ? `<h3 style="margin:14px 0 6px">Missing information</h3><ul style="margin:0 0 0 18px">${li(w.missing)}</ul>` : ''}
-    ${(w.conflicts || []).length ? `<h3 style="margin:14px 0 6px">Conflicts with company knowledge</h3><ul style="margin:0 0 0 18px">${li(w.conflicts)}</ul>` : ''}
-    <p class="muted" style="font-size:13px;margin-top:10px">Knowledge used: ${(w.knowledge || []).length ? w.knowledge.map(k => esc(k.title + ' (v' + k.v + ')')).join(' · ') : 'none matched — written from the original only'}.</p>
-    <h3 style="margin:14px 0 6px">Official ${esc(company)} templates to fill</h3>
-    ${tpls.length ? tpls.map(t => `<label class="chk"><input type="checkbox" data-tp="${t.id}" ${pick.includes(t.id) ? 'checked' : ''}>${esc(t.name)} <span class="muted">· ${esc(t.folder)}</span></label>`).join('') : '<p class="muted">No templates for this company yet. Upload the official contract in Templates.</p>'}
-    ${/estimate/i.test(x.sourceType) ? '<label class="chk"><input type="checkbox" id="ckEst">I approve using this estimate as the basis of a contract</label>' : ''}
-    <label class="chk" style="background:#fff8e1;border-radius:6px;padding:6px"><input type="checkbox" id="ckRev"><b>Required:</b>&nbsp;I compared the new text with the original. Prices, materials, quantities, warranties and payment terms are unchanged.</label>
-    <div class="acts"><button class="btn" id="ckBack">Back</button><button class="btn pri" id="ckUse">Put it in the documents</button></div>`;
-  $('#ckIn').hidden = true; $('#ckOut').hidden = false; $('#ckOut').scrollTop = 0; $('#ckProg').textContent = '';
+  (x.missingSources || []).forEach(m => warn.push('Missing page: <b>' + esc(m) + '</b> was not uploaded. Its content is not in this scope.'));
+  if ((x.unreadablePages || []).length) warn.push('Pages ' + esc(x.unreadablePages.join(', ')) + ' could not be read.');
+  if ((w.guard || []).length) warn.push('These numbers are in the new scope but not in the original: <b>' + esc(w.guard.join(', ')) + '</b>. Remove or confirm them.');
+  if ((w.uncovered || []).length) warn.push('These items of the original may be missing from the new scope: <b>' + esc(w.uncovered.join('; ')) + '</b>.');
+  const ch = ckChoices(company, docType, x); CK.ch = ch;
+  const kn = (w.noKnowledge || []).length ? `No approved company standard yet for: ${esc(w.noKnowledge.join(', '))} — written from the original only.` : '';
+  const det = (t, n, body) => n ? `<details class="ckD"><summary>${t} (${n})</summary>${body}</details>` : '';
+  const ul = a => `<ul>${a.map(v => `<li>${esc(typeof v === 'string' ? v : v.text || JSON.stringify(v))}</li>`).join('')}</ul>`;
+  $('#ckOut').innerHTML = `<div class="ckSteps"><span class="done">1 Upload</span><span class="on">2 Review</span><span>3 Prepare</span><span>4 Send</span></div>
+    ${warn.map(v => `<div class="warnbox" style="margin-bottom:6px">⚠️ ${v}</div>`).join('')}
+    ${(CK.imgs || []).length ? `<details class="ckD"><summary>Show the original (${CK.imgs.length} page${CK.imgs.length > 1 ? 's' : ''})</summary><div class="ckOrig">${CK.imgs.map(d => `<img src="${d}">`).join('')}</div></details>` : ''}
+    <h3>Customer</h3><div class="info">${CK_FIELDS.map(fld).join('')}</div>
+    <h3>Price, payments and dates</h3><div class="info">${['Contract Amount', 'Down Payment', 'Finance Charge', 'Contract Date', 'Start Date', 'Completion Date'].map(fld).join('')}</div>
+    <h3>Scope of work <span class="muted" style="font-weight:400;font-size:13px">— printed on the contract as you see it; edit freely</span></h3>
+    ${itemUnc.map((u, i) => `<div class="ckU ckNote" data-uw="item${i}" style="display:block;margin-bottom:4px">Check ${esc(u.field)}: read as “${esc(u.value || '')}”${(u.alternatives || []).length ? ' — could be ' + esc(u.alternatives.join(' / ')) : ''} <label><input type="checkbox" data-conf="item${i}"> correct</label></div>`).join('')}
+    <textarea class="inp" id="ckDesc" rows="16">${esc(w.text || '')}</textarea>
+    ${kn ? `<div class="muted" style="font-size:13px;margin-top:4px">${kn}</div>` : ''}
+    ${det('Questions for the salesperson', (w.missing || []).length, ul(w.missing || []))}
+    ${(w.suggestions || []).length ? `<details class="ckD"><summary>Suggested additions — not agreed, off unless you add them (${w.suggestions.length})</summary>${w.suggestions.map((g, i) => `<label class="chk"><input type="checkbox" data-sug="${i}">${esc(g.text)} <span class="muted">— ${esc(g.why || '')}</span></label>`).join('')}<button class="btn sm" id="ckSugAdd">Add the ticked ones to the scope</button></details>` : ''}
+    <details class="ckD"><summary>Details</summary><b>Original items as written</b>${ul(x.items || [])}<b>Company knowledge used</b>${ul((w.knowledge || []).map(k => k.title + ' (v' + k.v + ')').concat(w.knowledge && w.knowledge.length ? [] : ['none']))}
+      <div class="muted" style="font-size:12px">Read ${x.pagesRead || 0} page(s)${CK.ms ? ` · reading ${(CK.ms.read / 1000).toFixed(1)} s${CK.ms.cached ? ' (from cache)' : ''} · writing ${(CK.ms.write / 1000).toFixed(1)} s` : ''}</div></details>
+    <div class="ckFoot">
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>Documents</b><select class="inp" id="ckPkg" style="flex:1;min-width:220px">${ch.rec < 0 ? '<option value="-1">Choose…</option>' : ''}${ch.opts.map((o, i) => `<option value="${i}"${i === ch.rec ? ' selected' : ''}>${esc(o.label)}${i === ch.rec ? '  ★ recommended' : ''}</option>`).join('')}<option value="many">Choose several documents…</option></select>${ch.why ? `<span class="muted" style="font-size:13px">${esc(ch.why)}</span>` : ''}</div>
+      <div id="ckList" hidden style="max-height:24vh;overflow:auto;margin-top:6px">${TPL.list.filter(t => t.company === company).map(t => `<label class="chk"><input type="checkbox" data-tp="${t.id}">${esc(t.name)} <span class="muted">· ${esc(t.folder)}</span></label>`).join('')}</div>
+      ${/estimate/i.test(x.sourceType) ? '<label class="chk"><input type="checkbox" id="ckEst">I approve using this estimate as the basis of a contract</label>' : ''}
+      <label class="chk ckReq"><input type="checkbox" id="ckRev">I checked the scope and the values above against the original (prices, materials, quantities, payment terms).</label>
+      <div id="ckErr"></div>
+      <div class="acts" style="margin-top:6px"><button class="btn" id="ckBack">Back</button><button class="btn pri" id="ckUse">Prepare the documents →</button></div>
+    </div>`;
+  $('#ckIn').hidden = true; $('#ckOut').hidden = false; $('#ckOut').scrollTop = 0;
 }
+function ckIds() {
+  const v = $('#ckPkg').value; if (v === 'many') return $$('#ckList [data-tp]').filter(c => c.checked).map(c => c.dataset.tp);
+  const o = CK.ch.opts[+v]; return o ? o.ids.slice() : [];
+}
+$('#ckOut').addEventListener('change', e => {
+  if (e.target.id === 'ckPkg') { const many = e.target.value === 'many'; $('#ckList').hidden = !many; if (many) { const r = CK.ch.opts[CK.ch.rec]; $$('#ckList [data-tp]').forEach(c => c.checked = !!(r && r.ids.includes(c.dataset.tp))); } }
+  if (e.target.dataset.conf) e.target.closest('[data-uw]').classList.toggle('ok', e.target.checked);
+  $('#ckErr').textContent = '';
+});
+$('#ckOut').addEventListener('input', e => { const w = e.target.dataset.ck && e.target.closest('[data-uw]'); if (w && w.dataset.uw) { const cb = w.querySelector('[data-conf]'); if (cb) { cb.checked = true; w.classList.add('ok'); } } });
 $('#ckOut').addEventListener('click', async e => {
   if (e.target.id === 'ckBack') { $('#ckIn').hidden = false; $('#ckOut').hidden = true; return; }
   if (e.target.id === 'ckSugAdd') { const add = $$('#ckOut [data-sug]').filter(c => c.checked).map(c => CK.w.suggestions[+c.dataset.sug].text); if (add.length) { $('#ckDesc').value = $('#ckDesc').value.replace(/\s*$/, '') + '\n' + add.join('\n'); $$('#ckOut [data-sug]').forEach(c => { if (c.checked) c.closest('label').remove(); }); } return; }
   if (e.target.id !== 'ckUse') return;
-  if ($('#ckEst') && !$('#ckEst').checked) { const l = $('#ckEst').closest('label'); l.scrollIntoView({ behavior: 'smooth', block: 'center' }); l.style.cssText = 'outline:2px solid #d33;border-radius:6px;padding:6px;background:#fff1f1'; toast('Tick the box in red to approve using the estimate, then press the button again.'); return; }
-  if (!$('#ckRev').checked) { const l = $('#ckRev').closest('label'); l.scrollIntoView({ behavior: 'smooth', block: 'center' }); l.style.cssText = 'outline:2px solid #d33;border-radius:6px;padding:6px;background:#fff1f1'; toast('One last step: tick the box in red (you checked the new text against the original), then press the button again.'); return; }
-  const ids = $$('#ckOut [data-tp]').filter(c => c.checked).map(c => c.dataset.tp);
+  // every check is listed next to the button; the first open item is shown; nothing typed is lost
+  const errs = [], open = $$('#ckOut [data-conf]').filter(c => !c.checked), ids = ckIds();
+  if (open.length) errs.push(`Confirm the ${open.length} highlighted value${open.length > 1 ? 's' : ''} (tick “correct” or fix the value).`);
+  if ($('#ckEst') && !$('#ckEst').checked) errs.push('Approve using the estimate as a contract.');
+  if (!$('#ckRev').checked) errs.push('Tick the review box above.');
+  if (!ids.length) errs.push('Choose the documents.');
+  if (!$('#ckDesc').value.trim()) errs.push('The scope of work is empty.');
+  $$('#ckOut .ckReq').forEach(l => l.classList.toggle('need', !$('#ckRev').checked));
+  if (errs.length) { $('#ckErr').innerHTML = errs.map(t => '• ' + esc(t)).join('<br>'); if (open.length) open[0].closest('[data-uw]').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const info = {}; $$('#ckOut [data-ck]').forEach(i => { if (i.value.trim()) info[i.dataset.ck] = i.value.trim(); }); info['Project Description'] = $('#ckDesc').value.trim();
-  $('#cookM').classList.remove('show');
-  Object.assign(S.info, info);
-  if (ids.length) { TPL.co = CK.company; await useTpls(ids); }
-  fillInfo(info);
-  const has = S.fields.some(f => f.key === 'Project Description');
-  toast(ids.length ? (has ? 'Done. Review every page, then send.' : 'The documents have no description area. The text is in Customer information — add a Long text box where it belongs.') : 'Filled in Customer information. Choose the templates next.');
+  const company = CK.company; $('#cookM').classList.remove('show');
+  TPL.co = company; await useTpls(ids); Object.assign(S.info, info); fillInfo(info);
+  // the scope must land in a contract description box; when it is too long for the contract's box, the company's ADF carries it
+  let note = '';
+  const over = () => S.fields.filter(f => f.key === 'Project Description' && f._over);
+  if (!S.fields.some(f => f.key === 'Project Description')) note = 'These documents have no description box. Add a Long text box where the scope belongs.';
+  else if (over().length) {
+    const adf = TPL.list.filter(t => t.company === company && /additional description/i.test(t.name) && t.fields > 0).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
+    if (adf && !ids.includes(adf.id)) { await useTpls(ids.concat(adf.id)); Object.assign(S.info, info); fillInfo(info); }
+    const small = over(); if (small.length && S.fields.filter(f => f.key === 'Project Description').length > small.length) { small.forEach(f => { f.key = ''; f.value = 'See the attached Additional Description Form (ADF).'; }); renderFields(); note = 'The scope is long, so it is on the Additional Description Form and the contract says "See the attached ADF".'; }
+    else if (small.length) note = 'The scope does not fit its box. Shorten it or add an Additional Description Form.';
+  }
+  CK.done = { ids, note };
+  toast(note || 'Done. Check every page, then send.');
 });
 
 
