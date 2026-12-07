@@ -448,6 +448,7 @@ async function start() {
 async function openDoc() {
   card('<p>Opening document…</p>');
   D = await run('signerLoad', TOKEN, sess);
+  (D.fields || []).forEach(f => { if ((f.type === 'text' || f.type === 'para') && String(f.value || '').trim()) f.pre = true; });   // filled in by the sender: shown, not editable
   main.innerHTML = `<div class="banner">Hi ${esc(D.name)} — tap each <b>Sign here</b> and <b>Initial</b> box, fill any text boxes, then press <b>Finish</b>.</div>`;
   pages = await renderPdf(b64ToBytes(D.pdf), main);
   $('#finishBtn').hidden = false; render();
@@ -466,6 +467,8 @@ function render() {
       const img = f.type === 'sig' ? sig : ini;
       if (f.done && img) { d.classList.add('done'); d.innerHTML = `<img alt="Your ${f.type === 'sig' ? 'signature' : 'initials'}" src="${img}" data-sign>`; }
       else d.innerHTML = `<div class="sh" data-sign>${f.type === 'sig' ? 'Sign here' : 'Initial'}</div>`;
+    } else if ((f.type === 'text' || f.type === 'para') && f.pre) {
+      d.classList.add('done'); d.innerHTML = `<div class="ph val" style="font-size:${fontPx(f, pg)};white-space:pre-wrap;text-align:left">${esc(f.value)}</div>`;
     } else if (f.type === 'text' || f.type === 'para') {
       if (f.value) d.classList.add('done');
       const fz = (Math.min(+f.fs || 11, 12) * 100 / pg.w).toFixed(3) + 'cqw';
