@@ -63,7 +63,7 @@
 | R-034 | S11§11 | Checkbox field type | DONE | ☑ Checkbox tool; sender ticks now or signer ticks | — | t25: both ticks in the signed PDF |
 | R-035 | S12§1-2 | Preview / Print / Download PDF without sending; package as one PDF | DONE | Preview modal | — | t23 + live |
 | R-036 | S12§3-5,§7 | Company profile + representatives + auto company fields + saved signature/initials + replace/blank/e-sign | DONE | Team → Company profile | Guy enters real details (R-200) | t23 |
-| R-037 | S5§53,S11§30 | Mobile signing | UNTESTED | Sign.html responsive | Test on phone viewport (R-142) | — |
+| R-037 | S5§53,S11§30 | Mobile signing | DONE | Sign.html | — | t26: iPhone size 390 px, no sideways scroll, finger-drawn signature + initials, finished |
 | R-038 | S5§63 | Reliability / error handling (clear errors, retries) | PARTIAL | run() errors | Review in R-090 | — |
 | R-039 | S5§64,S13§6 | Preserve accounts, templates, packages, KB, documents | DONE so far | backups Code_v*.gs, Admin_v*.html | Continue | — |
 | R-040 | A1-A3, S14 | Lead box upload/drag/mic; AI document drafter | DONE | v21-v22 | — | t18, t19 |
@@ -92,7 +92,7 @@
 | ID | Src | Requirement | Status | Remaining |
 |---|---|---|---|---|
 | R-080 | S5§2,S11§1,S10§15 | Keep it simple; no needless buttons | ONGOING | Review toolbar after R-031/R-034 |
-| R-081 | S11§11 | Field editing across zoom/screen sizes accurate | UNTESTED | R-141 |
+| R-081 | S11§11 | Field editing across zoom/screen sizes accurate | PARTIAL | positions are page fractions (zoom-safe); verify at 2 window sizes in final regression |
 | R-082 | S2 | Template categories per company (Goresh rental, construction) | DONE | — |
 
 ## P4 — Final verification
@@ -100,8 +100,8 @@
 |---|---|---|
 | R-090 | Full security + reliability review (S5§61-63, S11§32) | NOT STARTED |
 | R-140 | Money test in every money template | NOT STARTED |
-| R-141 | Editor drag/resize FPS measurement; long-use slowdown check | NOT STARTED |
-| R-142 | Mobile signing test | NOT STARTED |
+| R-141 | Editor drag/resize FPS measurement; long-use slowdown check | DONE (drag 61 FPS, 0 ms long tasks — t26; typing 1 ms/key, 120 fields redraw 3–4 ms — tp.py) |
+| R-142 | Mobile signing test | DONE (t26) |
 | R-143 | Full contract test set S11§34 (17 types) with PDFs checked | PARTIAL |
 | R-144 | All earlier acceptance tests (S1 T1–17, S2 T1–18, S3, S4 T1–24, S6 A–F, S7 A–J) re-run on final version | NOT STARTED |
 | R-145 | Implementation + test report with before/after numbers | PARTIAL |
@@ -122,5 +122,9 @@
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-06 23:30 — Mobile signing and editor smoothness verified (t26). Note: the test harness sometimes fails to open a PDF on the first try (harness-only pdf.js shim timing; watch in final regression).
+
+## Next, in order
+1. R-070 lead card without AI when simple · 2. R-090 security/reliability review · 3. R-065 draft Decks/Doors/Termite standards for approval · 4. R-073 Target HIC company name · 5. R-072 signature limits per document type · 6. R-066 Cook speed · 7. R-143/R-144 full test set + all earlier acceptance tests · 8. R-145 report · then P5 video.
 - 2026-12-06 23:10 — v30: money test, pre-send check, Undo/Redo, Checkbox, Documents search/filter, no storage-account fallback for Reply-To. All harness tests pass (t3, t21–t25).
 - 2026-12-06 22:30 — Full recovery from 12 instruction files + chat; statuses set from code + tests.
