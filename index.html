@@ -1835,7 +1835,8 @@ const docTypeOf = t => { for (const d of DOCT) if (d[0].test(t || '')) return d;
 function docsInfo() {
   const names = (S.parts && S.parts.length ? S.parts.map(p => p.name) : [S.name || '']).filter(Boolean);
   const keys = S.fields.map(f => f.key || '').join(' ');
-  const types = []; names.forEach(n => { const d = docTypeOf(n); if (d && !types.includes(d)) types.push(d); });
+  // supporting forms that travel with a contract are not the main document (a Notice of Cancellation is not a Cancellation Agreement)
+  const types = []; names.filter(n => !/notice of cancellation|arbitration|acknowledg|senior citizen|authorization|autopay|utility/i.test(n) || names.length === 1).forEach(n => { const d = docTypeOf(n); if (d && !types.includes(d)) types.push(d); });
   if (!types.length && /Change Order Amount|Revised Contract/.test(keys)) types.push(DOCT[0]);
   return types;
 }
