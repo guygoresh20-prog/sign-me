@@ -1890,7 +1890,7 @@ async function toJpeg(src, max, enhance) {
 /* ---------- job-site videos and recordings: processed on THIS computer (the video itself is never uploaded) ---------- */
 const MED_LIMIT = { minutes: 20, files: 6, frames: 48 };
 const MED = { list: [], worker: null, wq: new Map(), wid: 0 };
-const medFp = f => 'v2:' + f.name + '|' + f.size + '|' + f.lastModified;
+const medFp = f => 'v3:' + f.name + '|' + f.size + '|' + f.lastModified;
 const mmss = t => { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 /** Speech-to-text runs in a background worker (Whisper, open model, in the browser): the screen never freezes. */
 function medWorker() {
@@ -1953,27 +1953,37 @@ async function medAudio(m, f) {
   return segs;
 }
 function medSeek(v, t) { return new Promise((ok, no) => { const to = setTimeout(() => no(new Error('seek')), 8000); v.onseeked = () => { clearTimeout(to); ok(); }; v.currentTime = Math.min(Math.max(0, t), Math.max(0, v.duration - 0.05)); }); }
-/** Key moments: scene changes, the moments the speaker points ("this", "here"), and at least one picture every 20 seconds. */
+/** Key moments: scene changes, the moments the speaker points ("this", "here"), and at least one picture every 8 seconds.
+ *  The video is played through once (fast, muted) instead of jumping around in it: jumping gives wrong pictures in some phone and recorder files. */
 async function medFrames(m, v, cap) {
-  const dur = v.duration, step = Math.max(1, dur / 400), sm = document.createElement('canvas'); sm.width = 48; sm.height = 27; const sx = sm.getContext('2d', { willReadFrequently: true });
-  let prev = null; const cand = [];
-  for (let t = 0.3; t < dur; t += step) {
-    if (m.cancel) throw new Error('Stopped.');
-    await medSeek(v, t); sx.drawImage(v, 0, 0, 48, 27); const d = sx.getImageData(0, 0, 48, 27).data, g = new Uint8Array(48 * 27);
+  const dur = v.duration, step = Math.max(0.5, dur / 500), sm = document.createElement('canvas'); sm.width = 48; sm.height = 27; const sx = sm.getContext('2d', { willReadFrequently: true });
+  const c = document.createElement('canvas'), cx = c.getContext('2d');
+  const deic = (m.segs || []).filter(sg => DEICTIC.test(sg[2])).map(sg => ({ t: (sg[0] + sg[1]) / 2, why: 'pointing: “' + sg[2].slice(0, 30) + '”' }));
+  let prev = null, next = 0, lastKeep = -99; const kept = [];
+  const grab = (t) => {
+    sx.drawImage(v, 0, 0, 48, 27); const d = sx.getImageData(0, 0, 48, 27).data, g = new Uint8Array(48 * 27);
     for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
     let diff = 0; if (prev) { for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - prev[i]); diff /= g.length; } prev = g;
-    cand.push({ t, diff }); m.pf = t / dur; medShow();
-  }
-  const pick = new Map(), add = (t, why, score) => { const k = Math.round(t); for (const [kk] of pick) if (Math.abs(kk - k) < 3) { const o = pick.get(kk); if (score > o.score) pick.set(kk, { t, why, score }); return; } pick.set(k, { t, why, score }); };
-  add(cand[0] ? cand[0].t : 0.3, 'start', 5);
-  (m.segs || []).forEach(s => { if (DEICTIC.test(s[2])) add(Math.min(dur - 0.1, (s[0] + s[1]) / 2), 'pointing: “' + s[2].slice(0, 30) + '”', 10); });
-  cand.filter(c => c.diff > 14).sort((a, b) => b.diff - a.diff).slice(0, cap).forEach(c => add(c.t + Math.min(1, step), 'scene change', 3 + c.diff / 20));
-  for (let t = 4; t < dur; t += 8) if (![...pick.values()].some(p => Math.abs(p.t - t) < 3.5)) add(t, 'coverage', 1);
-  let all = [...pick.values()].sort((a, b) => b.score - a.score).slice(0, cap).sort((a, b) => a.t - b.t);
-  const out = [], c = document.createElement('canvas');
-  for (const p of all) { if (m.cancel) throw new Error('Stopped.'); await medSeek(v, p.t); const s = Math.min(1, 768 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s);
-    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); out.push({ t: Math.round(p.t * 10) / 10, why: p.why, img: c.toDataURL('image/jpeg', 0.72) }); }
-  return out;
+    let why = '', score = 0; const dk = deic.find(x => !x.done && t >= x.t);
+    if (!kept.length) { why = 'start'; score = 5; } else if (diff > 14) { why = 'scene change'; score = 3 + diff / 20; }
+    if (dk) { dk.done = 1; why = dk.why; score = 10; }
+    if (!why && t - lastKeep >= 8) { why = 'coverage'; score = 1; }
+    if (why) { const s = Math.min(1, 768 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s); cx.drawImage(v, 0, 0, c.width, c.height);
+      kept.push({ t: Math.round(t * 10) / 10, why, score, img: c.toDataURL('image/jpeg', 0.72) }); lastKeep = t; }
+    m.pf = Math.min(1, t / dur); medShow();
+  };
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+    v.muted = true; v.playbackRate = Math.min(8, Math.max(1, dur / 20)); v.currentTime = 0;
+    await new Promise((ok, no) => {
+      let last = performance.now(); const wd = setInterval(() => { if (m.cancel) { clearInterval(wd); v.pause(); no(new Error('Stopped.')); } else if (!document.hidden && performance.now() - last > 15000) { clearInterval(wd); v.pause(); no(new Error('The video stopped playing while being analyzed.')); } }, 1000);
+      const onf = (now, meta) => { last = performance.now(); const t = meta.mediaTime; if (t >= next) { next = t + step; try { grab(t); } catch (e) { } } if (!v.ended && !v.paused) v.requestVideoFrameCallback(onf); };
+      v.requestVideoFrameCallback(onf); v.onended = () => { clearInterval(wd); ok(); }; v.onerror = () => { clearInterval(wd); no(new Error('The video could not be played on this computer.')); };
+      v.play().catch(e => { clearInterval(wd); no(e); });
+    });
+  } else { for (let t = 0.3; t < dur; t += step) { if (m.cancel) throw new Error('Stopped.'); await medSeek(v, t); grab(t); } }
+  const pick = [];
+  kept.slice().sort((a, b) => b.score - a.score).forEach(k => { if (pick.length < cap && !pick.some(p => Math.abs(p.t - k.t) < 2.5)) pick.push(k); });
+  return pick.sort((a, b) => a.t - b.t).map(k => ({ t: k.t, why: k.why, img: k.img }));
 }
 async function medProcess(m) {
   const f = m.file; m.st = 'work'; medShow();
@@ -2166,6 +2176,7 @@ function siteHtml(x, w) {
     ${auto.length ? `<details class="ckD" open><summary>Used to make the scope specific to this job (${auto.length})</summary>${auto.map(r => line(r, 'ok')).join('')}</details>` : ''}
     ${(S2.unclear || []).length ? `<details class="ckD" open><summary>Unclear in the video (${S2.unclear.length})</summary>${S2.unclear.map(u => `<div class="siteF ask">${esc(u.text)}<br>${srcChips(u.src)}</div>`).join('')}</details>` : ''}
     ${info.length || (S2.seen || []).length ? `<details class="ckD"><summary>Seen on site — for your information, not added (${info.length + (S2.seen || []).length})</summary>${info.map(r => line(r, 'info')).join('')}${(S2.seen || []).map(v => `<div class="siteF info">${esc(v.text)}<br>${srcChips(v.src)}</div>`).join('')}</details>` : ''}
+    ${MED.list.some(m => m.st === 'done' && m.segs.length) ? `<details class="ckD"><summary>What was said (transcript — check names and numbers)</summary>${MED.list.filter(m => m.st === 'done').map((m, i) => `<div style="font-size:13px;margin:4px 0"><b>${esc(m.name)}</b>${m.segs.map(sg => `<div><span class="src" data-jump="${i + 1}|${mmss(sg[0])}">${mmss(sg[0])}</span> ${esc(sg[2])}</div>`).join('')}</div>`).join('')}</details>` : ''}
     ${ls ? `<details class="ckD"><summary>Where each line comes from (internal — never printed)</summary>${ls}</details>` : ''}
     ${kbu ? `<details class="ckD"><summary>How the company standards were applied</summary><ul>${kbu}</ul></details>` : ''}`;
 }
