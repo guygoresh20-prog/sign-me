@@ -95,7 +95,7 @@
     <div class="who">For <select id="activeSel"></select></div>
     <div class="row" id="tools">
       <button class="btn tool" data-t="block">Sign + Name + Date</button><button class="btn tool" data-t="sig">Signature</button><button class="btn tool" data-t="ini">Initials</button>
-      <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button><button class="btn tool" data-t="para">Long text</button>
+      <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button><button class="btn tool" data-t="para">Long text</button><button class="btn tool" data-t="chk">☑ Checkbox</button><button class="btn" id="undoBtn" title="Undo (Ctrl+Z)" disabled>↶</button><button class="btn" id="redoBtn" title="Redo (Ctrl+Y)" disabled>↷</button>
     </div>
     <div class="grow"></div>
     <button class="btn aibtn" id="aiBtn" title="Tell the AI what you need in plain words">✨ AI Assistant</button><button class="btn" id="autoBtn" title="Find blanks like Name, Address, Signature and place the fields">Auto-place fields</button><button class="btn" id="saveTplBtn">Save as template</button>
@@ -249,6 +249,11 @@
   <div class="row"><h2 class="grow" id="pvT" style="margin:0"></h2><button class="btn" id="pvX">Close</button></div>
   <div id="pvB" style="max-height:75vh;overflow:auto;margin-top:12px;background:#eef1f2;padding:10px;border-radius:10px"></div>
 </div></div>
+<div class="mask" id="chkM"><div class="modal" role="dialog" aria-modal="true" style="max-width:640px">
+  <h2 style="margin:0 0 4px">Check before sending</h2><p class="muted" style="margin:0 0 10px;font-size:14px">This is what goes out. If something is wrong, go back and fix it.</p>
+  <div id="chkB" style="font-size:14px"></div>
+  <div class="acts"><button class="btn" id="chkNo">Back to editing</button><button class="btn pri" id="chkGo">Everything is correct — send</button></div>
+</div></div>
 <div class="mask" id="sentM"><div class="modal" role="dialog" aria-modal="true">
   <h2>Sent</h2><p class="sub" id="sentSub"></p><div id="sentLinks"></div>
   <div class="acts"><button class="btn pri" id="sentOk">Done</button></div>
@@ -333,8 +338,11 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 const GS = (() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const COLORS = ['#0f8b8d', '#b7791f', '#6b46c1', '#c53030', '#2b6cb0', '#2f855a'];
-  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text' };
-  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150] };
+  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text', chk: 'Checkbox' };
+  /** A tick mark drawn with lines (no font needed), inside the box. */
+  function drawTick(pg, f) { const { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, s = Math.min(w, h), ox = x + (w - s) / 2, oy = y + (h - s) / 2, c = PDFLib.rgb(.07, .08, .1), t = Math.max(1, s * .12);
+    pg.drawLine({ start: { x: ox + s * .18, y: oy + s * .52 }, end: { x: ox + s * .42, y: oy + s * .22 }, thickness: t, color: c }); pg.drawLine({ start: { x: ox + s * .42, y: oy + s * .22 }, end: { x: ox + s * .85, y: oy + s * .82 }, thickness: t, color: c }); }
+  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150], chk: [16, 16] };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200); };
   const API_URL = 'https://script.google.com/macros/s/AKfycbwQKsfRUqiIpowi5rUJz_9xnnr7vlaP10idLDWMLqV1qqf-iBNzuwSslwOzoNSVNADt/exec';
@@ -549,6 +557,7 @@ const GS = (() => {
       if (f.img) {   // a signature already applied before sending (e.g. the company's saved signature): burned in, not signed again
         const pg = pages[f.page]; if (!pg) continue; const im = await doc.embedPng(f.img), { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, k = Math.min(w / im.width, h / im.height);
         pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k }); continue; }
+      if (f.type === 'chk') { if (f.value === 'X') { if (pages[f.page]) drawTick(pages[f.page], f); } else keep.push(f); continue; }   // ticked by the sender: printed; empty: the signer may tick it
       const fixed = (f.type === 'text' || f.type === 'para') && String(f.value || '').trim();
       if (!fixed) { keep.push(f); continue; }
       const pg = pages[f.page]; if (!pg) continue;
@@ -592,7 +601,8 @@ const GS = (() => {
         const src = f.type === 'sig' ? s.sig : s.ini; if (!src) continue;
         const im = await emb(src), k = Math.min(w / im.width, h / im.height);
         pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k });
-      } else if (f.value) drawField(pg, f, f.value, hv, ink);
+      } else if (f.type === 'chk') { if (f.value === 'X') drawTick(pg, f); }
+      else if (f.value) drawField(pg, f, f.value, hv, ink);
     }
     pages.forEach((pg, i) => pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }));
     let cp = doc.addPage([612, 792]), cy = 736;
@@ -947,7 +957,8 @@ function renderFields() {
     } else if (coSide(f) && S.co && S.co.mode !== 'esign') { const r = coRep();
       body = S.co.mode === 'rep' && r ? (f.type === 'sig' || f.type === 'ini' ? ((f.type === 'sig' ? r.sig : r.ini) ? `<img src="${f.type === 'sig' ? r.sig : r.ini}" style="max-width:100%;max-height:100%;object-fit:contain;display:block;margin:auto">` : '<div class="ph">No saved initials</div>') : `<div class="ph val" style="text-align:left">${esc(f.type === 'date' ? today() : r.name)}</div>`) : '<div class="ph">Blank — on paper</div>';
       d.classList.add('cofield');
-    } else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
+    } else if (f.type === 'chk') body = `<div class="ph" data-tick title="Click to tick now, or leave empty for the signer" style="cursor:pointer;font-weight:700;justify-content:center;border:1.5px solid #333;background:#fff">${f.value === 'X' ? '✓' : ''}</div>`;
+    else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
     const lbl = isTxt(f) && f.key ? f.key : LABEL[f.type];
     if (f.review) d.classList.add('rev');
     const opts = S.signers.map((x, i) => `<option value="${i}" ${i === f.signer && !f.review ? 'selected' : ''}>${esc(sName(i))}</option>`).join('');
@@ -956,6 +967,7 @@ function renderFields() {
     if (S.sel === f.id && isTxt(f)) editBox(f, d, pg);
   }
   if (typeof draftSoon === 'function') draftSoon();
+  if (typeof histSnap === 'function') histSnap();
 }
 /** Text editing box + small settings bar for the selected text field. */
 function editBox(f, d, pg) {
@@ -1135,6 +1147,8 @@ $('#sendBtn').onclick = async () => {
   const bad = S.fields.find(f => f._over);
   if (bad) { toast('A text box does not fit. Make it bigger, choose a smaller size, or tick "Continue on extra page".'); S.sel = bad.id; renderFields(); $(`.f[data-id="${bad.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const co = $('#company').value;
+  // last look before anything leaves: company, sender, recipients, documents, money, company side
+  if (!(await sendCheck(co, keepS, fin))) return;
   const b = $('#sendBtn'); b.disabled = true; b.textContent = 'Preparing…';
   try {
     const prep = await preparePdf(S.bytes, fin.fields, $('#title').value.trim() || S.name);
@@ -1151,6 +1165,49 @@ $('#sendBtn').onclick = async () => {
   b.disabled = false; b.textContent = 'Send for signature';
 };
 $('#sentOk').onclick = () => $('#sentM').classList.remove('show');
+
+/* ---------- Undo / Redo: every change to the fields is a step (add, move, resize, delete, text, signer) ---------- */
+const HIST = { list: [], at: -1, busy: false, doc: null };
+const histKey = () => JSON.stringify(S.fields.map(({ _over, ...f }) => f));
+function histSnap() {
+  if (HIST.busy || !S.bytes) return;
+  if (HIST.doc !== S.bytes) { HIST.doc = S.bytes; HIST.list = []; HIST.at = -1; }   // a new document starts a new history
+  const k = histKey(); if (HIST.list[HIST.at] === k) return;
+  HIST.list = HIST.list.slice(0, HIST.at + 1); HIST.list.push(k); if (HIST.list.length > 100) HIST.list.shift(); HIST.at = HIST.list.length - 1; histBtns();
+}
+function histBtns() { $('#undoBtn').disabled = HIST.at <= 0; $('#redoBtn').disabled = HIST.at >= HIST.list.length - 1; }
+function histGo(d) {
+  const n = HIST.at + d; if (n < 0 || n >= HIST.list.length) return; HIST.at = n; HIST.busy = true;
+  S.fields = JSON.parse(HIST.list[n]); S.nextF = S.fields.reduce((m, f) => Math.max(m, f.id), 0) + 1; S.sel = null;
+  S.fields.forEach(f => { if (f.key && isTxt(f)) S.info[f.key] = f.value || ''; });
+  renderInfo(); renderFields(); HIST.busy = false; histBtns(); toast(d < 0 ? 'Undone' : 'Redone');
+}
+$('#vNew').addEventListener('click', e => { const t = e.target.closest('[data-tick]'); if (!t) return; const f = S.fields.find(x => x.id == t.closest('.f').dataset.id); if (!f) return; f.value = f.value === 'X' ? '' : 'X'; renderFields(); });
+$('#undoBtn').onclick = () => histGo(-1); $('#redoBtn').onclick = () => histGo(1);
+document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || $('#vNew').hidden) return; const t = e.target; if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
+  const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); histGo(-1); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); histGo(1); } });
+
+
+/** One summary before sending. Resolves true only when the employee confirms. */
+function sendCheck(co, keepS, fin) {
+  const ci = COINFO[co] || {}, reply = ci.email || '';
+  if (!reply) { toast('No client email is set for ' + co + '. Add it in Team → Company profile.'); return Promise.resolve(false); }
+  const docs = (S.parts && S.parts.length ? S.parts.map(p => p.name) : [$('#title').value.trim() || S.name]);
+  const money = ['Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Rent Amount', 'Security Deposit'].filter(k => String(S.info[k] || '').trim()).map(k => [k, S.info[k]]);
+  const row = (k, v) => `<div style="display:grid;grid-template-columns:150px 1fr;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)"><b>${esc(k)}</b><div>${v}</div></div>`;
+  const prop = [S.info['Property Address'], S.info['City, State, ZIP']].filter(Boolean).join(', ');
+  const warn = []; if (!$('#calcWarn').hidden) warn.push($('#calcWarn').textContent);
+  const rv = S.fields.filter(f => f.review).length; if (rv) warn.push(rv + ' field(s) still need a signer.');
+  const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
+  $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
+    row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} &lt;${esc(S.signers[i].email)}&gt; <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
+    row('Documents', docs.map(esc).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
+    row('Company side', coMode) + row('Subject', esc($('#subj').value || '(automatic)')) +
+    (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '');
+  $('#chkM').classList.add('show');
+  return new Promise(res => { $('#chkGo').onclick = () => { $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { $('#chkM').classList.remove('show'); res(false); }; });
+}
+
 
 /* ---------- Company side: profile fields, saved company signature, preview / print / download, drafts ---------- */
 const CO_KEYS = ['Company Name', 'Company Representative', 'Representative Title', 'Company License', 'Company Address', 'Company Phone', 'Company Email'];
@@ -1279,7 +1336,9 @@ document.addEventListener('click', async e => {
 
 /* documents */
 const fmt = t => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-let DOCS = null;
+let DOCS = null; const DOCQ = { q: '', st: '' };
+document.addEventListener('input', e => { if (e.target.id === 'docQ') { DOCQ.q = e.target.value; clearTimeout(DOCQ.t); DOCQ.t = setTimeout(() => { const pos = e.target.selectionStart; showDocs(DOCS || []); const i = $('#docQ'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 150); } });
+document.addEventListener('change', e => { if (e.target.id === 'docSt') { DOCQ.st = e.target.value; showDocs(DOCS || []); } });
 async function loadDocs() {
   const v = $('#vDocs');
   if (DOCS) showDocs(DOCS); else v.innerHTML = '<div class="loading">Loading…</div>';   // last list at once, fresh one a moment later
@@ -1290,7 +1349,10 @@ function showDocs(list) {
   const v = $('#vDocs');
   try {
     if (!list.length) { v.innerHTML = '<div id="draftBox" class="panel" style="margin-bottom:12px"></div><div class="empty">Nothing sent yet.</div>'; renderDrafts(); return; }
-    v.innerHTML = '<div id="draftBox" class="panel" style="margin-bottom:12px"></div>' + list.map(d => `<div class="doc" data-id="${esc(d.id)}">
+    const q = (DOCQ.q || '').toLowerCase(), st = DOCQ.st || '';
+    const hay = d => [d.id, d.title, d.company, ...(d.signers || []).flatMap(s => [s.name, s.email])].join(' ').toLowerCase();
+    const shown = list.filter(d => (!q || hay(d).includes(q)) && (!st || (st === 'sent' ? d.status === 'sent' : st === 'part' ? d.status === 'sent' && (d.signers || []).some(s => s.status === 'signed') : d.status === st)));
+    v.innerHTML = `<div id="draftBox" class="panel" style="margin-bottom:12px"></div><div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><input class="inp grow" id="docQ" placeholder="Search by customer, email, title or Doc ID" value="${esc(DOCQ.q || '')}" style="min-width:220px"><select class="inp" id="docSt" style="width:auto">${[['', 'All'], ['sent', 'Out for signature'], ['part', 'Partly signed'], ['finalizing', 'Finalizing'], ['completed', 'Completed'], ['voided', 'Voided']].map(([v, l]) => `<option value="${v}" ${v === st ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="muted" style="font-size:13px">${shown.length} of ${list.length}</span></div>` + (shown.length ? '' : '<div class="empty">No document matches.</div>') + shown.map(d => `<div class="doc" data-id="${esc(d.id)}">
       <div class="row"><h4 class="grow">${esc(d.title)}</h4><span class="pill ${esc(d.status)}">${esc(d.status === 'sent' ? 'out for signature' : d.status)}</span></div>
       <div class="meta">${esc(d.company || '')} · ${esc(d.id)} · sent ${esc(fmt(d.created))}${OWNER && d.sender ? ' by ' + esc(d.sender) : ''}${d.completedAt ? ' · completed ' + esc(fmt(d.completedAt)) : ''}</div>
       ${d.signers.map((s, i) => `<div class="sg"><div>${esc(s.name)}<small>${esc(s.email)} · ${s.status === 'signed' ? 'signed ' + esc(fmt(s.signedAt)) : s.viewedAt ? 'opened ' + esc(fmt(s.viewedAt)) : esc(s.status)}</small></div>

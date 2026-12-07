@@ -114,8 +114,11 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 const GS = (() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const COLORS = ['#0f8b8d', '#b7791f', '#6b46c1', '#c53030', '#2b6cb0', '#2f855a'];
-  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text' };
-  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150] };
+  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text', chk: 'Checkbox' };
+  /** A tick mark drawn with lines (no font needed), inside the box. */
+  function drawTick(pg, f) { const { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, s = Math.min(w, h), ox = x + (w - s) / 2, oy = y + (h - s) / 2, c = PDFLib.rgb(.07, .08, .1), t = Math.max(1, s * .12);
+    pg.drawLine({ start: { x: ox + s * .18, y: oy + s * .52 }, end: { x: ox + s * .42, y: oy + s * .22 }, thickness: t, color: c }); pg.drawLine({ start: { x: ox + s * .42, y: oy + s * .22 }, end: { x: ox + s * .85, y: oy + s * .82 }, thickness: t, color: c }); }
+  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150], chk: [16, 16] };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200); };
   const API_URL = 'https://script.google.com/macros/s/AKfycbwQKsfRUqiIpowi5rUJz_9xnnr7vlaP10idLDWMLqV1qqf-iBNzuwSslwOzoNSVNADt/exec';
@@ -327,6 +330,10 @@ const GS = (() => {
     const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold), ink = rgb(.07, .08, .1);
     const pages = doc.getPages(), keep = [], overflow = [], extra = [];
     for (const f of fields) {
+      if (f.img) {   // a signature already applied before sending (e.g. the company's saved signature): burned in, not signed again
+        const pg = pages[f.page]; if (!pg) continue; const im = await doc.embedPng(f.img), { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, k = Math.min(w / im.width, h / im.height);
+        pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k }); continue; }
+      if (f.type === 'chk') { if (f.value === 'X') { if (pages[f.page]) drawTick(pages[f.page], f); } else keep.push(f); continue; }   // ticked by the sender: printed; empty: the signer may tick it
       const fixed = (f.type === 'text' || f.type === 'para') && String(f.value || '').trim();
       if (!fixed) { keep.push(f); continue; }
       const pg = pages[f.page]; if (!pg) continue;
@@ -370,7 +377,8 @@ const GS = (() => {
         const src = f.type === 'sig' ? s.sig : s.ini; if (!src) continue;
         const im = await emb(src), k = Math.min(w / im.width, h / im.height);
         pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k });
-      } else if (f.value) drawField(pg, f, f.value, hv, ink);
+      } else if (f.type === 'chk') { if (f.value === 'X') drawTick(pg, f); }
+      else if (f.value) drawField(pg, f, f.value, hv, ink);
     }
     pages.forEach((pg, i) => pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }));
     let cp = doc.addPage([612, 792]), cy = 736;
@@ -474,7 +482,8 @@ function render() {
       const fz = (Math.min(+f.fs || 11, 12) * 100 / pg.w).toFixed(3) + 'cqw';
       d.innerHTML = f.type === 'para' ? `<textarea style="font-size:${fz}" placeholder="Type here" aria-label="Text">${esc(f.value)}</textarea>`
         : `<input style="font-size:${fontPx(f, pg)}" value="${esc(f.value)}" placeholder="Type here" aria-label="Text">`;
-    } else { d.classList.add('done'); d.innerHTML = `<div class="ph val" style="font-size:${fontPx(f, pg)}">${esc(f.type === 'name' ? D.name : D.today)}</div>`; }
+    } else if (f.type === 'chk') { d.classList.add('done'); d.innerHTML = `<button type="button" data-tick aria-label="Checkbox" aria-pressed="${f.value === 'X'}" style="width:100%;height:100%;border:1.5px solid #333;background:#fff;font:700 ${fontPx(f, pg)} system-ui;line-height:1;padding:0;cursor:pointer">${f.value === 'X' ? '✓' : ''}</button>`; }
+    else { d.classList.add('done'); d.innerHTML = `<div class="ph val" style="font-size:${fontPx(f, pg)}">${esc(f.type === 'name' ? D.name : D.today)}</div>`; }
     pg.ov.append(d);
   }
   const need = mine().filter(f => f.type === 'sig' || f.type === 'ini'), done = need.filter(f => f.done).length;
@@ -482,6 +491,7 @@ function render() {
 }
 main.addEventListener('input', e => { const d = e.target.closest('.f'); if (d && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) { const f = D.fields.find(x => x.id == d.dataset.id); f.value = e.target.value; } });
 main.addEventListener('click', async e => {
+  const tk = e.target.closest('[data-tick]'); if (tk) { const f = D.fields.find(x => x.id == tk.closest('.f').dataset.id); if (f && f.signer === D.me) { f.value = f.value === 'X' ? '' : 'X'; render(); } return; }
   if (!e.target.closest('[data-sign]')) return;
   const f = D.fields.find(x => x.id == e.target.closest('.f').dataset.id); if (!f || f.signer !== D.me) return;
   if (f.done) { f.done = false; render(); return; }
@@ -507,7 +517,7 @@ $('#finGo').onclick = async () => {
   if (!$('#ok').checked) { toast('Please tick the box to agree to sign electronically'); return; }
   const b = $('#finGo'); b.disabled = true; b.textContent = 'Signing…';
   try {
-    const values = {}; mine().filter(f => f.type === 'text' || f.type === 'para').forEach(f => values[f.id] = f.value || '');
+    const values = {}; mine().filter(f => f.type === 'text' || f.type === 'para' || f.type === 'chk').forEach(f => values[f.id] = f.value || '');
     const r = await run('signerSubmit', TOKEN, sess, { consent: true, sig: mine().some(f => f.type === 'sig') ? sig : null, ini: mine().some(f => f.type === 'ini') ? ini : null, sigMethod, iniMethod, values }, UA);
     $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = '';
     if (r.allDone) {

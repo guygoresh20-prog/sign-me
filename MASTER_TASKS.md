@@ -1,0 +1,126 @@
+# Sign Me — MASTER_TASKS.md (permanent source of truth)
+
+**Rules.** Every new instruction is an addition, not a replacement, unless Guy says so. Read this file before starting work; update it before ending a session. Nothing is "DONE" without a test.
+
+**Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
+**Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
+
+**Current version:** backend Apps Script deployment v30 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
+
+## Sources recovered
+| Src | File / message | Date |
+|---|---|---|
+| S1 | "Complete Application Upgrade & Master Development Instructions" (workflow steps 1–11, tests 1–17) | Dec 4 |
+| S2 | "Master Requirements, Full Application Audit & Final Upgrade" (workflows A–C, tests 1–18) | Dec 4 |
+| S3 | "Critical Missing Feature — Automatic Field Detection, Placement & Population" | Dec 4 |
+| S4 | "Complete Master Development Instructions — PDF corrections" (workflows A–C, tests 1–24, P0/P1/P2 lists) | Dec 4 |
+| S5 | "V14 Complete Master Development Instructions" (sections 1–68) | Dec 5 |
+| S6 | "Critical P0 Bug — Intelligent Signer Role Recognition" (tests A–F) | Dec 5 |
+| S7 | "Cook Me a Printed Contract + Company Knowledge Base" (tests A–J) | Dec 5 |
+| S8 | "Smart Automatic Email Message Generation" (sent twice) | Dec 6 |
+| S9 | "Complete Professional Employee Training Video" | Dec 6 |
+| S10 | "V16 Critical Stabilization and Performance Correction" | Dec 6 18:30 |
+| S11 | "Complete System Optimization … and Official Employee Training Program" (77 sections) | Dec 6 21:38 |
+| S12 | "Document Preview, Printing and Company Signature Automation" | Dec 6 21:40 |
+| S13 | "Complete Retroactive Audit, Requirement Recovery" | Dec 6 21:55 |
+| S14 | Chat messages (Hebrew): lead upload/mic, AI drafter, Drive import, signing logic photos, preview/print + company signature, master task file | Dec 4–6 |
+| **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
+
+---
+
+## P0 — Critical
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-001 | S1,S4,S5§54-55,memory | Clients must never see the behind-the-scenes Google account as sender. Emails use company name + company Reply-To | **PARTIAL / BLOCKED** | Code.gs `send_`, `reply_` | Display name and Reply-To are correct, but the actual From address is still the storage account. Needs Gmail "Send mail as" aliases for each company address + Gmail permission. **BLOCKED on Guy** (verification codes arrive in each company inbox; OAuth consent). Fallback to the storage address for Reply-To removed in v30. | t3 mails: name + replyTo correct |
+| R-002 | S4,S5§52,S1 T10 | Signing without mandatory verification code (optional code toggle) | DONE | Sign.html, `vfy` | — | t3, t21 sign without code |
+| R-003 | S5§61,S11§32 | Security audit: tokens, permissions, sessions, rate limits, owner-only admin | PARTIAL | Code.gs | Full review pending (R-090) | login lockout exists (8 tries) |
+| R-004 | S5§62,S12§6 | Audit records: document events, signer auth, consent, device, hashes; company signature use | DONE | envelope events, certificate page, use log | — | t23 audit shows "Company signature applied" |
+| R-005 | A6,S10 | Signer cannot change sender-filled values | DONE | Sign.html + signerSubmit (v24) | — | t3 |
+| R-006 | S5§50,S11§26,S1 T6 | Deterministic money: original, change, revised, paid, balance; test 17,366 − 16,366 = 1,000, paid 1,000, balance 0 | DONE | Admin `calcMoney` | — | t24: screen 1,000.00 / 0.00; final PDF shows 17,366.00, -16,366.00, 1,000.00, 1,000.00, 0.00; wrong balance typed by hand is flagged |
+| R-007 | S6 | Signer roles never default to customer; company/contractor areas never given to customer; ambiguous → review (red) | DONE | `assignRoles`, review flag | — | t20 roles; earlier S6 tests |
+| R-008 | S12§6 | Saved company signature only for allowed users; owner controls; never auto-sign customer/tenant | DONE | coProfileList/repCheck_ | — | t23 |
+| R-009 | S12§6 | Change after signature application invalidates it | DONE (by design) | applied only at Preview/Print/Send time | — | t23 |
+| R-010 | S10§1,S5§4-19,S11§3-5 | Speed: measured, cached, no lag | PARTIAL | caches, prefetch, cached JSON | Apps Script floor ~0.9 s per call; editor 60 FPS drag not yet measured (R-141) | tplList 1.4–2.8 s→0.85–1.1 s; repeat package open 0.5 s, 0 calls |
+| R-011 | S11§6 | No cross-company leaks; selected company controls sending | DONE | company select; sending refused when the company has no client email (v30) | — | t23 check screen shows company + reply-to |
+
+## P1 — Core workflows
+| ID | Src | Requirement | Status | Where | Remaining | Test |
+|---|---|---|---|---|---|---|
+| R-020 | S4,S5§3 | Login screen, placeholder @goresh, sign-in every open | DONE | Admin login | — | earlier sessions |
+| R-021 | S1,S2,S5§20 | Three company workspaces (logos, emails, templates, packages, KB) | DONE | companies_, logos | — | t15–t20 |
+| R-022 | S5§24,S3 | Customer information first; shared across documents | DONE | `#infoF`, syncKey | — | t3, t21 |
+| R-023 | S3,S5§25-33 | Auto field detection, placement, population, signer assignment (incl. scanned pages via AI) | DONE | autoDetect, aiPage | Re-run S3 acceptance test in final regression | t15–t17 |
+| R-024 | S3§10,S5§33 | Save approved template configurations; reuse for next customer | DONE | tplSave/tplUpdate | — | t3, earlier |
+| R-025 | S5§34-35,S1 T3 | Packages: select several, order, save, reuse | DONE | TPL.picked, pkgSave | Preview of package = Preview button | t21 |
+| R-026 | S5§36-42,S4 | Long text: lines alignment, baseline, fit, overflow, continuation page, ADF | DONE | textHtml, preparePdf `cont` | — | t3 (lines), t21 (ADF) |
+| R-027 | S5§43,S4 | One rendering engine for screen and PDF | DONE | Common drawField | — | t3 final PDF |
+| R-028 | S5§51,S6 | Multiple signers, roles, signing order | DONE | `seq`, roles | — | t20 |
+| R-029 | S5§56,S8 | Automatic email message per document type, editable, company branding, subject | DONE | DOCT/autoMsg | — | t3 subject "Change Order for Your Review" |
+| R-030 | S5§57,S11§31 | Pre-send quality check: company, sender, recipients, documents, amounts, signers, dates | DONE | "Check before sending" screen | — | t3, t21, t23, t25 go through it |
+| R-031 | S5§58 | Undo / Redo in the editor | DONE | ↶ ↷ buttons, Ctrl+Z / Ctrl+Y, 100 steps | — | t25: add→undo→redo→delete→Ctrl+Z |
+| R-032 | S5§59,S12 | Draft saving (auto, no lag) + reopen | DONE | drafts in browser storage | Drafts live on one computer (documented) | t23 |
+| R-033 | S5§60,S11§29 | Document history: status, remind, resend, void, download, search, filters (300 latest) | DONE | Documents tab | "Duplicate" deliberately not built: a sent PDF holds the previous customer's data — use the template or package again instead | t25 search/filter |
+| R-034 | S11§11 | Checkbox field type | DONE | ☑ Checkbox tool; sender ticks now or signer ticks | — | t25: both ticks in the signed PDF |
+| R-035 | S12§1-2 | Preview / Print / Download PDF without sending; package as one PDF | DONE | Preview modal | — | t23 + live |
+| R-036 | S12§3-5,§7 | Company profile + representatives + auto company fields + saved signature/initials + replace/blank/e-sign | DONE | Team → Company profile | Guy enters real details (R-200) | t23 |
+| R-037 | S5§53,S11§30 | Mobile signing | UNTESTED | Sign.html responsive | Test on phone viewport (R-142) | — |
+| R-038 | S5§63 | Reliability / error handling (clear errors, retries) | PARTIAL | run() errors | Review in R-090 | — |
+| R-039 | S5§64,S13§6 | Preserve accounts, templates, packages, KB, documents | DONE so far | backups Code_v*.gs, Admin_v*.html | Continue | — |
+| R-040 | A1-A3, S14 | Lead box upload/drag/mic; AI document drafter | DONE | v21-v22 | — | t18, t19 |
+| R-041 | S14 | Drive import of clean documents per company; signing logic from signed examples | DONE | v23 | — | template audit |
+| R-042 | S12§2 | Printing/downloading never marks a document as signed | DONE | no record created | — | t23 |
+
+## P2 — Intelligence and automation
+| ID | Src | Requirement | Status | Where | Remaining | Test |
+|---|---|---|---|---|---|---|
+| R-060 | S7,S10§3-7,S11§14-22 | Cook: intelligent reading, per-product knowledge, professional writing, no invented obligations, no AI notes in contract | DONE (quality limited by KB) | cookRun | Wording depends on approved standards (R-064) | 5 fictional contracts, real AI |
+| R-061 | S10§9,S11§15 | Cook simple steps, inline uncertain values, approval next to the button | DONE | cookShow | — | t21 |
+| R-062 | S10§10,S11§23 | Recommend package / template automatically | DONE | ckChoices | — | t21 (financed) |
+| R-063 | S10§11,S11§24 | Scope lands in contract description box or ADF; verified in PDF | DONE | ckUse | — | t21 signed PDF |
+| R-064 | S10§5,S11§18-20 | KB audit + approval of 45 master scope sheets | **BLOCKED** | KB | Guy approves (or tells me to) | audit: 57 records, 1 approved |
+| R-065 | S11§17 | Missing standards: Decks, Doors, Termite | NOT STARTED | KB | Draft records for approval | — |
+| R-066 | S10§12 | Cook faster (fewer AI calls) without losing checks | PARTIAL | cookRun cache | Evaluate single AI call | 11–26 s |
+| R-067 | S10§8 | Handwriting: preprocessing, original kept, missing ADF flagged, >8 pages | DONE | toJpeg enhance, 30 pages | — | t22 |
+| R-068 | S7 tests A–J | Cook test set | PARTIAL | — | Interior paint, flooring, roofing, windows, plumbing, electrical, cancellation, lease still to run (R-143) | 5 done |
+| R-069 | S5§44-49,S2 C | AI assistant, lead card (deterministic first), AI privacy/cost limits | PARTIAL | aiExtract, AI_N limit | Deterministic phone/email/address before AI (R-070) | — |
+| R-070 | S11§8 | Paste lead card: no AI when simple extraction is enough | NOT STARTED | pasteGo | Regex pass first | — |
+| R-071 | S12§3 | Rep profile: license, address, phone per company | DONE | coProfileSave | — | t23 |
+| R-072 | S12§6 | Signature limits per document type / extra approval | NOT STARTED | — | Build after P1 | — |
+| R-073 | Target HIC | Company name area not tagged automatically | NOT STARTED | template | Tag manually | — |
+
+## P3 — Usability
+| ID | Src | Requirement | Status | Remaining |
+|---|---|---|---|---|
+| R-080 | S5§2,S11§1,S10§15 | Keep it simple; no needless buttons | ONGOING | Review toolbar after R-031/R-034 |
+| R-081 | S11§11 | Field editing across zoom/screen sizes accurate | UNTESTED | R-141 |
+| R-082 | S2 | Template categories per company (Goresh rental, construction) | DONE | — |
+
+## P4 — Final verification
+| ID | Requirement | Status |
+|---|---|---|
+| R-090 | Full security + reliability review (S5§61-63, S11§32) | NOT STARTED |
+| R-140 | Money test in every money template | NOT STARTED |
+| R-141 | Editor drag/resize FPS measurement; long-use slowdown check | NOT STARTED |
+| R-142 | Mobile signing test | NOT STARTED |
+| R-143 | Full contract test set S11§34 (17 types) with PDFs checked | PARTIAL |
+| R-144 | All earlier acceptance tests (S1 T1–17, S2 T1–18, S3, S4 T1–24, S6 A–F, S7 A–J) re-run on final version | NOT STARTED |
+| R-145 | Implementation + test report with before/after numbers | PARTIAL |
+
+## P5 — Training video (only after P0–P4)
+| ID | Src | Requirement | Status |
+|---|---|---|---|
+| R-160 | S9,S11§36-78,S12§9,S13§9 | One new MP4, real recording of latest app, all chapters, business logic, all documents, departments, KB masterclass, preview/print/company signature | NOT STARTED |
+| R-161 | S11§37 | Same narrator voice as previous video (Kokoro "af_heart") | NOT STARTED (voice available) |
+| R-162 | S11§75 | Script, SRT, chapter index, transcript, thumbnail, quick guide, coverage checklist, report, version/commit/date | NOT STARTED |
+
+## Needs Guy
+| ID | What | Why |
+|---|---|---|
+| R-200 | Company details + representative signatures (Team → Company profile and signatures) | only the representative may create his signature |
+| R-201 | Approve KB master scope sheets | approval gate is your rule |
+| R-202 | Gmail "Send mail as" for each company address + allow Gmail permission | so the From address is the company, not the storage account (R-001) |
+| R-203 | Resend "V15" instructions if they existed separately | not found |
+
+## Change log
+- 2026-12-06 23:10 — v30: money test, pre-send check, Undo/Redo, Checkbox, Documents search/filter, no storage-account fallback for Reply-To. All harness tests pass (t3, t21–t25).
+- 2026-12-06 22:30 — Full recovery from 12 instruction files + chat; statuses set from code + tests.
