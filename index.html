@@ -807,7 +807,7 @@ async function autoDetect(bytes, onPage) {
       if (fields.some(o => o.y < bottom && top < o.y + o.h && o.x < x1 && x0 < o.x + o.w)) return false;
       fields.push({ page: pn - 1, type: 'para', signer: 0, x: x0, y: top, w: x1 - x0, h: bottom - top, key: 'Project Description', base: bottom, ls: found.map(l => +(l[2] - top).toFixed(2)), lg: +g.toFixed(2), fb: +(found[0][2] - top - 3).toFixed(2) });
       return true; };
-    rows.forEach((r, ri) => {
+    rows.forEach((r, ri) => { if (window.__forceAI && AI.on) return;   // import assistant: let the AI read every page instead of the text rules
       const runs = []; let m; const re = /_{4,}/g; while ((m = re.exec(r.t))) runs.push({ a: m.index, b: m.index + m[0].length });
       // "Label:" followed by a drawn line or empty space
       const re2 = /([A-Za-z][A-Za-z #.'()/&-]{1,40}):(\s*\$?)(?=\S|$)/g;
@@ -853,7 +853,7 @@ async function autoDetect(bytes, onPage) {
     });
     // scanned page (a picture, no text inside the PDF): the AI reads it, then each blank is snapped onto the real printed line
     const textLen = tc.items.reduce((n, it) => n + (it.str || '').trim().length, 0);
-    if ((textLen < 120 || tc.items.filter(it => (it.str || '').trim()).length < 15) && AI.on) { try {
+    if ((window.__forceAI || textLen < 120 || tc.items.filter(it => (it.str || '').trim()).length < 15) && AI.on) { try {
       const r = await run('aiPage', KEY, cv.toDataURL('image/jpeg', 0.72), $('#company').value);
       for (const a of (r.fields || [])) { const type = ['sig', 'ini', 'date', 'text', 'para'].includes(a.type) ? a.type : null; if (!type) continue;
         if (type === 'para') { const y0 = (+a.y0 || 0) * H, y1 = (+a.y1 || 0) * H, xs = Math.max(0, (+a.x0 || 0.1) * W), xe = Math.min(W, (+a.x1 || 0.9) * W); if (!(y1 > y0)) continue;
@@ -1618,7 +1618,13 @@ window.__smx = {
   async open(fileId) { const r = await run('driveRead', KEY, fileId); const b = b64ToBytes(r.b64); reset(); renderSigners(); renderInfo(); await loadDoc(b, r.name.replace(/\.(docx?|pdf)$/i, '') + '.pdf', [], null); this.bytes = b; if (S.autoP) await S.autoP; return { name: r.name, size: b.length, pages: S.pages.length }; },
   async thumb() { return await thumbOf(this.bytes, true); },
   async save(fileId, meta) { const th = await this.thumb(); return await run('tplImportDrive', KEY, { ...meta, fileId, pages: th.pages, thumb: th.url, fields: this.payload() }); },
-  list: () => run('tplList', KEY)
+  list: () => run('tplList', KEY),
+  fields() { return S.fields.map(f => ({ id: f.id, page: f.page, type: f.type, key: f.key || '', role: f.review ? 'review' : (S.signers[f.signer] || {}).role, x: Math.round(f.x * 1000) / 1000, y: Math.round(f.y * 1000) / 1000, w: Math.round(f.w * 1000) / 1000, h: Math.round(f.h * 1000) / 1000 })); },
+  del(ids) { S.fields = S.fields.filter(f => !ids.includes(f.id)); renderFields(); return S.fields.length; },
+  set(id, p) { const f = S.fields.find(x => x.id === id); if (!f) return false; if (p.role) { f.signer = roleIdx(p.role); f.review = false; } ['x', 'y', 'w', 'h', 'type', 'key', 'cur'].forEach(k => { if (p[k] !== undefined) f[k] = p[k]; }); renderSigners(); renderFields(); return true; },
+  add(p) { const f = { id: S.nextF++, page: p.page || 0, type: p.type || 'text', signer: p.role ? roleIdx(p.role) : 0, x: p.x, y: p.y, w: p.w, h: p.h, value: '', fs: 0, key: p.key || '', cur: !!p.cur }; S.fields.push(f); renderSigners(); renderFields(); return f.id; },
+  async text(page) { const pdf = $('#vNew').__pdf, pg = await pdf.getPage(page + 1), vp = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent();
+    return { W: vp.width, H: vp.height, items: tc.items.filter(i => i.str.trim()).map(i => [i.str, Math.round(i.transform[4]) / vp.width, Math.round(vp.height - i.transform[5]) / vp.height, Math.round(i.width) / vp.width]).map(a => [a[0], +a[1].toFixed(3), +a[2].toFixed(3), +a[3].toFixed(3)]) }; }
 };
 /* team */
 let COS = [];
