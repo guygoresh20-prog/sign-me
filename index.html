@@ -75,6 +75,14 @@
 #ckOut h3{margin:14px 0 6px;font-size:15px}.ckU input.inp{border-color:#e0a800;background:#fffbe8}.ckU.ok input.inp{border-color:var(--line);background:#fff}.ckNote{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:12px;color:#8a5a00;margin-top:3px;line-height:1.3}.ckNote label{display:inline-flex;align-items:center;gap:4px;margin-left:6px;font-weight:600;color:#5b4300;white-space:nowrap}.ckNote input[type=checkbox]{width:16px;height:16px;margin:0;padding:0;flex:none}.ckU.ok .ckNote{color:#0f5b52}
 .ckD{margin:8px 0;font-size:14px}.ckD summary{cursor:pointer;color:var(--mute)}.ckD ul{margin:4px 0 6px 18px}.ckOrig{display:flex;flex-direction:column;gap:8px;margin-top:6px}.ckOrig img{width:100%;border:1px solid #ddd;border-radius:6px}
 .ckFoot{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 2px 4px;margin-top:12px;z-index:2}.ckReq{background:#fff8e1;border-radius:6px;padding:6px;margin-top:6px}.ckReq.need{outline:2px solid #d33;background:#fff1f1}#ckErr{color:#b42318;font-size:14px;margin-top:4px}
+
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600}
+.pill.active{background:#dcfce7;color:#166534}.pill.idle{background:#fef3c7;color:#92400e}.pill.offline{background:#f1f5f9;color:#64748b}
+.atbl{width:100%;border-collapse:collapse;font-size:14px}.atbl th{text-align:left;font-weight:600;color:#64748b;font-size:12px;padding:6px 8px;border-bottom:1px solid #e2e8f0;white-space:nowrap}
+.atbl td{padding:7px 8px;border-bottom:1px solid #f1f5f9;white-space:nowrap}.atbl tr.ck{cursor:pointer}.atbl tr.ck:hover td{background:#f8fafc}
+.awrap{overflow-x:auto}.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:8px 0 14px}.kpi{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px}.kpi b{display:block;font-size:20px}.kpi small{color:#64748b}
+.atl{font-size:13px;max-height:320px;overflow:auto;border-left:2px solid #e2e8f0;padding-left:12px}.atl div{padding:3px 0}.atl span{color:#64748b;display:inline-block;width:64px}
+#actNote{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:560px;width:calc(100% - 32px);background:#fff;border:1px solid #e2e8f0;box-shadow:0 10px 30px rgba(0,0,0,.12);border-radius:12px;padding:14px 16px;z-index:60;font-size:14px}
 </style>
 <div class="inst" id="inst" hidden><div>
   <img src="icon-192.png" alt="">
@@ -87,7 +95,7 @@
 <header>
   <div class="r1">
     <div class="brand"><i></i>Sign Me</div>
-    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button><button data-v="kb" id="kbTab" hidden>Knowledge Base</button></div>
+    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button><button data-v="kb" id="kbTab" hidden>Knowledge Base</button><button data-v="act" id="actTab" hidden>Activity</button></div>
     <div class="grow"></div>
     <span class="muted" id="who"></span>
   </div>
@@ -162,6 +170,20 @@
     <div id="cList"></div>
     <div class="srow" style="grid-template-columns:minmax(0,1fr) auto;margin-top:8px"><input class="inp" id="cName" placeholder="Company name"><button class="btn pri" id="cAdd">Add</button></div>
   </div>
+</main>
+<main id="vAct" class="tpls" hidden>
+  <div class="panel">
+    <div class="row" style="align-items:center;margin-bottom:10px"><h3 class="grow" style="margin:0">Team activity</h3><button class="btn" id="acCsv">⬇ CSV</button></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <div class="co" id="acP" style="margin:0"><button data-p="today" class="on">Today</button><button data-p="yest">Yesterday</button><button data-p="week">This week</button><button data-p="month">This month</button><button data-p="lmonth">Last month</button><button data-p="year">This year</button><button data-p="custom">Custom</button></div>
+      <span id="acCustom" hidden><input class="inp" type="date" id="acF" style="width:auto"> – <input class="inp" type="date" id="acT" style="width:auto"></span>
+      <select class="inp" id="acG" style="width:auto"><option value="emp">By employee</option><option value="dept">By department</option><option value="co">By company</option></select></div>
+    <p class="muted" style="margin:6px 0 0;font-size:13px">Counts time in Sign Me only. Idle = no mouse, keyboard or touch for 5 minutes. Several open tabs count once. No keystrokes, passwords or document contents are recorded.</p>
+  </div>
+  <div class="panel"><h3>Right now</h3><div id="acLive"><div class="loading">Loading…</div></div></div>
+  <div class="panel"><div class="row"><h3 class="grow" id="acSumT">Summary</h3></div><div id="acSum"></div></div>
+  <div class="panel"><div class="row" style="align-items:center;gap:8px"><h3 class="grow" id="acChT">Hours</h3><div class="co" id="acGr" style="margin:0"><button data-g="day" class="on">Daily</button><button data-g="week">Weekly</button><button data-g="month">Monthly</button></div></div><div id="acChart"></div></div>
+  <div class="panel" id="acDet" hidden></div>
 </main>
 <main id="vKb" hidden><div class="panel tpls">
   <div class="row" style="flex-wrap:wrap;margin-bottom:6px"><h3 class="grow" style="margin:0">Company Knowledge Base</h3><button class="btn sm" id="kbUp">Upload source document</button><button class="btn pri" id="kbNew">+ New record</button></div>
@@ -637,7 +659,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, layout, textHtml, detectLines, clean };
+  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, layout, textHtml, detectLines, clean };
 })();
 </script>
 
@@ -653,7 +675,19 @@ const { $, $$, COLORS, LABEL, SIZE, esc, toast, run: run0, b64ToBytes, bytesToB6
 /** Server call. Anything that changes templates or packages marks the saved template list as out of date. */
 const run = (fn, ...a) => { if (/^(tpl|pkg)/.test(fn) && !/^tpl(List|Get|Thumbs)$/.test(fn) && typeof TPL !== 'undefined') { TPL.fresh = 0; TPL.at = 0;   // the cached copy of a changed template must not be used
     if (/^tpl(Update|Delete)$/.test(fn) && typeof a[1] === 'string') PDFC.put('map', 'm:' + a[1], null); }
-  return run0(fn, ...a); };
+  const evt = ACT_MAP[fn];
+  if (READS.has(fn)) { const key = fn + JSON.stringify(a.slice(1)); if (INFL.has(key)) return INFL.get(key);
+    const p = run0(fn, ...a).finally(() => INFL.delete(key)); INFL.set(key, p); return p; }
+  return run0(fn, ...a).then(r => { if (!/^(repUse|actBeat|login|bootstrap)$/.test(fn)) DC.stale(); if (evt) ACT.ev(evt, fn === 'adminCreate' ? $('#company').value : ''); return r; }); };
+/* same read already on its way -> share the answer instead of asking the server twice */
+const READS = new Set(['adminList', 'tplList', 'kbList', 'adminTeam', 'coProfileList', 'whoami', 'tplGet', 'tplThumbs', 'actLive', 'actReport', 'actTimeline', 'batch']), INFL = new Map();
+const ACT_MAP = { adminCreate: 'sent', adminResend: 'resend', adminVoid: 'void', tplSave: 'template', tplUpdate: 'template', tplDelete: 'template', tplFolder: 'template', tplImportDrive: 'template', pkgSave: 'package', pkgDelete: 'package',
+  aiExtract: 'ai', aiWrite: 'ai', aiFields: 'ai', aiAssist: 'ai', aiPage: 'ai', aiDraft: 'ai', cookRun: 'cook', kbSave: 'kb', kbStatus: 'kb', kbDelete: 'kb' };
+/* Lists kept for this window: shown at once on every screen, refreshed quietly in the background. */
+const DC = (() => { let m = {}; try { m = JSON.parse(sessionStorage.getItem('signme_dc') || '{}'); } catch (e) { }
+  let t = 0; const save = () => { clearTimeout(t); t = setTimeout(() => { try { sessionStorage.setItem('signme_dc', JSON.stringify(m)); } catch (e) { m = {}; } }, 300); };
+  return { get: k => m[k] && m[k].d, age: k => m[k] ? Date.now() - m[k].at : 1e12, set: (k, d) => { m[k] = { at: Date.now(), d }; save(); }, stale: () => { Object.values(m).forEach(x => x.at = 0); save(); }, clear: () => { m = {}; try { sessionStorage.removeItem('signme_dc'); } catch (e) { } } }; })();
+const FRESH_MS = 30000;
 let S;
 const mk = (i, role) => ({ name: '', email: '', role: role || '', color: COLORS[i % COLORS.length] });
 const ROLES = { customer: 'Customer / Homeowner', additional: 'Additional customer', company: 'Company representative', landlord: 'Landlord', tenant: 'Tenant', other: 'Other' };
@@ -676,10 +710,172 @@ function blocked(msg) {
   const d = document.createElement('main'); d.innerHTML = `<div class="panel" style="margin-top:8vh;max-width:520px"><h3>Sign Me</h3><p class="muted" style="margin:0">${esc(msg)}</p></div>`; document.body.append(d);
 }
 
+/* ---------- activity tracking: ONE tab per person reports, every 2 minutes; time + meaningful actions only ---------- */
+const ACT = (() => {
+  const TAB = Math.random().toString(36).slice(2), LK = 'sm_act_lead', LI = 'sm_act_last', LQ = 'sm_act_q', IDLE = 300000, BEAT = 120000;
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } } };
+  let on = false, sec = 'new', acc = { a: 0, i: 0 }, lastTick = Date.now(), lastBeat = Date.now(), lastLocal = Date.now(), lt = 0, ivl = 0, first = true;
+  const lastAny = () => Math.max(lastLocal, +ls.get(LI) || 0);
+  const touch = () => { lastLocal = Date.now(); if (lastLocal - lt > 5000) { lt = lastLocal; ls.set(LI, String(lastLocal)); } };
+  const lead = () => { const now = Date.now(); let l = null; try { l = JSON.parse(ls.get(LK) || 'null'); } catch (e) { }
+    if (!l || l.id === TAB || now - l.ts > 20000) { ls.set(LK, JSON.stringify({ id: TAB, ts: now })); return true; } return false; };
+  const qget = () => { try { return JSON.parse(ls.get(LQ) || '[]'); } catch (e) { return []; } };
+  const ev = (type, detail) => { if (!on) return; const q = qget(); q.push([Date.now(), type, String(detail || '').slice(0, 80)]); ls.set(LQ, JSON.stringify(q.slice(-100))); };
+  const send = (bye) => {
+    const q = qget(); ls.set(LQ, '[]');
+    const b = { state: Date.now() - lastAny() < IDLE ? 'active' : 'idle', section: sec, company: ($('#company') || {}).value || '', act: Math.round(acc.a / 1000), idle: Math.round(acc.i / 1000), ev: q, bye: !!bye, start: first && sessionStorage.getItem('sm_act_new') === '1' };
+    acc = { a: 0, i: 0 }; lastBeat = Date.now(); if (b.start) { try { sessionStorage.removeItem('sm_act_new'); } catch (e) { } } first = false;
+    try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'actBeat', args: [KEY, b] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { }
+  };
+  const tick = () => { const now = Date.now(), dt = Math.min(now - lastTick, 70000); lastTick = now;
+    if (!lead()) { acc = { a: 0, i: 0 }; return; }
+    if (now - lastAny() < IDLE) acc.a += dt; else acc.i += dt;
+    if (now - lastBeat >= BEAT || (qget().length && now - lastBeat >= 20000)) send(); };
+  return {
+    start() { if (on || !KEY) return; on = true; ['pointerdown', 'keydown', 'wheel', 'touchstart', 'mousemove', 'scroll'].forEach(e => addEventListener(e, touch, { passive: true, capture: true }));
+      touch(); ivl = setInterval(tick, 5000); addEventListener('pagehide', () => { if (lead()) send(); });
+      setTimeout(() => { if (lead()) send(); }, 1500); },
+    ev, section(v) { sec = v; ev('section', v); },
+    bye() { if (on && lead()) send(true); on = false; clearInterval(ivl); }
+  };
+})();
+/* employees are told, once, what is recorded */
+function NOTICE() {
+  if (OWNER) return; let seen = false; try { seen = localStorage.getItem('sm_act_notice') === '1'; } catch (e) { } if (seen) return;
+  const d = document.createElement('div'); d.id = 'actNote';
+  d.innerHTML = `<b>Work activity in Sign Me</b><p style="margin:6px 0 10px">Sign Me records the time you spend in the app (active or idle) and the actions you take here, such as preparing, sending or printing documents, so the company can see work activity. It does not record keystrokes, passwords, document contents, or anything outside Sign Me.</p><button class="btn pri" id="actOk">OK, got it</button>`;
+  document.body.append(d); $('#actOk').onclick = () => { try { localStorage.setItem('sm_act_notice', '1'); } catch (e) { } d.remove(); };
+}
+
+/* ---------- Activity tab (owner) ---------- */
+const AC = { p: 'today', g: 'emp', gr: 'day', sel: '', rep: null, live: null };
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const hm = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`; };
+const hrs = s => ((s || 0) / 3600).toFixed(2);
+const tclock = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—';
+const ago = iso => { if (!iso) return 'never'; const s = (Date.now() - new Date(iso)) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
+const SECN = { new: 'New document', tpl: 'Templates', docs: 'Documents', team: 'Team', kb: 'Knowledge Base', act: 'Activity' };
+function acRange(p) {
+  const t = new Date(); t.setHours(12, 0, 0, 0); const d = n => { const x = new Date(t); x.setDate(x.getDate() + n); return x; };
+  if (p === 'today') return [ymd(t), ymd(t)]; if (p === 'yest') return [ymd(d(-1)), ymd(d(-1))];
+  if (p === 'week') return [ymd(d(-t.getDay())), ymd(t)]; if (p === 'month') return [ymd(new Date(t.getFullYear(), t.getMonth(), 1)), ymd(t)];
+  if (p === 'lmonth') return [ymd(new Date(t.getFullYear(), t.getMonth() - 1, 1)), ymd(new Date(t.getFullYear(), t.getMonth(), 0))];
+  if (p === 'year') return [ymd(new Date(t.getFullYear(), 0, 1)), ymd(t)];
+  return [$('#acF').value || ymd(t), $('#acT').value || ymd(t)];
+}
+let acTimer = 0;
+async function loadAct() {
+  clearInterval(acTimer); acTimer = setInterval(() => { if ($('#vAct').hidden || document.hidden) return; run('actLive', KEY).then(l => { DC.set('actLive', l); renderLive(l); }).catch(() => { }); }, 30000);
+  const hl = DC.get('actLive'); if (hl) renderLive(hl);
+  if (!hl || DC.age('actLive') > 15000) run('actLive', KEY).then(l => { DC.set('actLive', l); renderLive(l); }).catch(e => { if (!hl) $('#acLive').innerHTML = esc(e.message); });
+  loadActRep();
+}
+async function loadActRep() {
+  const [f, t] = acRange(AC.p); const pf = new Date(f + 'T12:00:00'); pf.setMonth(pf.getMonth() - 1); pf.setDate(1);   // previous month too, for month-over-month
+  const from = ymd(pf) < f ? ymd(pf) : f, key = 'actRep:' + from + ':' + t, had = DC.get(key);
+  AC.f = f; AC.t = t; if (had) { AC.rep = had; renderRep(); } else $('#acSum').innerHTML = '<div class="loading">Loading…</div>';
+  if (had && DC.age(key) < 60000) return;
+  try { const r = await run('actReport', KEY, from, t); DC.set(key, r); if (AC.f === f && AC.t === t) { AC.rep = r; renderRep(); } } catch (e) { if (!had) $('#acSum').innerHTML = esc(e.message); }
+}
+function renderLive(l) {
+  AC.live = l; const order = { active: 0, idle: 1, offline: 2 };
+  $('#acLive').innerHTML = `<div class="awrap"><table class="atbl"><tr><th>Employee</th><th>Department</th><th>Company</th><th>Status</th><th>Now in</th><th>Last activity</th><th>Last sign-in</th></tr>` +
+    l.slice().sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)).map(u => `<tr class="ck" data-em="${esc(u.email)}"><td><b>${esc(u.name)}</b></td>
+    <td><input class="inp" data-dept="${esc(u.email)}" value="${esc(u.dept)}" placeholder="Add" style="padding:3px 6px;width:120px;font-size:13px"></td><td>${esc(u.company || '—')}</td>
+    <td><span class="pill ${u.status}">${u.status === 'active' ? 'Active' : u.status === 'idle' ? 'Idle' : 'Offline'}</span></td><td>${esc(SECN[u.section] || u.section || '—')}</td><td>${ago(u.last)}</td><td>${u.login ? new Date(u.login).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}</td></tr>`).join('') + '</table></div>';
+}
+/* totals of one person over [f,t] */
+function acSum(P, f, t) {
+  const o = { c: 0, a: 0, i: 0, s: 0, days: 0, n: {}, first: '', last: '', co: {}, coDays: {} };
+  Object.keys(P.days).forEach(d => { if (d < f || d > t) return; const D = P.days[d]; o.c += D.c; o.a += D.a; o.i += D.i; o.s += D.s; if (D.a > 0) o.days++;
+    Object.keys(D.n || {}).forEach(k => { if (k !== 'section') o.n[k] = (o.n[k] || 0) + D.n[k]; }); Object.keys(D.co || {}).forEach(k => { o.co[k] = (o.co[k] || 0) + D.co[k]; if (D.co[k] > 0) o.coDays[k] = (o.coDays[k] || 0) + 1; });
+    if (D.f && (!o.first || D.f < o.first)) o.first = D.f; if (D.l && D.l > o.last) o.last = D.l; });
+  o.acts = Object.values(o.n).reduce((a, b) => a + b, 0); return o;
+}
+function acRows() {
+  const R = AC.rep; if (!R) return []; const ppl = R.people.map(P => Object.assign({ P }, acSum(P, AC.f, AC.t)));
+  if (AC.g === 'emp') return ppl.map(x => Object.assign(x, { label: x.P.name, sub: x.P.dept, key: x.P.email }));
+  const g = {}; ppl.forEach(x => { const keys = AC.g === 'dept' ? [x.P.dept || 'No department'] : Object.keys(x.co); keys.forEach(k => {
+    const G = g[k] = g[k] || { label: k, sub: '', key: '', c: 0, a: 0, i: 0, s: 0, days: 0, acts: 0, n: {}, ppl: 0, co: AC.g === 'co' };
+    if (AC.g === 'dept') Object.keys(x.n).forEach(q => G.n[q] = (G.n[q] || 0) + x.n[q]);
+    const a = AC.g === 'co' ? x.co[k] : x.a, share = x.a ? a / x.a : 0;   // company: active time done for that company
+    G.a += a; G.c += AC.g === 'co' ? Math.round(x.c * share) : x.c; G.i += AC.g === 'co' ? Math.round(x.i * share) : x.i; G.s += x.s; G.acts += x.acts; G.ppl++; G.days = Math.max(G.days, AC.g === 'co' ? x.coDays[k] || 0 : x.days); G.sub = G.ppl + (G.ppl > 1 ? ' people' : ' person'); }); });
+  return Object.values(g);
+}
+function renderRep() {
+  const rows = acRows().sort((a, b) => b.a - a.a), n = { emp: 'employee', dept: 'department', co: 'company' }[AC.g];
+  const T = AC.rep.people.map(P => acSum(P, AC.f, AC.t)).reduce((o, r) => { o.c += r.c; o.a += r.a; o.i += r.i; o.acts += r.acts; return o; }, { c: 0, a: 0, i: 0, acts: 0 });   // per person, never double counted
+  $('#acSumT').textContent = 'Summary · ' + (AC.f === AC.t ? new Date(AC.f + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : AC.f + ' → ' + AC.t);
+  $('#acSum').innerHTML = `<div class="kpis"><div class="kpi"><small>Connected</small><b>${hm(T.c)}</b></div><div class="kpi"><small>Active</small><b>${hm(T.a)}</b></div><div class="kpi"><small>Idle</small><b>${hm(T.i)}</b></div><div class="kpi"><small>Actions</small><b>${T.acts}</b></div></div>
+  <div class="awrap"><table class="atbl"><tr><th>${n[0].toUpperCase() + n.slice(1)}</th><th>Connected</th><th>Active</th><th>Idle</th><th>Active %</th><th>Sessions</th><th>Active days</th><th>Avg active / day</th>${AC.g === 'emp' ? '<th>First sign-in</th><th>Last activity</th>' : ''}<th>Sent</th><th>Printed</th><th>AI</th><th>All actions</th></tr>` +
+  (rows.length ? rows.map(r => `<tr class="${AC.g === 'emp' ? 'ck' : ''}" data-em="${esc(r.key)}"><td><b>${esc(r.label)}</b>${r.sub ? ` <small class="muted">${esc(r.sub)}</small>` : ''}</td><td>${hm(r.c)}</td><td>${hm(r.a)}</td><td>${hm(r.i)}</td><td>${r.c ? Math.round(100 * r.a / r.c) + '%' : '—'}</td><td>${r.co ? '—' : r.s}</td><td>${r.days}</td><td>${r.days ? hm(r.a / r.days) : '—'}</td>${AC.g === 'emp' ? `<td>${r.first ? new Date(r.first).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}</td><td>${ago(r.last)}</td>` : ''}${r.co ? '<td>—</td><td>—</td><td>—</td><td>—</td>' : `<td>${(r.n && r.n.sent) || 0}</td><td>${(r.n && r.n.print) || 0}</td><td>${((r.n && r.n.ai) || 0) + ((r.n && r.n.cook) || 0)}</td><td>${r.acts}</td>`}</tr>`).join('') : '<tr><td colspan="14" class="muted">No activity in this period.</td></tr>') + '</table></div>';
+  renderChart(); if (AC.sel) renderDet(AC.sel);
+}
+/* stacked bars: active + idle hours per day / week / month */
+function bucketKey(d) { if (AC.gr === 'month') return d.slice(0, 7); if (AC.gr === 'week') { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() - x.getDay()); return ymd(x); } return d; }
+function series(people, f, t) {
+  const B = {}; const s = new Date(f + 'T12:00'), e = new Date(t + 'T12:00');
+  for (let x = new Date(s); x <= e; x.setDate(x.getDate() + 1)) { const k = bucketKey(ymd(x)); B[k] = B[k] || { a: 0, i: 0 }; }
+  people.forEach(P => Object.keys(P.days).forEach(d => { if (d < f || d > t) return; const k = bucketKey(d); B[k] = B[k] || { a: 0, i: 0 }; B[k].a += P.days[d].a; B[k].i += P.days[d].i; }));
+  return Object.keys(B).sort().map(k => ({ k, a: B[k].a / 3600, i: B[k].i / 3600 }));
+}
+function barSvg(S, title) {
+  if (!S.length) return '<div class="muted">No data.</div>';
+  const W = 760, H = 230, L = 40, Bm = 34, max = Math.max(1, ...S.map(x => x.a + x.i)), step = (W - L - 8) / S.length, bw = Math.max(3, Math.min(34, step * .7)), sc = v => (H - Bm - 10) * v / max;
+  const lab = k => AC.gr === 'month' ? new Date(k + '-15').toLocaleDateString([], { month: 'short', year: '2-digit' }) : new Date(k + 'T12:00').toLocaleDateString([], { month: 'numeric', day: 'numeric' });
+  const every = Math.ceil(S.length / 14), ticks = [0, max / 2, max];
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;font:11px system-ui" role="img" aria-label="${esc(title)}">` +
+    ticks.map(v => `<line x1="${L}" x2="${W}" y1="${H - Bm - sc(v)}" y2="${H - Bm - sc(v)}" stroke="#eef2f7"/><text x="${L - 6}" y="${H - Bm - sc(v) + 4}" text-anchor="end" fill="#94a3b8">${v.toFixed(v < 10 ? 1 : 0)}h</text>`).join('') +
+    S.map((x, j) => { const cx = L + step * j + step / 2, ya = H - Bm - sc(x.a), yi = ya - sc(x.i);
+      return `<g><title>${lab(x.k)} · active ${x.a.toFixed(2)}h · idle ${x.i.toFixed(2)}h</title><rect x="${cx - bw / 2}" y="${ya}" width="${bw}" height="${sc(x.a)}" rx="2" fill="#0d9488"/><rect x="${cx - bw / 2}" y="${yi}" width="${bw}" height="${sc(x.i)}" rx="2" fill="#cbd5e1"/>${j % every === 0 ? `<text x="${cx}" y="${H - Bm + 16}" text-anchor="middle" fill="#64748b">${lab(x.k)}</text>` : ''}</g>`; }).join('') +
+    `<g transform="translate(${L},${H - 6})"><rect width="10" height="10" y="-9" fill="#0d9488" rx="2"/><text x="14" fill="#475569">Active</text><rect x="70" width="10" height="10" y="-9" fill="#cbd5e1" rx="2"/><text x="84" fill="#475569">Idle</text></g></svg>`;
+}
+function renderChart() {
+  const R = AC.rep; if (!R) return; const ppl = AC.sel ? R.people.filter(P => P.email === AC.sel) : R.people;
+  $('#acChT').textContent = 'Hours · ' + (AC.sel ? (ppl[0] || {}).name : 'everyone');
+  $('#acChart').innerHTML = barSvg(series(ppl, AC.f, AC.t), 'Active and idle hours');
+}
+async function renderDet(em) {
+  const R = AC.rep, P = R && R.people.find(x => x.email === em); if (!P) return; AC.sel = em; renderChart();
+  const now = new Date(), tm0 = ymd(new Date(now.getFullYear(), now.getMonth(), 1)), lm0 = ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)), lmE = ymd(new Date(now.getFullYear(), now.getMonth(), 0));
+  const cur = acSum(P, AC.f, AC.t), tm = acSum(P, tm0, ymd(now)), lm = acSum(P, lm0, lmE), ch = lm.a ? Math.round(100 * (tm.a - lm.a) / lm.a) : null;
+  const days = Object.keys(P.days).filter(d => d >= AC.f && d <= AC.t).sort().reverse();
+  const box = $('#acDet'); box.hidden = false;
+  box.innerHTML = `<div class="row" style="align-items:center"><h3 class="grow" style="margin:0">${esc(P.name)} <small class="muted">${esc(P.dept || '')}</small></h3><button class="btn sm" id="acClose">Close</button></div>
+  <div class="kpis"><div class="kpi"><small>Active (period)</small><b>${hm(cur.a)}</b></div><div class="kpi"><small>Connected</small><b>${hm(cur.c)}</b></div><div class="kpi"><small>Avg active / day</small><b>${cur.days ? hm(cur.a / cur.days) : '—'}</b></div><div class="kpi"><small>Active days</small><b>${cur.days}</b></div>
+  <div class="kpi"><small>This month vs last</small><b>${hm(tm.a)} <span style="font-size:13px;color:${ch == null ? '#64748b' : ch >= 0 ? '#166534' : '#b91c1c'}">${ch == null ? '' : (ch >= 0 ? '▲' : '▼') + Math.abs(ch) + '%'}</span></b><small>last month ${hm(lm.a)}</small></div><div class="kpi"><small>Actions</small><b>${cur.acts}</b></div></div>
+  <h4 style="margin:6px 0">Daily breakdown and sign-ins</h4><div class="awrap"><table class="atbl"><tr><th>Day</th><th>First sign-in</th><th>Last activity</th><th>Connected</th><th>Active</th><th>Idle</th><th>Sessions</th><th>Actions</th><th></th></tr>` +
+  (days.length ? days.map(d => { const D = P.days[d], na = Object.keys(D.n || {}).filter(k => k !== 'section').reduce((a, k) => a + D.n[k], 0);
+    return `<tr><td>${new Date(d + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>${tclock(D.f)}</td><td>${tclock(D.l)}</td><td>${hm(D.c)}</td><td>${hm(D.a)}</td><td>${hm(D.i)}</td><td>${D.s}</td><td>${na}</td><td><button class="btn sm" data-tl="${d}">Timeline</button></td></tr>`; }).join('') : '<tr><td colspan="9" class="muted">No activity in this period.</td></tr>') +
+  `</table></div><div id="acTl" style="margin-top:10px"></div>`;
+  $('#acClose').onclick = () => { AC.sel = ''; box.hidden = true; renderChart(); };
+  box.querySelectorAll('[data-tl]').forEach(b => b.onclick = async () => { const tl = $('#acTl'); tl.innerHTML = '<div class="loading">Loading…</div>';
+    try { const r = await run('actTimeline', KEY, em, b.dataset.tl); tl.innerHTML = `<h4 style="margin:6px 0">Timeline · ${new Date(r.day + 'T12:00').toLocaleDateString()}</h4><div class="atl">` + (r.t.length ? r.t.map(e => `<div><span>${new Date(e[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>${esc(e[2])}${e[3] ? ' · <span class="muted" style="width:auto">' + esc(e[3]) + '</span>' : ''}</div>`).join('') : '<div class="muted">Nothing recorded.</div>') + '</div>'; }
+    catch (e) { tl.innerHTML = esc(e.message); } });
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function actCsv() {
+  const R = AC.rep; if (!R) return; const lines = [['Employee', 'Email', 'Department', 'Date', 'Connected hours', 'Active hours', 'Idle hours', 'Sessions', 'First sign-in', 'Last activity', 'Documents sent', 'Printed', 'Previewed', 'Downloaded', 'Drafts', 'Templates', 'AI', 'Cook', 'All actions']];
+  R.people.forEach(P => Object.keys(P.days).sort().forEach(d => { if (d < AC.f || d > AC.t) return; const D = P.days[d], n = D.n || {}, all = Object.keys(n).filter(k => k !== 'section').reduce((a, k) => a + n[k], 0);
+    lines.push([P.name, P.email, P.dept, d, hrs(D.c), hrs(D.a), hrs(D.i), D.s, D.f ? new Date(D.f).toLocaleString() : '', D.l ? new Date(D.l).toLocaleString() : '', n.sent || 0, n.print || 0, n.preview || 0, n.download || 0, n.draft || 0, (n.template || 0) + (n.package || 0), n.ai || 0, n.cook || 0, all]); }));
+  const csv = lines.map(r => r.map(v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `Sign Me activity ${AC.f} to ${AC.t}.csv`; a.click();
+}
+$('#acP').onclick = e => { const p = e.target.dataset.p; if (!p) return; AC.p = p; $$('#acP button').forEach(b => b.classList.toggle('on', b === e.target)); $('#acCustom').hidden = p !== 'custom';
+  if (p === 'custom' && !$('#acF').value) { const [f, t] = acRange('month'); $('#acF').value = f; $('#acT').value = t; }
+  if (p === 'year' && AC.gr === 'day') { AC.gr = 'month'; $$('#acGr button').forEach(b => b.classList.toggle('on', b.dataset.g === 'month')); }
+  loadActRep(); };
+$('#acF').onchange = $('#acT').onchange = () => loadActRep();
+$('#acG').onchange = () => { AC.g = $('#acG').value; renderRep(); };
+$('#acGr').onclick = e => { const g = e.target.dataset.g; if (!g) return; AC.gr = g; $$('#acGr button').forEach(b => b.classList.toggle('on', b === e.target)); renderChart(); };
+$('#acCsv').onclick = actCsv;
+$('#vAct').addEventListener('click', e => { if (e.target.closest('input,button')) return; const tr = e.target.closest('tr.ck'); if (tr && tr.dataset.em) renderDet(tr.dataset.em); });
+$('#vAct').addEventListener('change', e => { const em = e.target.dataset.dept; if (em == null) return; run('actSetDept', KEY, em, e.target.value).then(() => { toast('Department saved'); DC.stale(); loadActRep(); }).catch(x => toast(x.message)); });
+
 /* views */
 function view(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#vKb').hidden = v !== 'kb'; if (v === 'kb') loadKb(); $('#bar').hidden = v !== 'new';
+  $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#vKb').hidden = v !== 'kb'; $('#vAct').hidden = v !== 'act'; if (v === 'kb') loadKb(); if (v === 'act') loadAct(); ACT.section(v); $('#bar').hidden = v !== 'new';
   if (v === 'docs') loadDocs(); if (v === 'team') { loadTeam(); loadProfiles(); } if (v === 'tpl') loadTpls();
 }
 $('#tabs').onclick = e => { const v = e.target.dataset.v; if (v) view(v); };
@@ -1264,16 +1460,17 @@ $('#pvBtn').onclick = async () => {
   } catch (e) { $('#pvBtn').disabled = false; toast(e.message); }
 };
 $('#prvX').onclick = () => $('#prvM').classList.remove('show');
-const pvLog = action => { if (PV.rep) run('repUse', KEY, { company: $('#company').value, repId: PV.rep.id, title: PV.title, action }).catch(e => toast(e.message)); };
+const pvLog = action => { ACT.ev(/print/.test(action) ? 'print' : /down/.test(action) ? 'download' : 'preview', PV.title || ''); if (PV.rep) run('repUse', KEY, { company: $('#company').value, repId: PV.rep.id, title: PV.title, action }).catch(e => toast(e.message)); };
 $('#prvDl').onclick = () => { const u = URL.createObjectURL(new Blob([PV.bytes], { type: 'application/pdf' })), a = document.createElement('a'); a.href = u; a.download = PV.title.replace(/[\\/:*?"<>|]+/g, ' ') + '.pdf'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); pvLog('download'); toast('Downloaded. It is not marked as signed — it is a copy to sign on paper or keep.'); };
 $('#prvPr').onclick = () => { const u = URL.createObjectURL(new Blob([PV.bytes], { type: 'application/pdf' })); let f = $('#prvFrame'); if (f) f.remove(); f = document.createElement('iframe'); f.id = 'prvFrame'; f.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;border:0;right:0;bottom:0';
   f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(u, '_blank'); } }; f.src = u; document.body.append(f); pvLog('print'); };
 /* ---------- Team → Company profile and authorized representatives (owner) ---------- */
 const CP = { co: '', team: [] };
 async function loadProfiles() {
-  try { PROF = await run('coProfileList', KEY); } catch (e) { $('#cpBody').innerHTML = esc(e.message); return; }
-  try { CP.team = await run('adminTeam', KEY); } catch (e) { CP.team = []; }
-  CP.co = CP.co || $('#company').value || COS[0]; renderProfiles();
+  CP.co = CP.co || $('#company').value || COS[0];
+  const hp = DC.get('prof'), ht = DC.get('team'); if (hp) { PROF = hp; CP.team = ht || []; renderProfiles(); if (DC.age('prof') < FRESH_MS) return; }
+  let p, t; try { [p, t] = await Promise.all([run('coProfileList', KEY), run('adminTeam', KEY).catch(() => [])]); } catch (e) { if (!hp) $('#cpBody').innerHTML = esc(e.message); return; }
+  DC.set('prof', p); DC.set('team', t); const same = JSON.stringify([p, t]) === JSON.stringify([hp, ht]); PROF = p; CP.team = t; if (!same || !hp) renderProfiles();
 }
 function renderProfiles() {
   const p = PROF[CP.co] || { reps: [] };
@@ -1310,7 +1507,7 @@ $('#cpBody').addEventListener('click', async e => {
 
 /* Drafts: unfinished work is kept on this computer and can be reopened from Documents. */
 const DRAFT = { t: 0 };
-async function draftSave(quiet) {
+async function draftSave(quiet) { ACT.ev('draft');
   if (!S.bytes) { if (!quiet) toast('Open a document first.'); return; }
   S.draftId = S.draftId || 'draft:' + Date.now().toString(36);
   const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
@@ -1341,8 +1538,9 @@ document.addEventListener('input', e => { if (e.target.id === 'docQ') { DOCQ.q =
 document.addEventListener('change', e => { if (e.target.id === 'docSt') { DOCQ.st = e.target.value; showDocs(DOCS || []); } });
 async function loadDocs() {
   const v = $('#vDocs');
-  if (DOCS) showDocs(DOCS); else v.innerHTML = '<div class="loading">Loading…</div>';   // last list at once, fresh one a moment later
-  try { const list = await run('adminList', KEY); const same = JSON.stringify(list) === JSON.stringify(DOCS); DOCS = list; if (!same) showDocs(list); }
+  DOCS = DOCS || DC.get('docs'); if (DOCS) showDocs(DOCS); else v.innerHTML = '<div class="loading">Loading…</div>';   // last list at once, fresh one a moment later
+  if (DOCS && DC.age('docs') < FRESH_MS) return;
+  try { const list = await run('adminList', KEY); const same = JSON.stringify(list) === JSON.stringify(DOCS); DOCS = list; DC.set('docs', list); if (!same) showDocs(list); }
   catch (e) { if (!DOCS) v.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 function showDocs(list) {
@@ -1544,8 +1742,10 @@ const KB = { co: '', data: null, cur: null };
 async function loadKb() {
   KB.co = KB.co || $('#company').value || COS[0] || '';
   $('#kbCo').innerHTML = COS.map(c => `<button class="${c === KB.co ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
-  $('#kbBody').innerHTML = '<div class="loading">Loading…</div>';
-  try { KB.data = await run('kbList', KEY, KB.co); } catch (e) { $('#kbBody').innerHTML = `<div class="loading">${esc(e.message)}</div>`; return; }
+  const ck = 'kb:' + KB.co, had = DC.get(ck), show = d => { KB.data = d; const pv = $('#kbP').value; $('#kbP').innerHTML = '<option value="">All products</option>' + d.products.map(p => `<option>${esc(p)}</option>`).join(''); $('#kbP').value = pv; renderKb(); };
+  if (had) { show(had); if (DC.age(ck) < FRESH_MS) return; } else $('#kbBody').innerHTML = '<div class="loading">Loading…</div>';
+  const co = KB.co; let d; try { d = await run('kbList', KEY, co); } catch (e) { if (!had) $('#kbBody').innerHTML = `<div class="loading">${esc(e.message)}</div>`; return; }
+  DC.set('kb:' + co, d); if (co !== KB.co || JSON.stringify(d) === JSON.stringify(had)) return; KB.data = d;
   $('#kbP').innerHTML = '<option value="">All products</option>' + KB.data.products.map(p => `<option>${esc(p)}</option>`).join(''); renderKb();
 }
 function renderKb() {
@@ -1959,8 +2159,13 @@ function applyCompanies(cos, info) {
 $('#cAdd').onclick = async () => { const n = $('#cName').value.trim(); if (!n) return; try { await run('adminSetCompanies', KEY, COS.concat([n])); $('#cName').value = ''; loadCompanies(); toast('Company added'); } catch (e) { toast(e.message); } };
 $('#cList').addEventListener('click', async e => { const i = e.target.dataset.crm; if (i == null) return; try { await run('adminSetCompanies', KEY, COS.filter((c, j) => j != i)); loadCompanies(); } catch (x) { toast(x.message); } });
 async function loadTeam() {
-  const v = $('#tList'); v.innerHTML = '<div class="loading">Loading…</div>';
-  try { const t = await run('adminTeam', KEY);
+  const v = $('#tList'), had = DC.get('team'); if (had) renderTeam(had); else v.innerHTML = '<div class="loading">Loading…</div>';
+  if (had && DC.age('team') < FRESH_MS) return;
+  try { const t = await run('adminTeam', KEY); DC.set('team', t); if (JSON.stringify(t) !== JSON.stringify(had)) renderTeam(t); } catch (err) { if (!had) v.innerHTML = esc(err.message); }
+}
+function renderTeam(t) {
+  const v = $('#tList');
+  try {
     v.innerHTML = t.length ? t.map(u => `<div class="sg" style="grid-template-columns:minmax(0,1fr) auto auto auto"><div>${esc(u.name)}<small>${esc(u.email)}${u.username ? ' · sign-in: <b>' + esc(u.username) + '</b>' : ' · no sign-in yet'}</small></div>
       <button class="btn sm" data-login="${esc(u.email)}" data-user="${esc(u.username)}">${u.username ? 'Reset password' : 'Set sign-in'}</button><button class="btn sm" data-copy="${esc(u.link)}">Copy link</button><button class="btn sm" data-rm="${esc(u.email)}">Remove</button></div>`).join('') : '<div class="muted">No team members yet.</div>';
   } catch (err) { v.innerHTML = esc(err.message); }
@@ -1998,11 +2203,11 @@ function showLogin(note) {
   </form><div class="lgfoot">Prestige Remodeling · Target Home Remodeling · Goresh Group</div>`;
   document.body.append(d);
   const go = async () => { const b = $('#lgGo'); b.disabled = true;
-    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { sessionStorage.setItem('signme_k', r.key); sessionStorage.removeItem('signme_boot'); } catch (x) { } location.reload(); }
+    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { sessionStorage.setItem('signme_k', r.key); sessionStorage.removeItem('signme_boot'); sessionStorage.setItem('sm_act_new', '1'); } catch (x) { } location.reload(); }
     catch (e) { toast(e.message); b.disabled = false; } };
   $('#lgGo').onclick = go; $('#lgP').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); $('#lgU').focus();
 }
-function signOut() { try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); } catch (x) { } location.href = location.pathname; }
+function signOut() { try { ACT.bye(); DC.clear(); } catch (x) { } try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); } catch (x) { } location.href = location.pathname; }
 async function changePw() {
   const o = prompt('Current password'); if (o == null) return;
   const n = prompt('New password (at least 8 characters)'); if (!n) return;
@@ -2018,13 +2223,18 @@ else {
     ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on);
     $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected';
     $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
-    $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER;
+    $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; $('#actTab').hidden = !OWNER;
     applyCompanies(b.companies, b.companyInfo);
     if (b.tpl) { TPL.list = b.tpl.templates; TPL.folders = b.tpl.folders; TPL.pkgs = b.tpl.packages || {}; TPL.at = TPL.fresh = Date.now(); }
   };
   let had = null; try { had = JSON.parse(sessionStorage.getItem('signme_boot') || 'null'); if (had && had.k !== KEY.slice(0, 6)) had = null; } catch (e) { }
   if (had) applyBoot(had);
   run('bootstrap', KEY).then(b => { applyBoot(b); try { b.k = KEY.slice(0, 6); sessionStorage.setItem('signme_boot', JSON.stringify(b)); } catch (e) { }
+    if (b.profiles) DC.set('prof', b.profiles); ACT.start(); NOTICE();
+    // every other screen's list in ONE quiet call, so switching screens never waits for the server
+    const co = $('#company').value || COS[0] || '', calls = [{ fn: 'adminList', id: 'docs' }];
+    if (OWNER) calls.push({ fn: 'adminTeam', id: 'team' }, { fn: 'kbList', id: 'kb:' + co, args: [co] }, { fn: 'actLive', id: 'actLive' });
+    setTimeout(() => run('batch', KEY, calls).then(r => { Object.keys(r).forEach(id => { if (r[id].ok) DC.set(id, r[id].data); }); if (r.docs && r.docs.ok && !DOCS) DOCS = r.docs.data; }).catch(() => { }), 300);
     // quietly bring the saved packages' PDFs to this computer, one at a time, so the first open is fast too
     setTimeout(async () => { try { const ids = [...new Set(Object.values(TPL.pkgs || {}).flat().flatMap(p => p.ids || []))];
       for (const id of ids) { const cm = await PDFC.get('map', 'm:' + id), meta = TPL.list.find(t => t.id === id); if (cm && meta && cm.u === meta.u && await PDFC.get('pdf', cm.fileId)) continue; await getTpl(id).catch(() => { }); } } catch (e) { } }, 4000); })

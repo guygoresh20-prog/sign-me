@@ -23,10 +23,33 @@
 | S11 | "Complete System Optimization … and Official Employee Training Program" (77 sections) | Dec 6 21:38 |
 | S12 | "Document Preview, Printing and Company Signature Automation" | Dec 6 21:40 |
 | S13 | "Complete Retroactive Audit, Requirement Recovery" | Dec 6 21:55 |
+| S15 | "Official Complete Employee Training Video" (start video now) | Dec 6 22:16 |
+| S16 | "SIGN ME — CRITICAL PERFORMANCE OVERHAUL" (P0 above everything) | Dec 7 09:56 |
+| S17 | "ADMIN — EMPLOYEE ACTIVITY & PRODUCTIVITY DASHBOARD" + historical charts extension | Dec 7 09:56 |
 | S14 | Chat messages (Hebrew): lead upload/mic, AI drafter, Drive import, signing logic photos, preview/print + company signature, master task file | Dec 4–6 |
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0+ — Performance overhaul (S16, highest priority, above all other work)
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-300 | S16 | Live profiling: cold/warm, p50/p95 for every API call, load, tab switch, template open, dashboard | IN PROGRESS | live tab | — | — |
+| R-301 | S16 | Instant screen/company switching: stale-while-revalidate for every list (docs, team, profiles, KB, templates), persisted cache across reloads | IN PROGRESS | Admin.html `view`, loaders | — | — |
+| R-302 | S16 | Fewer round-trips: batch lists into bootstrap, dedupe in-flight calls, no repeated calls per switch | IN PROGRESS | Code.gs bootstrap, Admin `run` | — | — |
+| R-303 | S16 | Targets: button <100 ms, typing <50 ms, cached nav <200 ms, cached template <1 s, cached dashboard <500 ms, initial usable <2 s, first PDF page <1 s, 60 FPS drag/scroll, UI responsive during AI | IN PROGRESS | — | measure after fixes | partial: typing 1 ms, drag 61 FPS (t26) |
+| R-304 | S16 | Architecture decision: Apps Script vs Supabase/Postgres/Cloudflare/Firebase — evidence + migration plan before any irreversible change; preserve all data | IN PROGRESS | report | Guy approves migration | — |
+| R-305 | S16 | Before/after proof, deploy verified improvements | NOT STARTED | — | — | — |
+
+## P1+ — Employee activity dashboard (S17)
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-310 | S17 | Live status per employee (name, department, company, Online/Active/Idle/Offline, last login, last activity, current section) | NOT STARTED | Admin → Activity | — | — |
+| R-311 | S17 | Time: connected, active, idle (5 min no interaction), sessions, first/last of day; multi-tab dedupe; open tab ≠ work | NOT STARTED | client tracker + server | — | — |
+| R-312 | S17 | Meaningful actions (created, prepared, edited, saved, sent, printed, previewed, downloaded, templates, AI) | NOT STARTED | server dispatcher + heartbeat batch | — | — |
+| R-313 | S17 | Reports: today/yesterday/week/month/custom, per employee/department/company, CSV | NOT STARTED | Activity tab | — | — |
+| R-314 | S17 | Employee timeline on click; charts daily/weekly/monthly/yearly, month-over-month, department/company comparisons, login history, averages, active days | NOT STARTED | Activity tab | — | — |
+| R-315 | S17 | Privacy: no passwords/keystrokes/private content/outside-app; admin-only access; employees notified; lightweight heartbeat, no request per click; does not slow app | NOT STARTED | — | — | — |
 
 ## P0 — Critical
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
@@ -109,9 +132,9 @@
 ## P5 — Training video (only after P0–P4)
 | ID | Src | Requirement | Status |
 |---|---|---|---|
-| R-160 | S9,S11§36-78,S12§9,S13§9 | One new MP4, real recording of latest app, all chapters, business logic, all documents, departments, KB masterclass, preview/print/company signature | NOT STARTED |
-| R-161 | S11§37 | Same narrator voice as previous video (Kokoro "af_heart") | NOT STARTED (voice available) |
-| R-162 | S11§75 | Script, SRT, chapter index, transcript, thumbnail, quick guide, coverage checklist, report, version/commit/date | NOT STARTED |
+| R-160 | S9,S11§36-78,S12§9,S13§9,S15 | One new MP4, real recording of latest app, all chapters, business logic, all documents, departments, KB masterclass, preview/print/company signature | PARTIAL — v2 video delivered 2026-12-06 (47:49, 31 chapters + opening). Gaps listed in SIGN_ME_Training_coverage_and_production.md: not all 40 real templates opened one by one; KB-improvement example explained not shown (no approved standards yet); inbox not shown; Completion + mistakes as exercises. Recorded in the training copy (same code) — the live app cannot be screen-recorded from here |
+| R-161 | S11§37 | Same narrator voice as previous video (Kokoro "af_heart") | DONE (identical voice and speed; reference line 7.95 s in both) |
+| R-162 | S11§75 | Script, SRT, chapter index, transcript, thumbnail, quick guide, coverage checklist, report, version/commit/date | PARTIAL — all delivered except the updated quick-reference guide (the Dec 6 guide needs the new features added) |
 
 ## Needs Guy
 | ID | What | Why |
@@ -122,6 +145,8 @@
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-07 10:05 — S16 performance overhaul registered as top priority (R-300–R-305); S17 activity dashboard registered (R-310–R-315).
+- 2026-12-06 23:55 — Training video v2 produced (47:49). Bug found while recording and fixed: automatic email called a Notice of Cancellation a "Cancellation Agreement" (commit 9e9894e).
 - 2026-12-06 23:30 — Mobile signing and editor smoothness verified (t26). Note: the test harness sometimes fails to open a PDF on the first try (harness-only pdf.js shim timing; watch in final regression).
 
 ## Next, in order
