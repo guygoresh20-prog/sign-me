@@ -1804,7 +1804,10 @@ else {
   };
   let had = null; try { had = JSON.parse(sessionStorage.getItem('signme_boot') || 'null'); if (had && had.k !== KEY.slice(0, 6)) had = null; } catch (e) { }
   if (had) applyBoot(had);
-  run('bootstrap', KEY).then(b => { applyBoot(b); try { b.k = KEY.slice(0, 6); sessionStorage.setItem('signme_boot', JSON.stringify(b)); } catch (e) { } })
+  run('bootstrap', KEY).then(b => { applyBoot(b); try { b.k = KEY.slice(0, 6); sessionStorage.setItem('signme_boot', JSON.stringify(b)); } catch (e) { }
+    // quietly bring the saved packages' PDFs to this computer, one at a time, so the first open is fast too
+    setTimeout(async () => { try { const ids = [...new Set(Object.values(TPL.pkgs || {}).flat().flatMap(p => p.ids || []))];
+      for (const id of ids) { const cm = await PDFC.get('map', 'm:' + id), meta = TPL.list.find(t => t.id === id); if (cm && meta && cm.u === meta.u && await PDFC.get('pdf', cm.fileId)) continue; await getTpl(id).catch(() => { }); } } catch (e) { } }, 4000); })
 
   .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
 }
