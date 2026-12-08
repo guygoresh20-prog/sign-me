@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v35 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
+**Current version:** backend Apps Script deployment v39 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -27,10 +27,23 @@
 | S16 | "SIGN ME — CRITICAL PERFORMANCE OVERHAUL" (P0 above everything) | Dec 7 09:56 |
 | S17 | "ADMIN — EMPLOYEE ACTIVITY & PRODUCTIVITY DASHBOARD" + historical charts extension | Dec 7 09:56 |
 | S18 | "MULTIMODAL AI CONTRACT PREPARATION & JOB SITE VIDEO ANALYSIS" (Cook + video/audio/photos) | Dec 7 13:56 |
+| S19 | "CRITICAL REAL-WORLD PRODUCTION FEEDBACK" (first real transaction) | Dec 7 16:03 |
 | S14 | Chat messages (Hebrew): lead upload/mic, AI drafter, Drive import, signing logic photos, preview/print + company signature, master task file | Dec 4–6 |
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0 — Production feedback, first real transaction (S19) — top priority
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-330 | S19§1,§16 | Root cause of the 6–7 min wait, from real logs | DONE | PRODUCTION_FIX_2026-12-07.md | — | doc 34603 timeline + execution log |
+| R-331 | S19§2 | Confirm the signature at once; e-mails / next signer / list / sealing afterwards, durable (sweep + auto-finalize) | DONE | signerSubmit, signerAfter, sweep_, autoFinalize | — | live 3.2–4.5 s; t30 page closed → finished by employee app |
+| R-332 | S19§3 | No duplicates (double click, retry, reload) | DONE | SUBMITTING guard, idempotent submit/finalize | — | t29 triple click → 1 signature, 1 set of e-mails; t30 duplicate finalize |
+| R-333 | S19§4-5 | Signing page faster; truthful states; targets | PARTIAL | signerOpen+doc, envelope cache, lock-free reads | Apps Script floor: 3–4 s confirm, 4.6–6.5 s open with 3 MB → Cloudflare (R-204) | live table in report |
+| R-334 | S19§16 | Lock never held during Drive writes; heartbeats on their own lock | DONE | withLock_/persistEnv_, actBeat | — | 0 lock timeouts in 4 live runs (was 1 of 2) |
+| R-335 | S19§6-9 | AI suggestions optional (Keep / alternative / Clear / Keep all); employee wording is the source of truth | DONE | cookShow | — | t29 step 1 |
+| R-336 | S19§10-15 | Line spacing, paragraph gap, alignment, margin, font size, printed lines on/off; same everywhere; edits preserved | DONE | Common layout, editBox | — | t29 steps 2–5; sample PDF |
+| R-337 | S19§18 | Full regression incl. mobile, multi-signer, interrupted | PARTIAL | t29, t30, t30m | Real phone on cellular not tested | harness + live |
 
 ## P0+ — Performance overhaul (S16, highest priority, above all other work)
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
@@ -159,6 +172,7 @@
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-07 16:55 — v36–v39: production fixes from the first real transaction (S19). Signature confirmation 31 s → 3.4 s (live), optional AI suggestions, spacing controls. PRODUCTION_FIX_2026-12-07.md.
 - 2026-12-07 16:05 — v32–v35 + site: Cook understands job-site videos, photos, recordings and notes (S18). Live tests in COOK_VIDEO_TESTS.md. Regression t21, t23, t25, t27, t28 pass.
 - 2026-12-07 14:00 — S18 job-site video / multimodal Cook registered (R-320–R-327). Verified: Claude API takes images + PDFs only (no audio/video) → speech is transcribed in the browser (Whisper), frames sampled in the browser.
 - 2026-12-07 11:10 — v31 deployed: instant screens (cached lists, one batch call, shared calls), employee activity tracking + Activity dashboard. Live before/after in PERFORMANCE.md. t3, t21, t23–t27 pass.
