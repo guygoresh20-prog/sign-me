@@ -1386,9 +1386,14 @@ $('#sendBtn').onclick = async () => {
     if (prep.overflow.length) throw new Error('A text box does not fit. Fix it before sending.');
     b.textContent = 'Sending…';
     const r = await run('adminCreate', KEY, { pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
-      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls })), signers: keepS.map(i => ({ name: S.signers[i].name, email: S.signers[i].email })), companySigned: fin.rep ? { repId: fin.rep.id } : null });
+      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont })), signers: keepS.map(i => ({ name: S.signers[i].name, email: S.signers[i].email })), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
-    $('#sentSub').textContent = `${r.id} · sent as ${co}. ${$('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'} You can also send each person their link by text or WhatsApp:`;
+    const subTxt = st => `${r.id} · sent as ${co}. ${st} You can also send each person their link by text or WhatsApp:`;
+    $('#sentSub').textContent = subTxt(r.invites === 'sending' ? '✓ Accepted. Emailing the invitation' + ($('#seq').checked ? ' to the first signer' : 's') + ' now…' : ($('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'));
+    if (r.invites === 'sending') (async () => {   // the e-mails go out in the background; the screen shows what really happened
+      try { await run('adminAfter', KEY, r.id); } catch (e) { }
+      try { const st = await run('adminSentState', KEY, r.id), sent = st.filter(x => x.sent); $('#sentSub').textContent = subTxt(sent.length ? '✓ Invitation emailed to ' + sent.map(x => x.name).join(', ') + '.' : 'The invitation e-mail is still on its way (it will be retried automatically).'); } catch (e) { }
+      DC.stale(); })();
     $('#sentLinks').innerHTML = r.links.map(l => `<div><b>${esc(l.name)}</b> <span class="muted">${esc(l.email)}</span><div class="linkbox">${esc(l.link)}</div><a class="btn sm" href="${esc(l.link)}" target="_blank" style="margin:-4px 0 12px">Sign now on this device</a></div>`).join('');
     $('#sentM').classList.add('show');
     reset(); setTool(null); renderSigners(); renderInfo(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#subj').value = ''; MSG.dirty = MSG.sdirty = false; autoMsg(); $('#seq').checked = false; $('#vfy').checked = false;
