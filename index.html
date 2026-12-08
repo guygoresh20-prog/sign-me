@@ -99,7 +99,7 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
 .shh{display:flex;align-items:center;gap:8px;padding:8px 2px;position:sticky;top:0;background:var(--card);z-index:1}.shh b{flex:1;font-size:17px;overflow-wrap:anywhere}
 .shh .btn{min-width:44px;min-height:44px;padding:0}
 .shi{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;border:0;border-top:1px solid var(--line);background:transparent;padding:6px 4px;font-size:16px;text-align:left;cursor:pointer;color:var(--ink)}
-.shi:first-child{border-top:0}.shi .ic{width:28px;text-align:center;font-size:19px;flex:none}.shi small{display:block;color:var(--mute);font-size:12.5px}.shi.on{color:var(--acc);font-weight:600}.shi.danger{color:#b42318}.shi[disabled]{opacity:.4}
+.shi:first-child{border-top:0}.shi.ro{cursor:default}.shi .ic{width:28px;text-align:center;font-size:19px;flex:none}.shi small{display:block;color:var(--mute);font-size:12.5px}.shi.on{color:var(--acc);font-weight:600}.shi.danger{color:#b42318}.shi[disabled]{opacity:.4}
 .shs{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:14px 4px 2px}
 .shi .dot{width:12px;height:12px}
 @media (max-width:900px){
@@ -187,6 +187,12 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
 @media (max-width:379px){ #mbAdd .l1{display:none}#mbAdd .l2{display:inline} }
 @media (max-width:359px){ #mbRedo{display:none} .grid{grid-template-columns:1fr} .card .th{height:180px} }
 #fsM .modal{display:flex;flex-direction:column}#fsT{flex:1;min-height:50dvh;font:16px/1.45 Helvetica,Arial,sans-serif}
+.sv{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fbfcfc}.svh{font-weight:700;font-size:15px;margin-bottom:4px}
+.svs{padding:10px 0;border-top:1px solid var(--line)}.svs:first-of-type{border-top:0}.svc{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer;font-size:14.5px}.chip:has(input:checked){border-color:var(--acc);background:#e7f4f4;color:var(--acc);font-weight:600}.chip input{width:18px;height:18px;accent-color:var(--acc)}
+.svf{display:grid;gap:6px;margin-top:6px}.svf textarea{font:14px/1.4 Helvetica,Arial,sans-serif;resize:vertical}.svm{font-size:12px}.sve{color:#b42318;font-size:13px;font-weight:600}.sve:empty{display:none}
+.dl{font-size:13.5px;margin:3px 0}.dl.ok{color:#127a3e}.dl.bad{color:#b42318}.dl.wait{color:var(--mute)}.sentS{padding-top:6px}
+.dchs{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}.dch{font-size:11.5px;padding:2px 7px;border-radius:999px;background:#eef1f2;color:#334}.dch.ok{background:#e3f5ea;color:#127a3e}.dch.bad{background:#fde8e8;color:#b42318}
 #medPlay{position:fixed;right:16px;bottom:16px;width:min(520px,94vw);background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:10px;z-index:200}
 </style>
 <div class="inst" id="inst" hidden><div>
@@ -278,6 +284,15 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
   </div>
   <div class="panel"><h3>Team</h3><div id="tList"></div></div>
   <div class="panel"><h3>Company profile and signatures</h3><p class="muted" style="margin:0 0 8px;font-size:14px">Filled into the company side of every document of that company: company name, license, address, and the representative's printed name, signature and initials.</p><div class="co" id="cpCo" style="margin-bottom:10px"></div><div id="cpBody"></div></div>
+  <div class="panel" id="smsP" hidden>
+    <h3>Text messages (SMS)</h3>
+    <p class="muted" style="margin:0 0 10px;font-size:14px">Signing invitations by text, through Twilio. Paste the values from your Twilio console yourself; the secret token is kept on the server and is never shown again. US numbers must be registered for business texting (A2P 10DLC) before texts are delivered.</p>
+    <div id="smsSt" class="muted" style="font-size:14px;margin-bottom:8px"></div>
+    <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><input class="inp" id="smsSid" placeholder="Account SID (AC…)" autocomplete="off" spellcheck="false"><input class="inp" id="smsTok" type="password" placeholder="Auth token (leave empty to keep)" autocomplete="new-password"></div>
+    <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><input class="inp" id="smsFrom" type="tel" placeholder="Sending number, e.g. +18185550100"><input class="inp" id="smsMs" placeholder="or Messaging Service SID (MG…)" autocomplete="off" spellcheck="false"></div>
+    <div id="smsCo"></div>
+    <div class="row" style="gap:8px;margin-top:8px"><button class="btn pri" id="smsSave">Save</button><input class="inp" id="smsTo" type="tel" placeholder="Your mobile, for a test" style="max-width:220px"><button class="btn" id="smsTest">Send a test text</button></div>
+  </div>
   <div class="panel">
     <h3>Companies</h3>
     <p class="muted" style="margin:0 0 12px;font-size:14px">The sender picks one per document. Its name appears on the emails, the signing page and the certificate.</p>
@@ -817,7 +832,7 @@ const DC = (() => { let m = {}; try { m = JSON.parse(sessionStorage.getItem('sig
   return { get: k => m[k] && m[k].d, age: k => m[k] ? Date.now() - m[k].at : 1e12, set: (k, d) => { m[k] = { at: Date.now(), d }; save(); }, stale: () => { Object.values(m).forEach(x => x.at = 0); save(); }, clear: () => { m = {}; try { sessionStorage.removeItem('signme_dc'); } catch (e) { } } }; })();
 const FRESH_MS = 30000;
 let S;
-const mk = (i, role) => ({ name: '', email: '', role: role || '', color: COLORS[i % COLORS.length] });
+const mk = (i, role) => ({ name: '', email: '', phone: '', via: null, smsText: '', role: role || '', color: COLORS[i % COLORS.length] });
 const ROLES = { customer: 'Customer / Homeowner', additional: 'Additional customer', company: 'Company representative', landlord: 'Landlord', tenant: 'Tenant', other: 'Other' };
 /** Contractual role -> signer. Creates the signer when the document needs one that is not there yet. */
 function roleIdx(role) {
@@ -1019,9 +1034,9 @@ const MOB = (() => {
     $('#shT').textContent = title; const B = $('#shB'); B.innerHTML = '';
     if (el) { back = { el, parent: el.parentNode, next: el.nextSibling }; B.append(el); }
     items.forEach(it => { if (it.sec) { const h = document.createElement('div'); h.className = 'shs'; h.textContent = it.sec; B.append(h); return; }
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'shi' + (it.on ? ' on' : '') + (it.danger ? ' danger' : ''); b.disabled = !!it.disabled;
+      const b = document.createElement(it.ro ? 'div' : 'button'); if (!it.ro) b.type = 'button'; b.className = 'shi' + (it.on ? ' on' : '') + (it.danger ? ' danger' : '') + (it.ro ? ' ro' : ''); b.disabled = !!it.disabled;
       b.innerHTML = `<span class="ic">${it.ic || ''}</span><span>${esc(it.t)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>`;
-      b.onclick = () => { close(); setTimeout(() => it.go(), 0); }; B.append(b); });
+      if (!it.ro) b.onclick = () => { close(); setTimeout(() => it.go(), 0); }; B.append(b); });
     $('#shM').classList.add('show'); if (!matchMedia('(pointer:coarse)').matches) setTimeout(() => { const f = B.querySelector('.shi:not([disabled])'); if (f) f.focus({ preventScroll: true }); }, 50);
   }
   function close() { $('#shM').classList.remove('show'); if (back) { back.parent.insertBefore(back.el, back.next); back = null; } }
@@ -1549,7 +1564,7 @@ $('#sendBtn').onclick = async () => {
   const ci = S.signers.findIndex(s => s.role === 'company'), cu = S.signers.findIndex(s => s.role === 'customer' || !s.role);
   if (ci >= 0 && cu >= 0 && keepS.includes(ci) && S.signers[ci].email.trim() && S.signers[ci].email.trim().toLowerCase() === S.signers[cu].email.trim().toLowerCase()) { toast('The company representative and the customer have the same email. Check the signers.'); return; }
   for (const i of keepS) { const s = S.signers[i];
-    if (!s.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email.trim())) { toast(`${sName(i)} needs a name and a valid email`); return; }
+    if (!s.name.trim()) { toast(`${sName(i)} needs a name`); return; }
     if (!fin.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini') && !f.img)) { toast(`${sName(i)} has no signature field`); return; }
   }
   const remap = new Map(keepS.map((o, n) => [o, n]));
@@ -1573,21 +1588,27 @@ $('#sendBtn').onclick = async () => {
       first = bytesToB64(await one.save()); pd.destroy(); } catch (e) { first = ''; }
     let sha = ''; try { sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', prep.bytes))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { }   // fingerprint here (fast); the server re-checks it right after
     const r = await run('adminCreate', KEY, { first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
-      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont })), signers: keepS.map(i => ({ name: S.signers[i].name, email: S.signers[i].email })), companySigned: fin.rep ? { repId: fin.rep.id } : null });
+      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont })), signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
-    const subTxt = st => `${r.id} · sent as ${co}. ${st} You can also send each person their link by text or WhatsApp:`;
-    $('#sentSub').textContent = subTxt(r.invites === 'sending' ? '✓ Accepted. Emailing the invitation' + ($('#seq').checked ? ' to the first signer' : 's') + ' now…' : ($('#seq').checked ? 'The first signer was emailed.' : 'Every signer was emailed.'));
-    if (r.invites === 'sending') (async () => {   // the e-mails go out in the background; the screen shows what really happened
+    SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
+    $('#sentSub').textContent = `${r.id} · sent as ${co}. ✓ Accepted.` + (seqOn ? ' The first signer gets it now; the others when it is their turn.' : '');
+    const chan = (l, st) => { const d = st || {}, line = (c, x, word) => { const v = (l.via || ['email']).includes(c); if (!v) return ''; const s2 = x && x.status;
+        return `<div class="dl ${!s2 ? 'wait' : /fail|undeliv/.test(s2) ? 'bad' : 'ok'}">${c === 'email' ? '✉' : '💬'} ${!s2 ? word + '…' : /fail|undeliv/.test(s2) ? (c === 'email' ? 'Email' : 'Text') + ' not sent' + (x.err ? ': ' + esc(x.err) : '') : (c === 'email' ? 'Email sent' : /delivered/.test(s2) ? 'Text delivered' : 'Text sent')}</div>`; };
+      return line('email', d.dEmail, 'Emailing ' + esc(l.email)) + line('sms', d.dSms, 'Texting ' + esc(SV.pretty(l.phone))); };
+    const draw = st => { $('#sentLinks').innerHTML = r.links.map((l, n) => { const failSms = st && st[n] && st[n].dSms && /fail/.test(st[n].dSms.status), canTap = l.phone && (failSms || !r.smsReady || matchMedia('(pointer:coarse)').matches);
+      return `<div class="sentS"><b>${esc(l.name)}</b>${chan(l, st && st[n])}<div class="linkbox">${esc(l.link)}</div><div class="row" style="gap:6px;margin:-4px 0 12px"><a class="btn sm" href="${esc(l.link)}" target="_blank">Sign now on this device</a>${canTap ? `<a class="btn sm" href="${esc(smsHref(l.phone, l.sms || (SV.auto(l, co, [$('#title').value.trim() || 'document']) + '\n' + l.link)))}">💬 Text it from my phone</a>` : ''}<button class="btn sm" data-copy="${esc(l.link)}">Copy link</button></div></div>`; }).join(''); };
+    draw(null);
+    if (r.invites === 'sending') (async () => {   // email and text go out in the background; the screen shows what really happened
       try { await run('adminAfter', KEY, r.id); } catch (e) { }
-      try { const st = await run('adminSentState', KEY, r.id), sent = st.filter(x => x.sent); $('#sentSub').textContent = subTxt(sent.length ? '✓ Invitation emailed to ' + sent.map(x => x.name).join(', ') + '.' : 'The invitation e-mail is still on its way (it will be retried automatically).'); } catch (e) { }
+      for (let k = 0; k < 4; k++) { try { const st = await run('adminSentState', KEY, r.id); draw(st); if (!st.some(x => x.dSms && /queued|accepted|sending/.test(x.dSms.status))) break; } catch (e) { break; } await new Promise(z => setTimeout(z, 4000)); }
       DC.stale(); })();
-    $('#sentLinks').innerHTML = r.links.map(l => `<div><b>${esc(l.name)}</b> <span class="muted">${esc(l.email)}</span><div class="linkbox">${esc(l.link)}</div><a class="btn sm" href="${esc(l.link)}" target="_blank" style="margin:-4px 0 12px">Sign now on this device</a></div>`).join('');
     $('#sentM').classList.add('show');
     reset(); setTool(null); renderSigners(); renderInfo(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#subj').value = ''; MSG.dirty = MSG.sdirty = false; autoMsg(); $('#seq').checked = false; $('#vfy').checked = false;
   } catch (err) { toast(err.message); }
   b.disabled = false; b.textContent = 'Send for signature';
 };
 $('#sentOk').onclick = () => $('#sentM').classList.remove('show');
+$('#sentLinks').addEventListener('click', async e => { const c = e.target.dataset.copy; if (!c) return; try { await navigator.clipboard.writeText(c); toast('Link copied'); } catch (x) { toast(c); } });
 
 /* ---------- Undo / Redo: every change to the fields is a step (add, move, resize, delete, text, signer) ---------- */
 const HIST = { list: [], at: -1, busy: false, doc: null };
@@ -1611,6 +1632,53 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || $('
   const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); histGo(-1); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); histGo(1); } });
 
 
+
+/* ---------- Send via: email, text message (SMS) or both, per signer. Shown in the final check, right before sending. ---------- */
+const SV = (() => {
+  const PREF = 'signme_via', pref = () => { try { const v = JSON.parse(localStorage.getItem(PREF) || '["email"]'); return Array.isArray(v) && v.length ? v : ['email']; } catch (e) { return ['email']; } };
+  /** Same rules as the server: 10-digit US numbers get +1; +country code for others. '' = not a usable mobile number. */
+  function e164(raw) { let d = String(raw || '').trim(); if (!d) return ''; const plus = d[0] === '+'; d = d.replace(/\D/g, ''); if (!plus && d.length === 10) d = '1' + d;
+    if (d.length === 11 && d[0] === '1') return /^1[2-9]\d{2}[2-9]\d{6}$/.test(d) ? '+' + d : ''; if (plus && d.length >= 8 && d.length <= 15 && d[0] !== '0') return '+' + d; return ''; }
+  const pretty = p => /^\+1\d{10}$/.test(p) ? `(${p.slice(2, 5)}) ${p.slice(5, 8)}-${p.slice(8)}` : p;
+  const custPhone = i => { const cu = S.signers.findIndex(x => x.role === 'customer' || !x.role); return i === (cu < 0 ? 0 : cu) ? (S.info['Phone'] || S.info['Cell Phone'] || S.info['Mobile'] || '') : (i === 1 ? S.info['Phone 2'] || '' : ''); };
+  const docWord = docs => docs.length === 1 ? docs[0] : 'documents';
+  const auto = (x, co, docs) => `Hi ${String(x.name || '').trim().split(/\s+/)[0] || 'there'}, your ${docWord(docs)} from ${co} ${docs.length === 1 ? 'is' : 'are'} ready for your review and signature. Please use the secure link below:`;
+  let CTX = null;
+  function html(keepS, co, docs) {
+    CTX = { co, docs };
+    return `<div class="sv"><div class="svh">Send via</div>${keepS.map(i => { const x = S.signers[i]; if (!x.via) x.via = pref().slice(); if (!x.phone) x.phone = custPhone(i);
+      const on = c => x.via.includes(c), t = x.smsText || auto(x, co, docs);
+      return `<div class="svs" data-i="${i}"><div class="svn"><b>${esc(x.name || sName(i))}</b></div>
+        <div class="svc"><label class="chip"><input type="checkbox" data-c="email" ${on('email') ? 'checked' : ''}> ✉ Email</label><label class="chip"><input type="checkbox" data-c="sms" ${on('sms') ? 'checked' : ''}> 💬 Text message (SMS)</label></div>
+        <div class="svf" data-f="email" ${on('email') ? '' : 'hidden'}><input class="inp" data-k="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="Email address" value="${esc(x.email)}" aria-label="Email for ${esc(x.name)}"></div>
+        <div class="svf" data-f="sms" ${on('sms') ? '' : 'hidden'}><input class="inp" data-k="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="Mobile number, e.g. (818) 555-0142" value="${esc(x.phone)}" aria-label="Mobile number for ${esc(x.name)}">
+          <textarea class="inp" data-k="sms" rows="3" aria-label="Text message for ${esc(x.name)}">${esc(t)}</textarea><div class="svm muted"></div></div>
+        <div class="sve" role="alert"></div></div>`; }).join('')}
+      <p class="muted" style="font-size:12.5px;margin:6px 0 0">Email and text carry the same personal link: signing through either one updates both. ${SMS.ready ? '' : '<b>Text messages are not connected yet</b> — after sending you can text the link from your own phone with one tap.'}</p></div>`;
+  }
+  function seg(t) { const n = t.length + 1 + 64 + 22; return n <= 160 ? 1 : Math.ceil(n / 153); }   // + link + opt-out line
+  function wire() { $$('#chkB .svs').forEach(b => { const i = +b.dataset.i, x = S.signers[i];
+    const sync = () => { const c = [...b.querySelectorAll('[data-c]')].filter(c => c.checked).map(c => c.dataset.c); b.querySelectorAll('[data-f]').forEach(f => f.hidden = !c.includes(f.dataset.f)); b.querySelector('.sve').textContent = c.length ? '' : 'Choose email, text or both.';
+      const ta = b.querySelector('[data-k=sms]'); b.querySelector('.svm').textContent = `${CTX.co} and the personal link are always included. About ${seg(ta.value)} text segment${seg(ta.value) > 1 ? 's' : ''}.`; };
+    b.addEventListener('change', sync); b.addEventListener('input', sync); sync(); }); }
+  /** Reads the choices back; false (with a message under the signer) when something is missing or wrong. */
+  function take(keepS, quiet) {
+    let ok = true, chosen = null;
+    keepS.forEach(i => { const b = $(`#chkB .svs[data-i="${i}"]`); if (!b) return; const x = S.signers[i], c = [...b.querySelectorAll('[data-c]')].filter(c => c.checked).map(c => c.dataset.c), em = b.querySelector('[data-k=email]').value.trim(), ph = b.querySelector('[data-k=phone]').value.trim(), tx = b.querySelector('[data-k=sms]').value.trim();
+      x.via = c; x.email = em; x.phone = ph; x.smsText = tx === auto(x, CTX.co, CTX.docs) ? '' : tx; chosen = chosen || c;
+      const err = !c.length ? 'Choose email, text or both.' : c.includes('email') && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em) ? 'Enter a valid email address.' : c.includes('sms') && !e164(ph) ? 'Enter a valid mobile number (10 digits for US numbers, or + and the country code).'
+        : c.includes('sms') && SMS.other(tx, CTX.co) ? `The text mentions ${SMS.other(tx, CTX.co)} but this is sent as ${CTX.co}.` : '';
+      if (c.includes('sms') && e164(ph)) { x.phone = pretty(e164(ph)); b.querySelector('[data-k=phone]').value = x.phone; }
+      b.querySelector('.sve').textContent = err; if (err && ok && !quiet) { ok = false; b.scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
+    if (ok && chosen && !quiet) try { localStorage.setItem(PREF, JSON.stringify(chosen)); } catch (e) { }   // next time the same channels are ticked
+    renderSigners(); return quiet || ok;
+  }
+  return { html, wire, take, e164, pretty, auto };
+})();
+const SMS = { ready: false, other: (t, co) => (COS || []).find(c => c !== co && new RegExp('\\b' + c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(t)) || '' };
+/** One tap on a phone: opens the phone's own Messages app with the text and link filled in (works without any SMS account). */
+function smsHref(phone, body) { const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); return 'sms:' + encodeURIComponent(SV.e164(phone) || phone) + (ios ? '&' : '?') + 'body=' + encodeURIComponent(body); }
+
 /** One summary before sending. Resolves true only when the employee confirms. */
 function sendCheck(co, keepS, fin) {
   const ci = COINFO[co] || {}, reply = ci.email || '';
@@ -1624,12 +1692,13 @@ function sendCheck(co, keepS, fin) {
   if (typeof CK !== 'undefined' && CK.done && (CK.scopeOpen || []).length) warn.push('Not yet decided with the salesperson (job site vs. contract): ' + CK.scopeOpen.join('; ') + '. The scope uses the contract wording unless you changed it.');
   const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
-    row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} &lt;${esc(S.signers[i].email)}&gt; <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
+    row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
     row('Documents', docs.map(esc).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
     row('Company side', coMode) + row('Subject', esc($('#subj').value || '(automatic)')) +
     (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '');
+  $('#chkB').insertAdjacentHTML('beforeend', SV.html(keepS, co, docs)); SV.wire();
   $('#chkM').classList.add('show');
-  return new Promise(res => { $('#chkGo').onclick = () => { $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { $('#chkM').classList.remove('show'); res(false); }; });
+  return new Promise(res => { $('#chkGo').onclick = () => { if (!SV.take(keepS)) return; $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { SV.take(keepS, true); $('#chkM').classList.remove('show'); res(false); }; });
 }
 
 
@@ -1781,22 +1850,41 @@ function showDocs(list) {
     v.innerHTML = `<div id="draftBox" class="panel" style="margin-bottom:12px"></div><div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><input class="inp grow" id="docQ" placeholder="Search by customer, email, title or Doc ID" value="${esc(DOCQ.q || '')}" style="min-width:220px"><select class="inp" id="docSt" style="width:auto">${[['', 'All'], ['sent', 'Out for signature'], ['part', 'Partly signed'], ['finalizing', 'Finalizing'], ['completed', 'Completed'], ['voided', 'Voided']].map(([v, l]) => `<option value="${v}" ${v === st ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="muted" style="font-size:13px">${shown.length} of ${list.length}</span></div>` + (shown.length ? '' : '<div class="empty">No document matches.</div>') + shown.map(d => `<div class="doc" data-id="${esc(d.id)}">
       <div class="row"><h4 class="grow">${esc(d.title)}</h4><span class="pill ${esc(d.status)}">${esc(d.status === 'sent' ? 'out for signature' : d.status)}</span></div>
       <div class="meta">${esc(d.company || '')} · ${esc(d.id)} · sent ${esc(fmt(d.created))}${OWNER && d.sender ? ' by ' + esc(d.sender) : ''}${d.completedAt ? ' · completed ' + esc(fmt(d.completedAt)) : ''}</div>
-      ${d.signers.map((s, i) => `<div class="sg"><div>${esc(s.name)}<small>${esc(s.email)} · ${s.status === 'signed' ? 'signed ' + esc(fmt(s.signedAt)) : s.viewedAt ? 'opened ' + esc(fmt(s.viewedAt)) : esc(s.status)}</small></div>
+      ${d.signers.map((s, i) => `<div class="sg"><div>${esc(s.name)}<small>${esc([s.email, s.phone && SV.pretty(s.phone)].filter(Boolean).join(' · '))} · ${s.status === 'signed' ? 'signed ' + esc(fmt(s.signedAt)) : s.viewedAt ? 'opened ' + esc(fmt(s.viewedAt)) : esc(s.status)}</small>${dBadges(s)}</div>
         ${s.status !== 'signed' && d.status === 'sent' ? `<span class="row" style="gap:6px"><a class="btn sm" href="${esc(s.link)}" target="_blank">Sign in person</a><button class="btn sm" data-copy="${esc(s.link)}">Copy link</button></span><button class="btn sm" data-resend="${i}">Resend</button>` : '<span></span><span></span>'}</div>`).join('')}
       <div class="row" style="margin-top:10px">
         ${d.signedUrl ? `<a class="btn sm pri" href="${esc(d.signedUrl)}" target="_blank">Signed PDF</a>` : ''}
         <a class="btn sm" href="${esc(d.originalUrl || '#')}" target="_blank">Original</a><a class="btn sm" href="${esc(d.folderUrl || '#')}" target="_blank">Drive folder</a>
         ${d.status === 'finalizing' ? '<button class="btn sm pri" data-final>Finalize</button>' : ''}
-        ${d.status === 'sent' ? '<button class="btn sm" data-void>Void</button>' : ''}
+        <button class="btn sm" data-hist>History</button>${d.status === 'sent' ? '<button class="btn sm" data-void>Void</button>' : ''}
       </div>${d.signedHash ? `<div class="meta" style="margin:8px 0 0;overflow-wrap:anywhere">Signed SHA-256: ${esc(d.signedHash)}</div>` : ''}</div>`).join('');
     renderDrafts();
   } catch (err) { v.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+/** Small status chips per channel: ✉ sent · 💬 delivered / failed */
+function dBadges(s) { const b = (ic, x, word) => x ? `<span class="dch ${/fail|undeliv/.test(x.status) ? 'bad' : /deliv/.test(x.status) ? 'ok' : ''}" title="${esc(x.err || '')}">${ic} ${esc(/fail|undeliv/.test(x.status) ? word + ' failed' : /deliv/.test(x.status) ? word + ' delivered' : word + ' sent')}</span>` : '';
+  const out = b('✉', s.dEmail, 'Email') + b('💬', s.dSms, 'Text'); return out ? `<div class="dchs">${out}</div>` : ''; }
+/** Resend by email, text or both. The server refuses a repeat within 2 minutes, so a double tap never sends twice. */
+function resendMenu(id, i, s) {
+  const go = async via => { try { let phone = ''; if (via.includes('sms') && !s.phone) { phone = prompt('Mobile number for ' + (s.name || 'the signer')); if (!phone) return; if (!SV.e164(phone)) { toast('That is not a valid mobile number.'); return; } }
+      const r = await run('adminResend', KEY, id, i, via, phone); const bad = [r.dEmail, r.dSms].filter(x => x && /fail/.test(x.status));
+      toast(bad.length ? 'Not sent: ' + bad.map(x => x.err).join(' ') : 'Sent again by ' + via.map(v => v === 'sms' ? 'text' : 'email').join(' and ') + '.'); DC.stale(); loadDocs(); } catch (e) { toast(e.message); } };
+  MOB.sheet('Resend to ' + (s.name || 'signer'), [{ ic: '✉', t: 'Email', sub: s.email || 'No email on file', disabled: !s.email, go: () => go(['email']) },
+    { ic: '💬', t: 'Text message (SMS)', sub: s.phone ? SV.pretty(s.phone) : 'Add a mobile number', go: () => go(['sms']) }, { ic: '✉＋', t: 'Email and text', disabled: !s.email, go: () => go(['email', 'sms']) },
+    ...(s.phone && s.link ? [{ ic: '📱', t: 'Text it from my phone', sub: 'Opens your Messages app with the link', go: () => { location.href = smsHref(s.phone, 'Your documents are ready for your review and signature: ' + s.link); } }] : [])]);
+}
+/** Delivery and signing history of one document. */
+async function showHistory(id) {
+  const h = await run('adminDelivery', KEY, id), ic = ev => /Text|texted|SMS/i.test(ev) ? '💬' : /mail/i.test(ev) ? '✉' : /Opened/i.test(ev) ? '👁' : /sign|Signed/i.test(ev) ? '✍' : /sealed|completed/i.test(ev) ? '✅' : '•';
+  MOB.sheet('History', h.events.slice().reverse().map(e => ({ ic: ic(e.event), t: e.event + ' · ' + fmt(e.t), sub: e.detail, ro: true })));
 }
 $('#vDocs').addEventListener('click', async e => {
   const card = e.target.closest('.doc'); if (!card) return; const id = card.dataset.id, t = e.target;
   try {
     if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Link copied'); } catch (x) { toast(t.dataset.copy); } }
-    else if (t.dataset.resend != null) { t.disabled = true; await run('adminResend', KEY, id, +t.dataset.resend); toast('Email sent again'); }
+    else if (t.dataset.resend != null) { const d = (DOCS || []).find(x => x.id === id), s = d && d.signers[+t.dataset.resend]; resendMenu(id, +t.dataset.resend, s || {}); }
+    else if (t.hasAttribute('data-hist')) { t.disabled = true; try { await showHistory(id); } finally { t.disabled = false; } }
     else if (t.hasAttribute('data-void')) { if (t.dataset.sure) { await run('adminVoid', KEY, id); loadDocs(); } else { t.dataset.sure = 1; t.textContent = 'Tap again to void'; } }
     else if (t.hasAttribute('data-final')) { t.disabled = true; t.textContent = 'Building…'; const d = await run('adminFinalData', KEY, id); const out = await buildSigned(b64ToBytes(d.pdf), d); await run('adminFinalize', KEY, id, bytesToB64(out)); toast('Completed and emailed'); loadDocs(); }
   } catch (err) { toast(err.message); t.disabled = false; }
@@ -2603,7 +2691,17 @@ function applyCompanies(cos, info) {
 }
 $('#cAdd').onclick = async () => { const n = $('#cName').value.trim(); if (!n) return; try { await run('adminSetCompanies', KEY, COS.concat([n])); $('#cName').value = ''; loadCompanies(); toast('Company added'); } catch (e) { toast(e.message); } };
 $('#cList').addEventListener('click', async e => { const i = e.target.dataset.crm; if (i == null) return; try { await run('adminSetCompanies', KEY, COS.filter((c, j) => j != i)); loadCompanies(); } catch (x) { toast(x.message); } });
-async function loadTeam() {
+async function loadSms() { if (!OWNER) return; $('#smsP').hidden = false;
+  try { const c = await run('adminSmsSettings', KEY, null); SMS.ready = c.ready;
+    $('#smsSt').innerHTML = c.ready ? '✅ Connected' + (c.from ? ' · sending number ' + esc(c.from) : '') + (c.msid ? ' · messaging service ' + esc(c.msid) : '') : '⚪ Not connected yet. Until then, employees can text the link from their own phone after sending.';
+    $('#smsSid').placeholder = c.sid ? 'Account SID: ' + c.sid : 'Account SID (AC…)'; $('#smsTok').placeholder = c.token ? 'Auth token: saved (leave empty to keep)' : 'Auth token'; $('#smsFrom').value = c.from || ''; 
+    $('#smsCo').innerHTML = `<p class="muted" style="font-size:13px;margin:8px 0 4px">Optional: a separate sending number per company</p>` + Object.keys(c.perCo).map(n => `<div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><span style="align-self:center;font-size:14px">${esc(n)}</span><input class="inp" type="tel" data-smsco="${esc(n)}" value="${esc(c.perCo[n] || '')}" placeholder="Same as above"></div>`).join('');
+  } catch (e) { $('#smsSt').textContent = e.message; } }
+$('#smsSave').onclick = async () => { try { const perCo = {}; $$('[data-smsco]').forEach(i => perCo[i.dataset.smsco] = i.value.trim());
+    const p = { from: $('#smsFrom').value.trim(), perCo }; if ($('#smsSid').value.trim()) p.sid = $('#smsSid').value.trim(); if ($('#smsTok').value) p.token = $('#smsTok').value; if ($('#smsMs').value.trim()) p.msid = $('#smsMs').value.trim();
+    await run('adminSmsSettings', KEY, p); $('#smsTok').value = ''; $('#smsSid').value = ''; $('#smsMs').value = ''; toast('Saved'); loadSms(); } catch (e) { toast(e.message); } };
+$('#smsTest').onclick = async () => { const b = $('#smsTest'); b.disabled = true; try { const r = await run('adminSmsTest', KEY, $('#smsTo').value, $('#company').value); toast(r.status === 'failed' ? 'Not sent: ' + r.err : 'Test text sent (' + r.status + ').'); } catch (e) { toast(e.message); } b.disabled = false; };
+async function loadTeam() { loadSms();
   const v = $('#tList'), had = DC.get('team'); if (had) renderTeam(had); else v.innerHTML = '<div class="loading">Loading…</div>';
   if (had && DC.age('team') < FRESH_MS) return;
   try { const t = await run('adminTeam', KEY); DC.set('team', t); if (JSON.stringify(t) !== JSON.stringify(had)) renderTeam(t); } catch (err) { if (!had) v.innerHTML = esc(err.message); }
@@ -2665,7 +2763,7 @@ if (!KEY) showLogin();
 else {
   /* Opening the app: show what we had a moment ago at once, then refresh it from the server in ONE call. */
   const applyBoot = b => {
-    ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on);
+    ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on); SMS.ready = !!b.sms;
     $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected';
     $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
     $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; $('#actTab').hidden = !OWNER;

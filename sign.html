@@ -461,18 +461,21 @@ async function start() {
     $('#co').textContent = o.company;
     if (o.logo) { const im = document.createElement('img'); im.src = o.logo; im.alt = ''; im.style.cssText = 'height:40px;max-width:160px;object-fit:contain;border-radius:4px'; const b = document.querySelector('.brand'); b.querySelector('i').replaceWith(im); }
     const msg = {
-      signed: ['Already signed', 'You have already signed this document. The completed copy is emailed to everyone once all parties sign.'],
+      signed: o.final === 'completed' ? ['Signed by everyone', 'All parties have signed this document. <button class="btn pri" id="getCopy" style="width:100%;margin-top:14px">Download the signed copy</button>'] : ['Already signed', 'You have already signed this document. The completed copy is sent to everyone once all parties sign.'],
       voided: ['Cancelled', 'The sender cancelled this document. Contact them if you think this is a mistake.'],
       expired: ['Link expired', 'This signing link has expired. Ask the sender to send it again.'],
-      waiting: ['Not your turn yet', 'Someone else needs to sign first. You will get an email when it is your turn.']
+      waiting: ['Not your turn yet', 'Someone else needs to sign first. You will get a message when it is your turn.']
     }[o.state];
-    if (msg) { card(`<h1>${msg[0]}</h1><p>${msg[1]}</p>`); return; }
+    if (msg) { card(`<h1>${msg[0]}</h1><p>${msg[1]}</p>`);
+      const g = $('#getCopy'); if (g) g.onclick = async () => { g.disabled = true; g.textContent = 'Preparing…'; try { const r = await run('signerSignedCopy', TOKEN); const b = Uint8Array.from(atob(r.pdf), c => c.charCodeAt(0)), u = URL.createObjectURL(new Blob([b], { type: 'application/pdf' }));
+        const a = document.createElement('a'); a.href = u; a.download = r.name; document.body.append(a); a.click(); a.remove(); g.textContent = 'Downloaded ✓'; g.disabled = false; } catch (e) { g.disabled = false; g.textContent = 'Download the signed copy'; toast(e.message); } };
+      return; }
     if (o.sess) { sess = o.sess; await openDoc(o.doc); return; }   // standard documents open straight away (document comes with the first answer)
-    card(`<h1>${esc(o.title)}</h1><p>${esc(o.company)} sent this document for <b>${esc(o.name)}</b> to sign. To confirm it is you, we will email a 6-digit code to <b>${esc(o.email)}</b>.</p>
-      <button class="btn pri" id="sendCode" style="width:100%">Email me a code</button>
-      <div id="codeBox" hidden><label class="fl" style="margin-top:18px">Code from the email<input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+    card(`<h1>${esc(o.title)}</h1><p>${esc(o.company)} sent this document for <b>${esc(o.name)}</b> to sign. To confirm it is you, we will ${o.email ? 'email' : 'text'} a 6-digit code to <b>${esc(o.email || o.phone)}</b>.</p>
+      <button class="btn pri" id="sendCode" style="width:100%">${o.email ? 'Email' : 'Text'} me a code</button>
+      <div id="codeBox" hidden><label class="fl" style="margin-top:18px">Code we sent you<input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
       <button class="btn pri" id="verify" style="width:100%;margin-top:12px">Verify and open</button>
-      <p style="margin:12px 0 0;font-size:13px">No email? Check spam, or <a href="#" id="again">send a new code</a>.</p></div>`);
+      <p style="margin:12px 0 0;font-size:13px">No code? ${o.email ? 'Check spam, or' : 'Wait a minute, or'} <a href="#" id="again">send a new code</a>.</p></div>`);
     const send = async () => { const b = $('#sendCode'); b.disabled = true; try { await run('signerSendCode', TOKEN); $('#codeBox').hidden = false; b.hidden = true; $('#code').focus(); toast('Code sent'); } catch (e) { if (/just sent/i.test(e.message)) { $('#codeBox').hidden = false; b.hidden = true; $('#code').focus(); toast('A code was already emailed to you. Enter it below.'); } else { toast(e.message); b.disabled = false; } } };
     $('#sendCode').onclick = send; $('#again').onclick = e => { e.preventDefault(); send(); };
     const verify = async () => { const b = $('#verify'); b.disabled = true;

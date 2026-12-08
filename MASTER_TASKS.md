@@ -34,6 +34,23 @@
 
 ---
 
+## P0 — TEXT MESSAGE (SMS) DELIVERY (S23)
+Guy 2026-12-08: "Send via: Email / Text Message (SMS)", email default, per-signer choice, phone from Customer information / lead card, auto text (no AI), one signing request across both channels, company identity, delivery history, resend, Twilio, costs, async, mobile + desktop, tests, training.
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-380 | S23§1,§9 | "Send via" in the final check: Email / Text / both, per signer; email default; choice remembered; desktop + phone | DONE | Admin.html SV | — | t33 UI-desk + UI-phone 1–6 |
+| R-381 | S23§2 | Mobile number filled from Customer information (Phone), editable, validated (US 10 digits or +country) | DONE | SV.e164 / phoneE164_ | — | t33 #6, UI 3 |
+| R-382 | S23§3 | Short personal text without AI: first name, document, company, link; editable; segment count | DONE | SV.auto / smsText_ | — | t33 #3, #4, UI 2 |
+| R-383 | S23§4 | Same personal link in email and text; signing through either updates the one request | DONE | one token per signer | — | t33 #4, #10 |
+| R-384 | S23§5 | Every text names the sending company; another company's name in the text stops the send; optional sending number per company | DONE | smsText_, TWILIO_FROM_<CO> | — | t33 #7 |
+| R-385 | S23§6 | Documents: channel chips + History (emailed, texted, delivered/failed, opened, signed, completed); resend by email / text / both; repeat within 2 min refused | DONE | dBadges, showHistory, adminResend | — | t33 #8, #9, UI 7–9 |
+| R-386 | S23§7 | Twilio integration server-side; token stored on the server only, never returned | DONE (code) | smsSend_, adminSmsSettings | **Guy: Twilio account + payment + A2P 10DLC registration + number; then paste SID/token/number in Team → Text messages** | t33 #1 |
+| R-387 | S23§8 | Sending never waits for texts; real status shown after | DONE | invite pending task, adminSentState | — | t33 UI 4 |
+| R-388 | S23 | Text-only signers: code by text, signed copy link by text, download from the same link | DONE | signerSendCode, finalize_, signerSignedCopy | — | t33 #10c–d |
+| R-389 | S23 | Works before Twilio is ready: "Text it from my phone" opens the phone's Messages app with the text + link | DONE | smsHref | — | screenshot |
+| R-390 | S23 | Real-carrier test with an authorized test phone | OPEN | — | after R-386 | — |
+| R-391 | S23 | Training: SMS_GUIDE.md | DONE | repo | video chapter after R-390 | — |
+
 ## P0 — MOBILE-FIRST REDESIGN (S22) — critical production issue, same top level as S21
 Guy's phone screenshots (2026-12-07): squeezed tabs overlapping, folder buttons covering names, editor toolbar filling the screen. Full spec: "SIGN ME — CRITICAL MOBILE UX FAILURE" (26 sections).
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
@@ -213,6 +230,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-08 — S23 SMS delivery built (backend v44): Send via email/text/both, auto text, one link for both channels, history + resend, Twilio server-side. 36/36 tests (t33). Waiting for Guy's Twilio account and A2P registration for real texts.
 - 2026-12-08 — Phone end-to-end flow test t32 passes; live 393 px check with real templates: 0 problems; messages moved to the top on phones so they never cover buttons; long e-mail addresses wrap.
 - 2026-12-07 — S22 mobile-first redesign registered and built (phone navigation, compact editor, template library, Cook camera, long-text editor, customer signing guide). Automatic layout audit 13 sizes: 0 problems. Desktop regression t29 + mobile t30m pass.
 - 2026-12-07 17:35 — S21 registered as top priority. v41–v43: customer page 1 in 1.3–2.6 s (was 4.3 s), send server time 13.4 → 7.0–8.6 s, no quality change (t29 passes). Remaining floor is Drive storage → Cloudflare (R-343).
