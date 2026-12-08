@@ -472,6 +472,7 @@ async function openDoc(pre) {
   (D.fields || []).forEach(f => { if ((f.type === 'text' || f.type === 'para') && String(f.value || '').trim()) f.pre = true; });   // filled in by the sender: shown, not editable
   main.innerHTML = `<div class="banner">Hi ${esc(D.name)} — tap each <b>Sign here</b> and <b>Initial</b> box, fill any text boxes, then press <b>Finish</b>.</div>`;
   pages = await renderPdf(PDFBYTES, main);
+  try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerViewed', args: [TOKEN, UA] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { }   // audit: opened (not waited for)
   $('#finishBtn').hidden = false; render();
   const first = $('.f.mine'); if (first) first.scrollIntoView({ block: 'center' });
 }
