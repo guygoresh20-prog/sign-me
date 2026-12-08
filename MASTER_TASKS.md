@@ -34,6 +34,24 @@
 
 ---
 
+## P0 — MOBILE-FIRST REDESIGN (S22) — critical production issue, same top level as S21
+Guy's phone screenshots (2026-12-07): squeezed tabs overlapping, folder buttons covering names, editor toolbar filling the screen. Full spec: "SIGN ME — CRITICAL MOBILE UX FAILURE" (26 sections).
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-360 | S22§1,§23 | Audit every screen at 320–1366 + landscape; automatic checks for overflow, overlap, spilled/clipped text, small touch targets | DONE | t31.py (13 sizes × 20 screens) | real-device pass by Guy | mob/final report: before 139 problems at 393 px → 0 |
+| R-361 | S22§3 | Phone navigation: compact header + bottom bar (New, Templates, Documents, More) + More sheet (Team, KB, Activity, password, sign out) | DONE (harness) | Admin.html MOB | live check on phone | screenshots |
+| R-362 | S22§4,§5 | Editor: no toolbar until a document is open; one compact row (Add field sheet, AI sheet, undo/redo, ⋯ actions, Send); sections above the pages fold away | DONE (harness) | #mbar, sheets | — | t31 editor/sheet screens; t29 + t30m pass |
+| R-363 | S22§7 | Template library: folder icon, name, count, ⋯ menu (Upload here, Rename, Delete); packages wrap; selection bar compact | DONE (harness) | renderTpls | — | screenshots 320–768 |
+| R-364 | S22§6 | Customer info first, right keyboards (tel, email, decimal), autofill hints | DONE | kbdAttr | — | — |
+| R-365 | S22§8,§9 | Cook on phone: Take photo / Record video / Gallery buttons (camera), full-height sheet | PARTIAL | ckCap | real-phone camera test | — |
+| R-366 | S22§10 | Long text: settings bar docked at the bottom, full-screen editor | DONE (harness) | editBox, #fsM | keyboard behaviour on a real phone | screenshots |
+| R-367 | S22§11 | Touch: bigger drag tab, resize dot, remove button | DONE | coarse-pointer CSS | — | — |
+| R-368 | S22§13 | Customer signing on phone: bottom guide "Sign here (1 of 3)" in reading order → opens the pad; Finish; dialogs as bottom sheets | DONE (harness) | Sign.html guide() | — | sign_* screenshots |
+| R-369 | S22§14,§15 | KB, Team, Activity usable on phone (tables become labelled cards) | DONE (harness) | CSS + table labels | — | screenshots |
+| R-370 | S22§17 | Real devices: Samsung/Pixel/iPhone, Safari iOS, installed app, large system font | OPEN | — | needs Guy's phones (emulation only so far) | — |
+| R-371 | S22§24 | Screen recording of the deployed mobile app | OPEN | — | after Guy's phone check | — |
+| R-372 | S22§26 | Training materials after the mobile version is verified | NOT STARTED | — | after R-370 | — |
+
 ## P0 — MAXIMUM PERFORMANCE, ZERO QUALITY COMPROMISE (S21) — single highest priority, continuous loop
 Guy: "תשבור את השיאים של עצמך ב100%" — every speed record must halve, with no lower-quality model, no skipped page/content, no weaker validation/security. Loop: measure → optimize → test → repeat.
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
@@ -194,6 +212,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-07 — S22 mobile-first redesign registered and built (phone navigation, compact editor, template library, Cook camera, long-text editor, customer signing guide). Automatic layout audit 13 sizes: 0 problems. Desktop regression t29 + mobile t30m pass.
 - 2026-12-07 17:35 — S21 registered as top priority. v41–v43: customer page 1 in 1.3–2.6 s (was 4.3 s), send server time 13.4 → 7.0–8.6 s, no quality change (t29 passes). Remaining floor is Drive storage → Cloudflare (R-343).
 - 2026-12-07 17:10 — S20 registered as the single top priority. v40: send accepted first, invitations after. Live evidence: remaining slowness is Apps Script + Drive (8–15 s per multi-MB file). Migration plan in PERFORMANCE_OVERHAUL_2026-12-07.md; blocked on Cloudflare account (R-204/R-343).
 - 2026-12-07 16:55 — v36–v39: production fixes from the first real transaction (S19). Signature confirmation 31 s → 3.4 s (live), optional AI suggestions, spacing controls. PRODUCTION_FIX_2026-12-07.md.

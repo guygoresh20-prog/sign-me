@@ -18,6 +18,20 @@
 .banner{width:min(900px,100%);background:#e3f4f4;color:var(--accd);border-radius:10px;padding:12px 16px;font-size:14px}
 .prog{font-size:14px;color:var(--mute)}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spn .7s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes spn{to{transform:rotate(360deg)}}.muted{color:#64748b}
+/* phones: a thumb-reach guide bar takes the customer from one required place to the next */
+#guide{display:none}
+@media (max-width:900px){
+  .r1{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));flex-wrap:nowrap}.brand{font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #finishBtn{display:none}
+  body.signing #guide{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;gap:8px;align-items:center;background:rgba(255,255,255,.97);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.08)}
+  #guide .btn{flex:1;min-height:50px;font-size:16px;border-radius:12px}#guide small{flex:none;color:var(--mute);font-size:13px;max-width:34%}
+  body.signing main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  .card{padding:22px 18px;margin-top:3vh}
+  body .modal{width:100%!important;max-height:94dvh;border-radius:16px 16px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom))}body .mask{padding:0;align-items:flex-end}
+  .modal .acts .btn{flex:1;min-height:50px}
+  body .btn{min-height:44px}
+}
+@media (max-width:900px) and (max-height:500px){ header{position:static} body.signing #guide{padding-top:6px;padding-bottom:calc(6px + env(safe-area-inset-bottom))} #guide .btn{min-height:44px} }
 </style>
 <header>
   <div class="r1">
@@ -27,6 +41,7 @@
     <button class="btn pri" id="finishBtn" hidden>Finish</button>
   </div>
 </header>
+<div id="guide" role="region" aria-label="Signing steps"><small id="gTxt"></small><button class="btn pri" id="gBtn"></button></div>
 <main id="main"><div class="card"><p>Loading…</p></div></main>
 
 <div class="mask" id="finM"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="fnT">
@@ -95,6 +110,7 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 .pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--mute)}
 .pill.completed,.pill.signed{background:#e3f4f4;color:var(--accd)}.pill.voided,.pill.error{background:#fbe9e9;color:#a12a2a}.pill.finalizing{background:#fff4e0;color:#8a5a00}
 .loading{color:var(--mute);padding:40px;text-align:center}
+@media (pointer:coarse){.seg button{min-height:44px}body .btn{min-height:44px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Dancing+Script:wght@600&display=swap">
@@ -476,7 +492,7 @@ async function openDoc(pre) {
     const note = document.createElement('div'); note.id = 'moreP'; note.className = 'banner'; note.textContent = 'Loading the rest of the document…'; main.append(note);
     const first = $('.f.mine'); if (first) first.scrollIntoView({ block: 'center' });
     try { const full = await FULL; PDFBYTES = b64ToBytes(full.pdf); const y = window.scrollY;
-      main.querySelectorAll('.page, #moreP').forEach(n => n.remove()); pages = await renderPdf(PDFBYTES, main); render(); window.scrollTo(0, y); $('#finishBtn').hidden = false; }
+      main.querySelectorAll('.page, #moreP').forEach(n => n.remove()); pages = await renderPdf(PDFBYTES, main); render(); window.scrollTo(0, y); $('#finishBtn').hidden = false; render(); }
     catch (e) { const n = $('#moreP'); if (n) n.textContent = 'Could not load the whole document. Reload the page.'; }
     try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerViewed', args: [TOKEN, UA] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { }
     return;
@@ -515,6 +531,18 @@ function render() {
   }
   const need = mine().filter(f => f.type === 'sig' || f.type === 'ini'), done = need.filter(f => f.done).length;
   $('#prog').textContent = `${done} of ${need.length} signed`;
+  guide(need, done);
+}
+/** Bottom bar on phones: "Sign here (2 of 3)" -> jumps to the next place and opens it; "Finish" when all are done. */
+function guide(need, done) {
+  if (!need.length) return;
+  document.body.classList.add('signing');
+  need = need.slice().sort((a, b) => (+a.page - +b.page) || (a.y - b.y) || (a.x - b.x)); const nx = need.find(f => !f.done), b = $('#gBtn');   // reading order
+  if (nx) { b.textContent = (nx.type === 'ini' ? 'Initial here' : 'Sign here') + ` (${done + 1} of ${need.length})`; $('#gTxt').textContent = 'Page ' + ((+nx.page || 0) + 1);
+    b.onclick = () => { const el = $(`.f[data-id="${nx.id}"]`); if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('need'); void el.offsetWidth; el.classList.add('need');
+      setTimeout(() => { const t = el.querySelector('[data-sign]'); if (t) t.click(); }, 450); }; }
+  else { b.textContent = '✓ Finish'; $('#gTxt').textContent = 'All ' + need.length + ' done'; b.onclick = () => $('#finishBtn').click(); }
+  b.disabled = $('#finishBtn').hidden && !nx;   // the full document is still loading: Finish waits for it
 }
 main.addEventListener('input', e => { const d = e.target.closest('.f'); if (d && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) { const f = D.fields.find(x => x.id == d.dataset.id); f.value = e.target.value; } });
 main.addEventListener('click', async e => {
@@ -552,7 +580,7 @@ $('#finGo').onclick = async () => {
     try { r = await run('signerSubmit', TOKEN, sess, payload, UA); } catch (e) { err = e; if (!/connection|answer/i.test(e.message)) break; await new Promise(z => setTimeout(z, 1500 * (tries + 1))); }
   }
   if (!r) { toast(err ? err.message : 'Could not submit. Try again.'); b.disabled = false; b.textContent = 'Sign document'; SUBMITTING = false; return; }
-  $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = '';
+  $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = ''; document.body.classList.remove('signing');
   // what is true right now: this signature is saved. Whether everyone has signed is the server's answer, not a guess.
   card(`<h1>✓ Signature received</h1><p>Your signature on <b>${esc(D.title)}</b> was saved ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>` +
     (r.allDone ? `<p>All required signatures are complete.</p><p id="finSt" class="muted">Preparing your completed copy…</p>` : `<p>Once everyone has signed, the completed document will be emailed to you. You can close this page.</p>`));

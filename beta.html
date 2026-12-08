@@ -41,7 +41,7 @@
 .tpls .co button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .fold{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}
 .fold>.fh{display:flex;gap:8px;align-items:center;padding:10px 12px;background:var(--bg);cursor:pointer}
-.fold>.fh b{flex:1;font-size:15px}.fold>.fh:hover{background:#e9eef0}.fold .car{display:inline-block;width:14px;color:var(--mute)}.fold .selc{background:var(--acc);color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;margin-left:6px}.fold .ti{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:14px}
+.fold>.fh>b{flex:1;font-size:15px}.fold>.fh:hover{background:#e9eef0}.fold .car{display:inline-block;width:14px;color:var(--mute)}.fold .selc{background:var(--acc);color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;margin-left:6px}.fold .ti{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:14px}
 .fold .ti input{width:18px;height:18px;accent-color:var(--acc)}.fold .ti small{display:block;color:var(--mute);font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;padding:12px;border-top:1px solid var(--line)}
 .card{position:relative;border:2px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:border-color .15s,box-shadow .15s}
@@ -88,6 +88,106 @@
 .medBar{width:120px;height:6px;background:#e2e8f0;border-radius:99px;overflow:hidden}.medBar i{display:block;height:100%;background:var(--acc)}
 .src{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 8px;margin:2px 3px 0 0;background:#f8fafc;cursor:pointer;white-space:nowrap}
 .siteF{border-left:3px solid var(--line);padding:4px 10px;margin:6px 0;font-size:14px}.siteF.ok{border-color:#16a34a}.siteF.ask{border-color:#e0a800;background:#fffbe8}.siteF.info{border-color:#94a3b8}
+
+/* ================= MOBILE-FIRST LAYER (phones and small tablets) ================= */
+#bnav,#mbar,.fh .kebab,.mSecT,.ckCap{display:none}
+body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a document is open */
+@media (min-width:600px) and (max-width:900px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}main{padding-left:20px;padding-right:20px}}
+.fh .fnm{flex:1;display:flex;flex-direction:column;line-height:1.25}.fh .fnm b{font-size:15px;overflow-wrap:anywhere}.fh .fnm small{color:var(--mute);font-size:12.5px;font-weight:400}
+.fh .fic{font-size:20px;line-height:1}.fh .fact{display:flex;gap:6px}
+.sheet{background:var(--card);width:min(520px,100%);max-height:88dvh;overflow:auto;border-radius:16px;padding:6px 14px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.25)}
+.shh{display:flex;align-items:center;gap:8px;padding:8px 2px;position:sticky;top:0;background:var(--card);z-index:1}.shh b{flex:1;font-size:17px;overflow-wrap:anywhere}
+.shh .btn{min-width:44px;min-height:44px;padding:0}
+.shi{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;border:0;border-top:1px solid var(--line);background:transparent;padding:6px 4px;font-size:16px;text-align:left;cursor:pointer;color:var(--ink)}
+.shi:first-child{border-top:0}.shi .ic{width:28px;text-align:center;font-size:19px;flex:none}.shi small{display:block;color:var(--mute);font-size:12.5px}.shi.on{color:var(--acc);font-weight:600}.shi.danger{color:#b42318}.shi[disabled]{opacity:.4}
+.shs{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:14px 4px 2px}
+.shi .dot{width:12px;height:12px}
+@media (max-width:900px){
+  :root{--nav:62px}
+  body{font-size:15px}
+  body .btn{min-height:44px}body .btn.sm{min-height:44px;font-size:14px}
+  header{position:sticky;top:0}
+  .r1{padding:8px 12px calc(8px);padding-top:max(8px,env(safe-area-inset-top));gap:8px;flex-wrap:nowrap}
+  .brand{font-size:16px}.mSecT{display:block;font-weight:600;font-size:15px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #tabs,#who{display:none!important}
+  #medChip{max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+  /* bottom navigation */
+  #bnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;background:rgba(255,255,255,.97);backdrop-filter:saturate(1.4) blur(8px);border-top:1px solid var(--line);padding:0 4px env(safe-area-inset-bottom)}
+  #bnav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:var(--nav);border:0;background:transparent;color:var(--mute);font-size:11.5px;font-weight:600;cursor:pointer;position:relative}
+  #bnav button svg{width:24px;height:24px}
+  #bnav button.on{color:var(--acc)}#bnav button.on::before{content:'';position:absolute;top:0;left:28%;right:28%;height:3px;border-radius:0 0 3px 3px;background:var(--acc)}
+  body.typing #bnav{display:none}
+  main{padding:12px 10px calc(var(--nav) + 28px + env(safe-area-inset-bottom));gap:12px}
+  .panel{padding:14px;border-radius:12px}
+  .panel h3{font-size:16px}
+  .row>h3.grow{flex-basis:100%}
+  /* editor: the toolbar only when a document is open, and compact */
+  #bar{display:none!important}
+  body.hasdoc.vnew #mbar{display:flex}
+  #mbar{gap:6px;align-items:center;padding:6px 10px;border-top:1px solid var(--line);background:var(--card)}
+  #mbar .btn{padding:0 10px;min-width:44px}#mbar #mbAdd{flex:1;justify-content:flex-start;gap:6px;overflow:hidden;text-overflow:ellipsis}
+  #mbar #mbAdd.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  #mbar #mbAdd .dot{flex:none;width:12px;height:12px;border:2px solid #fff}
+  .mcol>*:not(h3){display:none!important}.mcol>h3{margin:0}
+  .mtog>h3{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:28px}.mtog>h3::after{content:'▾';margin-left:auto;color:var(--mute);font-size:14px}.mcol.mtog>h3::after{content:'▸ Open'}
+  .mtog>h3 .muted{display:none}
+  .info{grid-template-columns:1fr;gap:10px}
+  #infoP .row .btn.sm{flex:1 1 100%;justify-content:flex-start}
+  /* modals become full-height sheets */
+  body .mask{padding:0;align-items:flex-end}
+  body .modal{width:100%!important;max-width:100%!important;max-height:94dvh;border-radius:16px 16px 0 0;padding:16px 14px calc(14px + env(safe-area-inset-bottom))}
+  .modal h2{font-size:19px}
+  .modal .acts{position:sticky;bottom:calc(-14px - env(safe-area-inset-bottom));background:var(--card);padding:10px 0 calc(10px + env(safe-area-inset-bottom));margin-bottom:calc(-14px - env(safe-area-inset-bottom));border-top:1px solid var(--line);z-index:2}
+  .modal .acts .btn{flex:1 1 auto}
+  #ckOut,#prvB,#pvB{max-height:none!important}
+  .modal .row{flex-wrap:wrap}
+  .modal .row>h2.grow{flex-basis:auto;min-width:0}
+  #cookM .modal>.row:first-child,#drM .modal>.row:first-child,#pvM .modal>.row:first-child,#kbM .modal>.row:first-child{flex-wrap:nowrap;align-items:flex-start}
+  .tpls>.row .btn,#vKb .tpls>.row .btn{flex:1 1 auto}
+  #mbAdd .l2{display:none}
+  .atbl thead,.atbl tr:has(th){display:none!important}.atbl,.atbl tbody,.atbl tr,.atbl td{display:block;width:100%}.atbl tr{border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin-bottom:8px}
+  .atbl td{border:0;padding:3px 0;white-space:normal;display:flex;gap:10px;justify-content:space-between;align-items:center}.atbl td[data-l]::before{content:attr(data-l);color:var(--mute);font-size:12.5px;flex:none}
+  .awrap{overflow:visible}
+  #prvM .row .btn{flex:1 1 auto}#prvT{flex-basis:100%!important}
+  .sheetm{z-index:70}
+  /* template library */
+  .fold>.fh{padding:10px 8px 10px 12px;gap:10px;min-height:56px}
+  .fh .fact{display:none}.fh .kebab{display:inline-flex;min-width:44px;font-size:20px;padding:0;border-color:transparent;background:transparent}
+  .tpls .co{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-4px;margin-right:-4px;padding:2px 4px}.tpls .co::-webkit-scrollbar{display:none}
+  .tpls .co button{min-height:44px;flex:none}
+  .pkgs{gap:6px}.pkg{min-height:44px;padding:4px 4px 4px 12px;white-space:normal;max-width:100%}.pkg .x{min-width:44px;min-height:44px;font-size:16px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px}
+  .card .th{height:150px}.card .bd b{font-size:14px;overflow-wrap:anywhere}
+  .card .ac{gap:6px}.card .ac button{flex:1 1 40%;min-height:44px;font-size:13px}
+  .selbar{bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 8px);flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px}
+  .selbar #selUse{align-self:stretch!important}.sellist{max-height:18vh}.sellist button{min-width:40px;min-height:40px;font-size:14px}
+  .selbar .row .btn{flex:1 1 auto}
+  .selbar.mini #selList,.selbar.mini .row{display:none!important}.selbar #selTxt{cursor:pointer;display:flex;gap:8px;align-items:center;min-height:32px}.selbar #selTxt::after{content:'▾ Hide';margin-left:auto;font-weight:400;opacity:.75;font-size:13px}.selbar.mini #selTxt::after{content:'▴ Order, package'}
+  body.hasdoc #placeHint{display:none}
+  /* lists, team, knowledge base, activity */
+  .srow{grid-template-columns:1fr!important}.srow>*{grid-column:auto!important}
+  .sg{grid-template-columns:minmax(0,1fr) auto}
+  .doc{padding:14px}.doc .row .btn{flex:1 1 auto}
+  #vKb .row input,#vKb .row select{max-width:100%!important;flex:1 1 140px}
+  #vAct .row>.co{flex:1 1 100%}#acG{flex:1 1 100%}#acCustom{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .atbl td,.atbl th{padding:8px 6px}
+  .fx{position:fixed!important;left:0!important;right:0!important;top:auto!important;bottom:0;margin:0!important;border-radius:14px 14px 0 0;white-space:normal;padding:10px 12px calc(10px + env(safe-area-inset-bottom));z-index:45;max-height:46dvh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.18)}
+  .fx select,.fx .btn{min-height:44px;font-size:14px;flex:1 1 44%}.fx .btn{white-space:normal;line-height:1.2}.fx label{flex:1 1 100%;min-height:40px}
+  #ckClr{display:inline-block;padding:13px 0}
+  .ckCap{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.ckCap .btn{min-height:52px;font-size:15px}.ckCap label[for]{grid-column:1/-1}
+  label:has(>#ckFiles){position:relative}#ckFiles{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;margin:0;min-height:0;padding:0;border:0}
+  .ckSteps{overflow-x:auto}.ckSteps span{white-space:nowrap}
+  .lgcard{padding:28px 20px 22px}
+  #actNote{bottom:calc(var(--nav) + 12px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(var(--nav) + 14px + env(safe-area-inset-bottom))}
+  .mic,.micLang{min-height:44px}
+}
+@media (pointer:coarse){ .f .rs{width:24px;height:24px;right:-12px;bottom:-12px} .f .tab{padding:6px 8px;font-size:12px} .f .tab button{width:28px;height:28px;font-size:16px} .f .tab select{min-height:28px;font-size:12px} body .btn,body .btn.sm{min-height:44px} .tabs button{min-height:44px} body .co button,body .tpls .co button{min-height:44px} #ckClr{display:inline-block;padding:13px 0} #who a{display:inline-block;padding:12px 2px} .pkg{min-height:44px}.pkg .x{min-width:40px;min-height:40px} .card .ac button{min-height:44px;min-width:44px} .sellist button{min-width:40px;min-height:40px} }
+@media (max-width:900px) and (max-height:500px){ :root{--nav:46px} header .r1{display:none} #bnav button{flex-direction:row;gap:8px;font-size:13px} #bnav button svg{width:20px;height:20px} main{padding-top:8px} }
+@media (max-width:379px){ #mbAdd .l1{display:none}#mbAdd .l2{display:inline} }
+@media (max-width:359px){ #mbRedo{display:none} .grid{grid-template-columns:1fr} .card .th{height:180px} }
+#fsM .modal{display:flex;flex-direction:column}#fsT{flex:1;min-height:50dvh;font:16px/1.45 Helvetica,Arial,sans-serif}
 #medPlay{position:fixed;right:16px;bottom:16px;width:min(520px,94vw);background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:10px;z-index:200}
 </style>
 <div class="inst" id="inst" hidden><div>
@@ -100,7 +200,7 @@
 </div></div>
 <header>
   <div class="r1">
-    <div class="brand"><i></i>Sign Me</div>
+    <div class="brand"><i></i>Sign Me</div><span class="mSecT" id="secT"></span>
     <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button><button data-v="kb" id="kbTab" hidden>Knowledge Base</button><button data-v="act" id="actTab" hidden>Activity</button></div>
     <div class="grow"></div>
     <button class="btn sm" id="medChip" hidden style="margin-right:8px"></button><span class="muted" id="who"></span>
@@ -116,7 +216,16 @@
     <button class="btn" id="draftSaveBtn" title="Keep this unfinished document on this computer">Save draft</button><button class="btn" id="pvBtn" title="See the final document, print it or download the PDF — no email needed">Preview / Print</button>
     <button class="btn pri" id="sendBtn">Send for signature</button>
   </div>
+  <div id="mbar" aria-label="Document tools"><button class="btn" id="mbAdd"><span class="l1">＋ Add field</span><span class="l2">＋ Field</span></button><button class="btn aibtn" id="mbAi" aria-label="AI tools">✨</button><button class="btn" id="mbUndo" aria-label="Undo" disabled>↶</button><button class="btn" id="mbRedo" aria-label="Redo" disabled>↷</button><button class="btn" id="mbMore" aria-label="Document actions">⋯</button><button class="btn pri" id="mbSend">Send</button></div>
 </header>
+<nav id="bnav" aria-label="Sections">
+  <button data-nav="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg><span>New</span></button>
+  <button data-nav="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Templates</span></button>
+  <button data-nav="docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><path d="M18 16l2 2 3-4" stroke-width="2"/></svg><span>Documents</span></button>
+  <button data-nav="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></button>
+</nav>
+<div class="mask sheetm" id="shM"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shT"><div class="shh"><b id="shT"></b><button class="btn" id="shX" aria-label="Close">✕</button></div><div id="shB"></div></div></div>
+<div class="mask" id="fsM"><div class="modal" role="dialog" aria-modal="true"><div class="row" style="flex-wrap:nowrap"><h2 class="grow" id="fsH" style="margin:0">Edit text</h2><button class="btn pri" id="fsDone">Done</button></div><p class="muted" style="font-size:13px;margin:6px 0 8px" id="fsN"></p><textarea class="inp" id="fsT"></textarea></div></div>
 
 <main id="vNew">
   <div class="panel" id="infoP">
@@ -131,7 +240,7 @@
       <div id="pasteThumbs" class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"></div>
       <div class="row" style="margin-top:6px;gap:8px"><button class="btn sm pri" id="pasteGo">Fill in the details</button><button class="btn sm" id="pasteX">Close</button></div></div>
   </div>
-  <div class="panel">
+  <div class="panel" id="docP">
     <h3>1. Document</h3>
     <div class="row" style="flex-wrap:wrap"><button class="btn pri" id="fromLib">📁 Choose from Templates</button><button class="btn" id="openBtn">Upload a new PDF</button><span class="muted" id="fname">No file selected</span></div>
     <label class="fl" style="margin-top:12px">Send as company<select id="company" class="inp"></select></label>
@@ -139,7 +248,7 @@
     <div class="cowarn" id="coWarn" hidden></div>
     <label class="fl" style="margin-top:12px">Title shown to signers<input id="title" placeholder="e.g. Kitchen remodel agreement – 123 Main St"></label>
   </div>
-  <div class="panel">
+  <div class="panel" id="sgP">
     <h3>2. Signers</h3>
     <div id="slist"></div>
     <button class="btn sm" id="addS">Add signer</button>
@@ -219,6 +328,7 @@
     <div class="ckSteps"><span class="on">1 Upload</span><span>2 Review</span><span>3 Prepare</span><span>4 Send</span></div><p class="sub">Add everything you have about the job: the salesperson's contract (photos or PDF), job-site photos, a video walk-through of the job, voice recordings, notes. Sign Me reads the contract, watches and listens to the video, writes a professional scope for THIS job, picks the documents and fills them. Nothing is sent until you review it.</p>
     <div class="row" style="gap:8px;flex-wrap:wrap"><label class="fl" style="flex:1;min-width:220px">Document to prepare<select class="inp" id="ckDoc"><option>Home Improvement Contract</option><option>Change Order</option><option>Additional Description Form</option></select></label>
       <label class="fl" style="flex:1;min-width:220px">Contract, photos, videos, recordings<input class="inp" type="file" id="ckFiles" accept="image/*,application/pdf,.pdf,video/*,.mov,.mp4,.m4v,audio/*,.m4a,.mp3,.wav" multiple></label></div>
+    <div class="ckCap"><label class="btn">📷 Take photo<input type="file" id="ckCam" accept="image/*" capture="environment" hidden></label><label class="btn">🎥 Record video<input type="file" id="ckVid" accept="video/*" capture="environment" hidden></label><label class="btn" for="ckFiles">📎 Gallery or files</label></div>
     <div id="ckThumbs" class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"></div><div id="ckMed"></div>
     <div class="muted" style="font-size:12px;margin-top:4px">Videos (MP4, MOV) and recordings are analyzed on this computer — up to 20 minutes each, 6 per contract; nothing is cut. Only key pictures and the spoken words are sent for writing, kept for the company only and deleted after the retention period. You can keep working while a video is analyzed. <a href="#" id="ckClr">Clear all files</a></div>
     <label class="fl" style="margin-top:10px">Or paste the handwritten text / salesperson notes<textarea class="inp" id="ckText" rows="5" placeholder="e.g. Paint outside house, pressure wash, scrape bad paint, patch stucco, paint trim, two coats. $12,500, $1,000 down."></textarea></label>
@@ -347,6 +457,7 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 .pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--mute)}
 .pill.completed,.pill.signed{background:#e3f4f4;color:var(--accd)}.pill.voided,.pill.error{background:#fbe9e9;color:#a12a2a}.pill.finalizing{background:#fff4e0;color:#8a5a00}
 .loading{color:var(--mute);padding:40px;text-align:center}
+@media (pointer:coarse){.seg button{min-height:44px}body .btn{min-height:44px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Dancing+Script:wght@600&display=swap">
@@ -898,10 +1009,75 @@ async function autoFinalize(list) {
     try { const fd = await run('adminFinalData', KEY, d.id); const out = await buildSigned(b64ToBytes(fd.pdf), fd); await run('adminFinalize', KEY, d.id, bytesToB64(out)); DC.stale(); } catch (e) { console.warn('auto-finalize', d.id, e.message); }
   } } finally { AF_BUSY = false; }
 }
+/* ---------- phone layout: bottom navigation, compact editor bar, action sheets ---------- */
+const MOB = (() => {
+  const mq = matchMedia('(max-width:900px)'), phone = () => mq.matches;
+  const NAMES = { new: 'New document', tpl: 'Templates', docs: 'Documents', team: 'Team', kb: 'Knowledge Base', act: 'Activity' };
+  let cur = 'new', back = null;
+  /** Bottom sheet with large touch rows. items: {ic, t, sub, go, on, danger, disabled} or {sec:'Title'} */
+  function sheet(title, items, el) {
+    $('#shT').textContent = title; const B = $('#shB'); B.innerHTML = '';
+    if (el) { back = { el, parent: el.parentNode, next: el.nextSibling }; B.append(el); }
+    items.forEach(it => { if (it.sec) { const h = document.createElement('div'); h.className = 'shs'; h.textContent = it.sec; B.append(h); return; }
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'shi' + (it.on ? ' on' : '') + (it.danger ? ' danger' : ''); b.disabled = !!it.disabled;
+      b.innerHTML = `<span class="ic">${it.ic || ''}</span><span>${esc(it.t)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>`;
+      b.onclick = () => { close(); setTimeout(() => it.go(), 0); }; B.append(b); });
+    $('#shM').classList.add('show'); if (!matchMedia('(pointer:coarse)').matches) setTimeout(() => { const f = B.querySelector('.shi:not([disabled])'); if (f) f.focus({ preventScroll: true }); }, 50);
+  }
+  function close() { $('#shM').classList.remove('show'); if (back) { back.parent.insertBefore(back.el, back.next); back = null; } }
+  $('#shX').onclick = close; $('#shM').addEventListener('click', e => { if (e.target.id === 'shM') close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#shM').classList.contains('show')) close(); });
+  const tabOk = v => { const b = $(`#tabs [data-v="${v}"]`); return b && !b.hidden; };
+  function more() {
+    const adm = [['team', '👥', 'Team', 'People, sign-ins, company profiles'], ['kb', '📚', 'Knowledge Base', 'How each company writes its contracts'], ['act', '📊', 'Activity', 'Who is online, hours, reports']].filter(x => tabOk(x[0]));
+    sheet('More', [...(adm.length ? [{ sec: 'Manage' }] : []), ...adm.map(([v, ic, t, sub]) => ({ ic, t, sub, on: cur === v, go: () => view(v) })),
+      { sec: 'Account' }, { ic: '👤', t: OWNER ? 'Guy (owner)' : (ME || 'Signed in'), sub: 'Signed in on this device', disabled: true, go: () => { } },
+      { ic: '🔑', t: 'Change password', go: () => changePw() }, { ic: '↪', t: 'Sign out', danger: true, go: () => signOut() }]);
+  }
+  $('#bnav').onclick = e => { const b = e.target.closest('[data-nav]'); if (!b) return; if (b.dataset.nav === 'more') more(); else view(b.dataset.nav); };
+  function viewSet(v) { cur = v; $$('#bnav [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v || (b.dataset.nav === 'more' && /^(team|kb|act)$/.test(v))));
+    $('#secT').textContent = NAMES[v] || ''; document.body.classList.toggle('vnew', v === 'new'); }
+  /* editor tools */
+  const TOOLS = [['block', '✍', 'Sign + Name + Date', 'Signature with printed name and date'], ['sig', '✒', 'Signature'], ['ini', 'AB', 'Initials'], ['name', 'Aa', 'Name'], ['date', '📅', 'Date'], ['text', 'T', 'Text'], ['para', '¶', 'Long text', 'Descriptions, scope of work'], ['chk', '☑', 'Checkbox']];
+  $('#mbAdd').onclick = () => {
+    if (S.tool) { setTool(null); return; }
+    sheet('Add a field', TOOLS.map(([t, ic, n, sub]) => ({ ic, t: n, sub, go: () => { $(`#tools [data-t="${t}"]`).click(); if (S.tool) toast('Tap the page where it goes. Tap ' + n + ' at the top to stop.'); } })), $('#bar .who'));
+  };
+  $('#mbAi').onclick = () => sheet('AI tools', [{ ic: '✨', t: 'AI Assistant', sub: 'Say what you need in plain words', go: () => $('#aiBtn').click() }, { ic: '⌖', t: 'Auto-place fields', sub: 'Find the blanks and place the fields', go: () => $('#autoBtn').click() }]);
+  $('#mbMore').onclick = () => sheet('Document', [{ ic: '👁', t: 'Preview / Print', sub: 'Every page, print, download the PDF', go: () => $('#pvBtn').click() }, { ic: '💾', t: 'Save draft', sub: 'Keep it on this device', go: () => $('#draftSaveBtn').click() },
+    { ic: '📁', t: $('#saveTplBtn').textContent, go: () => $('#saveTplBtn').click() }, { ic: '↶', t: 'Undo', disabled: $('#undoBtn').disabled, go: () => $('#undoBtn').click() }, { ic: '↷', t: 'Redo', disabled: $('#redoBtn').disabled, go: () => $('#redoBtn').click() },
+    { ic: '📄', t: 'Document, signers and message', sub: 'Open the sections above the pages', go: () => { panels(false); $('#infoP').scrollIntoView({ behavior: 'smooth' }); } }]);
+  $('#mbUndo').onclick = () => $('#undoBtn').click(); $('#mbRedo').onclick = () => $('#redoBtn').click();
+  $('#mbSend').onclick = () => { panels(false); $('#sendBtn').click(); };
+  function sync() { const b = $('#mbAdd'), t = TOOLS.find(x => x[0] === S.tool);
+    b.classList.toggle('on', !!t); b.innerHTML = t ? `<i class="dot" style="background:${(S.signers[S.active] || {}).color || '#fff'}"></i>${esc(t[2])} · stop` : '<span class="l1">＋ Add field</span><span class="l2">＋ Field</span>'; }
+  /* the three sections above the pages fold away once a document is open, so the document gets the screen */
+  const PN = ['#infoP', '#docP', '#sgP'];
+  function panels(fold) { PN.forEach(id => { const p = $(id); p.classList.add('mtog'); p.classList.toggle('mcol', !!fold && phone()); }); }
+  PN.forEach(id => $(id).addEventListener('click', e => { const h = e.target.closest('h3'); if (!h || !phone() || h.parentNode !== $(id)) return; $(id).classList.toggle('mcol'); }));
+  let had = false;
+  new MutationObserver(() => { const has = !!document.querySelector('#vNew .page'); document.body.classList.toggle('hasdoc', has);
+    if (has && !had && phone()) { panels(true); } if (!has) panels(false); had = has; sync(); }).observe($('#vNew'), { childList: true, subtree: false });
+  $('#sendBtn').addEventListener('click', () => panels(false), true);
+  /* keyboard open: the bottom bar steps aside so it never covers what is being typed */
+  document.addEventListener('focusin', e => { if (phone() && e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select')) document.body.classList.add('typing'); });
+  document.addEventListener('focusout', () => setTimeout(() => { const a = document.activeElement; if (!a || !a.matches('input,textarea,select')) document.body.classList.remove('typing'); }, 80));
+  /* long text in full screen */
+  function fullText(f, ta) { $('#fsH').textContent = f.key || 'Long text'; $('#fsN').textContent = 'Type freely. The document updates as you type; spacing and size stay as you set them.';
+    const T = $('#fsT'); T.value = ta.value; T.oninput = () => { ta.value = T.value; ta.dispatchEvent(new Event('input')); };
+    $('#fsM').classList.add('show'); setTimeout(() => T.focus(), 60);
+    $('#fsDone').onclick = () => { $('#fsM').classList.remove('show'); renderFields(); }; }
+  mq.addEventListener('change', () => { if (!phone()) { panels(false); close(); } });
+  $('#selBar').classList.add('mini'); $('#selTxt').addEventListener('click', () => { if (phone()) $('#selBar').classList.toggle('mini'); });
+  new MutationObserver(() => $$('#vAct table.atbl').forEach(t => { const hr = [...t.rows].find(r => r.querySelector('th')), hs = hr ? [...hr.cells].map(h => h.textContent.trim()) : []; if (!hs.length || t.dataset.l === hs.join('|') + t.rows.length) return; t.dataset.l = hs.join('|') + t.rows.length;
+    [...t.rows].filter(r => r !== hr).forEach(r => [...r.cells].forEach((c, i) => { if (hs[i]) c.dataset.l = hs[i]; })); })).observe($('#vAct'), { childList: true, subtree: true });
+  viewSet('new'); document.body.classList.add('vnew');
+  return { phone, sheet, close, sync, view: viewSet, fullText, panels };
+})();
 /* views */
 function view(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#vKb').hidden = v !== 'kb'; $('#vAct').hidden = v !== 'act'; if (v === 'kb') loadKb(); if (v === 'act') loadAct(); ACT.section(v); $('#bar').hidden = v !== 'new';
+  $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#vKb').hidden = v !== 'kb'; $('#vAct').hidden = v !== 'act'; if (v === 'kb') loadKb(); if (v === 'act') loadAct(); ACT.section(v); $('#bar').hidden = v !== 'new'; if (typeof MOB !== 'undefined') MOB.view(v);
   if (v === 'docs') loadDocs(); if (v === 'team') { loadTeam(); loadProfiles(); } if (v === 'tpl') loadTpls();
 }
 $('#tabs').onclick = e => { const v = e.target.dataset.v; if (v) view(v); };
@@ -967,7 +1143,7 @@ async function loadDoc(buf, name, fields, parts) {
 }
 
 /* fields */
-function setTool(t) { S.tool = t; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.page').forEach(p => p.classList.toggle('placing', !!t)); }
+function setTool(t) { S.tool = t; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.page').forEach(p => p.classList.toggle('placing', !!t)); if (typeof MOB !== 'undefined') MOB.sync(); }
 $('#tools').onclick = e => { const t = e.target.dataset.t; if (!t) return; if (!S.bytes) { toast('Open a PDF first'); return; } setTool(S.tool === t ? null : t); };
 $('#vNew').addEventListener('click', e => {
   const ov = e.target.closest('.ov'); if (ov && !S.tool && e.target === ov && S.sel) { S.sel = null; renderFields(); return; }
@@ -1205,7 +1381,7 @@ function editBox(f, d, pg) {
     <select data-o="pg" aria-label="Space between paragraphs">${[['', 'Paragraph gap: auto'], ['0', 'No gap'], ['0.5', 'Half line'], ['1', 'Full line']].map(([v, t]) => `<option value="${v}" ${String(f.pg ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <select data-o="al" aria-label="Alignment">${[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, t]) => `<option value="${v}" ${(f.al || 'left') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <select data-o="pad" aria-label="Inner margin">${[['', 'Margin: 2 pt'], ['0', 'Margin: none'], ['4', 'Margin: 4 pt'], ['8', 'Margin: 8 pt']].map(([v, t]) => `<option value="${v}" ${String(f.pad ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
-    ${f._over ? '<span class="warn">Text does not fit</span>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
+    ${f._over ? '<span class="warn">Text does not fit</span>' : ''}${f.type === 'para' && MOB.phone() ? '<button class="btn sm" data-o="full">⤢ Full screen</button>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
   d.parentNode.append(bar);
   bar.addEventListener('pointerdown', e => e.stopPropagation());
   bar.onchange = e => { const o = e.target.dataset.o;
@@ -1220,6 +1396,7 @@ function editBox(f, d, pg) {
     renderFields(); };
   bar.onclick = async e => { const o = e.target.dataset.o;
     if (o === 'done') { S.sel = null; renderFields(); }
+    if (o === 'full') { MOB.fullText(f, ta); return; }
     if (o === 'ai') { const ins = prompt('What should this text say? (e.g. "Customer cancelled the exterior painting. Original contract $17,366, $1,000 down payment kept, deduct $16,366.")'); if (!ins) return;
       toast('Writing…'); try { const a = await run('aiWrite', KEY, ins, $('#title').value || 'Change Order', $('#company').value);
         f.value = String(a.text || '').trim(); const am = a.amounts || {}, put = (k, n) => { if (n != null && !isNaN(+n) && !S.info[k]) { S.info[k] = fmtMoney(+n); syncKey(k); } };
@@ -1233,13 +1410,17 @@ function editBox(f, d, pg) {
 }
 /* customer information: one input per tag, fills every field with that tag */
 function syncKey(k, except) { S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
+/** Phone keyboard + autofill hint for a customer detail (numbers pad for amounts, @ keyboard for email…). */
+function kbdAttr(k) { if (/^Phone/i.test(k)) return ' inputmode="tel" autocomplete="tel"'; if (/E-?mail/i.test(k)) return ' inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false"';
+  if (k === 'Full Name') return ' autocomplete="name" autocapitalize="words"'; if (/Property Address|^Address/i.test(k)) return ' autocomplete="street-address" autocapitalize="words"';
+  if (/City, State, ZIP/i.test(k)) return ' autocapitalize="words"'; if (/Amount|Payment|Balance|Received|Deposit|Rent|Price/i.test(k)) return ' inputmode="decimal"'; if (/Date/i.test(k)) return ' inputmode="numeric"'; return ''; }
 function renderInfo() {
   const keys = [...new Set(['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', ...S.fields.filter(f => isTxt(f) && f.key).map(f => f.key), ...Object.keys(S.info).filter(k => S.info[k]), ...(S.fields.some(f => /Change Order|Revised|Balance/.test(f.key || '')) ? ['Contract Amount'] : [])])];
     for (let q = keys.length - 1; q >= 0; q--) if (CO_KEYS.includes(keys[q])) keys.splice(q, 1);
   $('#infoP').hidden = false;
   const cur = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.key;
   $('#infoF').innerHTML = keys.map(k => { const v = S.info[k] ?? (S.fields.find(f => f.key === k && f.value) || {}).value ?? '';
-    return `<label class="fl">${esc(k)}${S.auto && S.auto[k] ? ' <span class="muted" style="font-weight:400">(calculated)</span>' : ''}${/Amount|Payment|Balance|Received|Deposit|Rent/.test(k) ? ` <span class="muted" style="font-weight:400;font-size:11px">${k === 'Change Order Amount' ? 'use − for a deduction' : ''}</span>` : ''}${/Description/i.test(k) ? `<textarea class="inp" rows="3" data-key="${esc(k)}">${esc(v)}</textarea>` : `<input class="inp" data-key="${esc(k)}" value="${esc(v)}">`}</label>`; }).join('');
+    return `<label class="fl">${esc(k)}${S.auto && S.auto[k] ? ' <span class="muted" style="font-weight:400">(calculated)</span>' : ''}${/Amount|Payment|Balance|Received|Deposit|Rent/.test(k) ? ` <span class="muted" style="font-weight:400;font-size:11px">${k === 'Change Order Amount' ? 'use − for a deduction' : ''}</span>` : ''}${/Description/i.test(k) ? `<textarea class="inp" rows="3" data-key="${esc(k)}">${esc(v)}</textarea>` : `<input class="inp" data-key="${esc(k)}" value="${esc(v)}"${kbdAttr(k)}>`}</label>`; }).join('');
   if (cur) { const el = $(`#infoF [data-key="${CSS.escape(cur)}"]`); if (el) el.focus(); }
 }
 $('#infoF').addEventListener('input', e => { const k = e.target.dataset.key; if (!k) return; const was = S.info[k] || '';
@@ -1417,7 +1598,7 @@ function histSnap() {
   const k = histKey(); if (HIST.list[HIST.at] === k) return;
   HIST.list = HIST.list.slice(0, HIST.at + 1); HIST.list.push(k); if (HIST.list.length > 100) HIST.list.shift(); HIST.at = HIST.list.length - 1; histBtns();
 }
-function histBtns() { $('#undoBtn').disabled = HIST.at <= 0; $('#redoBtn').disabled = HIST.at >= HIST.list.length - 1; }
+function histBtns() { $('#undoBtn').disabled = HIST.at <= 0; $('#redoBtn').disabled = HIST.at >= HIST.list.length - 1; $('#mbUndo').disabled = $('#undoBtn').disabled; $('#mbRedo').disabled = $('#redoBtn').disabled; }
 function histGo(d) {
   const n = HIST.at + d; if (n < 0 || n >= HIST.list.length) return; HIST.at = n; HIST.busy = true;
   S.fields = JSON.parse(HIST.list[n]); S.nextF = S.fields.reduce((m, f) => Math.max(m, f.id), 0) + 1; S.sel = null;
@@ -1659,7 +1840,7 @@ function renderTpls() {
   const pkHtml = pk.length ? `<div class="pkgs"><span class="muted" style="font-size:13px">Saved packages:</span>${pk.map(p => `<span class="pkg" data-pkg="${esc(p.id)}">📦 ${esc(p.name)} <span class="muted">(${p.ids.length})</span><button class="x" data-pkgdel="${esc(p.id)}" title="Delete package">✕</button></span>`).join('')}</div>` : '';
   $('#tBody').innerHTML = pkHtml + (fs.length ? fs.map(fd => { const items = TPL.list.filter(t => t.company === TPL.co && (t.folder || 'General') === fd);
     const open = TPL.open.has(TPL.co + '|' + fd), sel = items.filter(t => TPL.picked.includes(t.id)).length;
-    return `<div class="fold${open ? ' open' : ''}"><div class="fh" data-tog="${esc(fd)}"><b><span class="car">${open ? '▾' : '▸'}</span> 📁 ${esc(fd)}${sel ? ` <span class="selc">${sel} selected</span>` : ''}</b><span class="muted" style="font-size:13px">${items.length} document${items.length === 1 ? '' : 's'}</span><button class="btn sm" data-upf="${esc(fd)}">+ Upload here</button><button class="btn sm" data-rnf="${esc(fd)}">Rename</button><button class="btn sm" data-dlf="${esc(fd)}" data-n="${items.length}">Delete folder</button></div>
+    return `<div class="fold${open ? ' open' : ''}"><div class="fh" data-tog="${esc(fd)}" role="button" aria-expanded="${open}"><span class="car">${open ? '▾' : '▸'}</span><span class="fic" aria-hidden="true">📁</span><span class="fnm"><b>${esc(fd)}</b><small>${items.length} document${items.length === 1 ? '' : 's'}${sel ? ` · <span class="selc">${sel} selected</span>` : ''}</small></span><span class="fact"><button class="btn sm" data-upf="${esc(fd)}">+ Upload here</button><button class="btn sm" data-rnf="${esc(fd)}">Rename</button><button class="btn sm" data-dlf="${esc(fd)}" data-n="${items.length}">Delete folder</button></span><button class="btn kebab" data-fmenu="${esc(fd)}" aria-label="Folder actions for ${esc(fd)}">⋯</button></div>
       ${!open ? '' : items.length ? `<div class="grid">${items.map(t => { const on = TPL.picked.includes(t.id), th = TPL.thumbs[t.id];
         return `<div class="card${on ? ' on' : ''}" data-card="${esc(t.id)}"><div class="ck">${on ? TPL.picked.indexOf(t.id) + 1 : ''}</div>
           <div class="th" ${th ? `style="background-image:url('${th}')"` : ''}>${th ? '' : 'Preview loading…'}</div>
@@ -1697,6 +1878,8 @@ $('#newFold').onclick = async () => { const n = (prompt('Folder name (e.g. Real 
 $('#tBody').addEventListener('click', async e => {
   const t = e.target.closest('button'), d = t ? t.dataset : {};
   try {
+    if (d.fmenu) { e.stopPropagation(); const h = t.closest('.fh'), b = s => h.querySelector(s);
+      MOB.sheet('📁 ' + d.fmenu, [{ ic: '⬆', t: 'Upload here', sub: 'Add PDFs to this folder', go: () => b('[data-upf]').click() }, { ic: '✎', t: 'Rename folder', go: () => b('[data-rnf]').click() }, { ic: '🗑', t: 'Delete folder', danger: true, go: () => b('[data-dlf]').click() }]); return; }
     if (d.pkgdel) { e.stopPropagation(); const p = (TPL.pkgs[TPL.co] || []).find(x => x.id === d.pkgdel); if (!p || !confirm(`Delete the package "${p.name}"? The documents themselves stay.`)) return; TPL.pkgs = await run('pkgDelete', KEY, TPL.co, p.id); renderTpls(); return; }
     if (!t) { const pg = e.target.closest('[data-pkg]'); if (pg) { const p = (TPL.pkgs[TPL.co] || []).find(x => x.id === pg.dataset.pkg); if (p) { TPL.picked = p.ids.filter(id => TPL.list.some(x => x.id === id)); renderTpls(); toast(`"${p.name}" selected. Change the order or add/remove documents below, then press Prepare for signing.`); } return; }
       const h = e.target.closest('[data-tog]'); if (h) { const k = TPL.co + '|' + h.dataset.tog; TPL.open.has(k) ? TPL.open.delete(k) : TPL.open.add(k); renderTpls(); paintThumbs(); return; }
@@ -2079,6 +2262,7 @@ function medJump(file, t) {
 }
 
 const CK_MAX = 30;
+$('#ckCam').onchange = $('#ckVid').onchange = e => $('#ckFiles').onchange(e);   // phone camera: same path as chosen files
 $('#ckFiles').onchange = async e => {
   CK.imgs = CK.imgs || []; CK.names = CK.names || []; CK.pdfText = CK.pdfText || ''; CK.total = CK.total || 0; const files = [...e.target.files]; e.target.value = '';
   files.filter(f => /^(video|audio)\//.test(f.type) || /\.(mov|mp4|m4v|webm|3gp|m4a|mp3|wav|aac)$/i.test(f.name)).forEach(medAdd);
