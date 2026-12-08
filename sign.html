@@ -464,10 +464,23 @@ async function start() {
   } catch (e) { card(`<h1>Link not valid</h1><p>${esc(e.message)}</p>`); }
 }
 
-let PDFBYTES = null;
+let PDFBYTES = null, FULL = null;
 async function openDoc(pre) {
   if (!pre) card('<p>Opening document…</p>');
   D = pre || await run('signerLoad', TOKEN, sess);
+  if (D.partial) {   // page 1 shows now; the whole document arrives in parallel and replaces it (same file, same quality)
+    FULL = run('signerLoad', TOKEN, sess); PDFBYTES = null;
+    const firstBytes = b64ToBytes(D.first); D.first = null;
+    main.innerHTML = `<div class="banner">Hi ${esc(D.name)} — tap each <b>Sign here</b> and <b>Initial</b> box, fill any text boxes, then press <b>Finish</b>.</div>`;
+    pages = await renderPdf(firstBytes, main); render(); $('#finishBtn').hidden = true;
+    const note = document.createElement('div'); note.id = 'moreP'; note.className = 'banner'; note.textContent = 'Loading the rest of the document…'; main.append(note);
+    const first = $('.f.mine'); if (first) first.scrollIntoView({ block: 'center' });
+    try { const full = await FULL; PDFBYTES = b64ToBytes(full.pdf); const y = window.scrollY;
+      main.querySelectorAll('.page, #moreP').forEach(n => n.remove()); pages = await renderPdf(PDFBYTES, main); render(); window.scrollTo(0, y); $('#finishBtn').hidden = false; }
+    catch (e) { const n = $('#moreP'); if (n) n.textContent = 'Could not load the whole document. Reload the page.'; }
+    try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerViewed', args: [TOKEN, UA] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { }
+    return;
+  }
   PDFBYTES = b64ToBytes(D.pdf); D.pdf = null;   // kept once, in memory: used again to seal the final copy without downloading it twice
   (D.fields || []).forEach(f => { if ((f.type === 'text' || f.type === 'para') && String(f.value || '').trim()) f.pre = true; });   // filled in by the sender: shown, not editable
   main.innerHTML = `<div class="banner">Hi ${esc(D.name)} — tap each <b>Sign here</b> and <b>Initial</b> box, fill any text boxes, then press <b>Finish</b>.</div>`;

@@ -1385,7 +1385,8 @@ $('#sendBtn').onclick = async () => {
     const prep = await preparePdf(S.bytes, fin.fields, $('#title').value.trim() || S.name);
     if (prep.overflow.length) throw new Error('A text box does not fit. Fix it before sending.');
     b.textContent = 'Sending…';
-    const r = await run('adminCreate', KEY, { pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
+    let first = ''; try { const { PDFDocument } = PDFLib, src = await PDFDocument.load(prep.bytes, { ignoreEncryption: true }), one = await PDFDocument.create(); const [p0] = await one.copyPages(src, [0]); one.addPage(p0); first = bytesToB64(await one.save()); } catch (e) { }   // page 1 alone: the customer sees it at once
+    const r = await run('adminCreate', KEY, { first, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont })), signers: keepS.map(i => ({ name: S.signers[i].name, email: S.signers[i].email })), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
     const subTxt = st => `${r.id} · sent as ${co}. ${st} You can also send each person their link by text or WhatsApp:`;
@@ -1631,7 +1632,7 @@ async function getTpl(id) {
   if (t.u) PDFC.put('map', 'm:' + id, { id: t.id, name: t.name, company: t.company, folder: t.folder, fields: t.fields, fileId: t.fileId, u: t.u });
   let bytes;
   if (t.pdf) { bytes = b64ToBytes(t.pdf); PDFC.put('pdf', t.fileId, { b: bytes, at: Date.now() }); PDFC.put('map', id, t.fileId);
-    PDFC.keys('pdf').then(async ks => { if (ks.length <= 40) return; const all = await Promise.all(ks.map(async k => [k, (await PDFC.get('pdf', k) || {}).at || 0])); all.sort((a, b) => a[1] - b[1]).slice(0, ks.length - 40).forEach(([k]) => PDFC.del('pdf', k)); }); }
+    PDFC.keys('pdf').then(async ks => { if (ks.length <= 150) return; const all = await Promise.all(ks.map(async k => [k, (await PDFC.get('pdf', k) || {}).at || 0])); all.sort((a, b) => a[1] - b[1]).slice(0, ks.length - 150).forEach(([k]) => PDFC.del('pdf', k)); }); }
   else { bytes = have.b; PDFC.put('pdf', fid, { b: bytes, at: Date.now() }); }
   return { ...t, bytes };
 }
@@ -2491,7 +2492,7 @@ else {
     if (OWNER) calls.push({ fn: 'adminTeam', id: 'team' }, { fn: 'kbList', id: 'kb:' + co, args: [co] }, { fn: 'actLive', id: 'actLive' });
     setTimeout(() => run('batch', KEY, calls).then(r => { Object.keys(r).forEach(id => { if (r[id].ok) DC.set(id, r[id].data); }); if (r.docs && r.docs.ok && !DOCS) DOCS = r.docs.data; if (r.docs && r.docs.ok) autoFinalize(r.docs.data); if (OWNER) setTimeout(() => { if ($('#vAct').hidden) loadActRep(true); }, 500); }).catch(() => { }), 300);
     // quietly bring the saved packages' PDFs to this computer, one at a time, so the first open is fast too
-    setTimeout(async () => { try { const ids = [...new Set(Object.values(TPL.pkgs || {}).flat().flatMap(p => p.ids || []))];
+    setTimeout(async () => { try { const coNow = $('#company').value, ids = [...new Set(Object.values(TPL.pkgs || {}).flat().flatMap(p => p.ids || []).concat((TPL.list || []).slice().sort((x, y) => (y.company === coNow) - (x.company === coNow)).map(t => t.id)))];   // packages first, then every template (current company first): every first open is instant
       for (const id of ids) { const cm = await PDFC.get('map', 'm:' + id), meta = TPL.list.find(t => t.id === id); if (cm && meta && cm.u === meta.u && await PDFC.get('pdf', cm.fileId)) continue; await getTpl(id).catch(() => { }); } } catch (e) { } }, 4000); })
 
   .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
