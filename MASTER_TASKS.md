@@ -43,11 +43,12 @@ Guy's phone screenshots (2026-12-07): squeezed tabs overlapping, folder buttons 
 | R-362 | S22§4,§5 | Editor: no toolbar until a document is open; one compact row (Add field sheet, AI sheet, undo/redo, ⋯ actions, Send); sections above the pages fold away | DONE (harness) | #mbar, sheets | — | t31 editor/sheet screens; t29 + t30m pass |
 | R-363 | S22§7 | Template library: folder icon, name, count, ⋯ menu (Upload here, Rename, Delete); packages wrap; selection bar compact | DONE (harness) | renderTpls | — | screenshots 320–768 |
 | R-364 | S22§6 | Customer info first, right keyboards (tel, email, decimal), autofill hints | DONE | kbdAttr | — | — |
-| R-365 | S22§8,§9 | Cook on phone: Take photo / Record video / Gallery buttons (camera), full-height sheet | PARTIAL | ckCap | real-phone camera test | — |
+| R-365 | S22§8,§9 | Cook on phone: Take photo / Record video / Gallery buttons (camera), full-height sheet | DONE (harness) | ckCap | real-phone camera test | t32: full phone flow Cook → review → prepare → draft → send → customer signs with guide bar → final PDF, all checks pass |
 | R-366 | S22§10 | Long text: settings bar docked at the bottom, full-screen editor | DONE (harness) | editBox, #fsM | keyboard behaviour on a real phone | screenshots |
 | R-367 | S22§11 | Touch: bigger drag tab, resize dot, remove button | DONE | coarse-pointer CSS | — | — |
 | R-368 | S22§13 | Customer signing on phone: bottom guide "Sign here (1 of 3)" in reading order → opens the pad; Finish; dialogs as bottom sheets | DONE (harness) | Sign.html guide() | — | sign_* screenshots |
 | R-369 | S22§14,§15 | KB, Team, Activity usable on phone (tables become labelled cards) | DONE (harness) | CSS + table labels | — | screenshots |
+| R-373 | S22§23 | Live check with real data at phone width (inside the owner's Chrome, 393 px) | DONE | live site | — | 0 problems on New, Templates (all folders open), Documents, Team, KB, Activity |
 | R-370 | S22§17 | Real devices: Samsung/Pixel/iPhone, Safari iOS, installed app, large system font | OPEN | — | needs Guy's phones (emulation only so far) | — |
 | R-371 | S22§24 | Screen recording of the deployed mobile app | OPEN | — | after Guy's phone check | — |
 | R-372 | S22§26 | Training materials after the mobile version is verified | NOT STARTED | — | after R-370 | — |
@@ -212,6 +213,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-08 — Phone end-to-end flow test t32 passes; live 393 px check with real templates: 0 problems; messages moved to the top on phones so they never cover buttons; long e-mail addresses wrap.
 - 2026-12-07 — S22 mobile-first redesign registered and built (phone navigation, compact editor, template library, Cook camera, long-text editor, customer signing guide). Automatic layout audit 13 sizes: 0 problems. Desktop regression t29 + mobile t30m pass.
 - 2026-12-07 17:35 — S21 registered as top priority. v41–v43: customer page 1 in 1.3–2.6 s (was 4.3 s), send server time 13.4 → 7.0–8.6 s, no quality change (t29 passes). Remaining floor is Drive storage → Cloudflare (R-343).
 - 2026-12-07 17:10 — S20 registered as the single top priority. v40: send accepted first, invitations after. Live evidence: remaining slowness is Apps Script + Drive (8–15 s per multi-MB file). Migration plan in PERFORMANCE_OVERHAUL_2026-12-07.md; blocked on Cloudflare account (R-204/R-343).

@@ -180,7 +180,6 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
   .ckSteps{overflow-x:auto}.ckSteps span{white-space:nowrap}
   .lgcard{padding:28px 20px 22px}
   #actNote{bottom:calc(var(--nav) + 12px + env(safe-area-inset-bottom))}
-  .toast{bottom:calc(var(--nav) + 14px + env(safe-area-inset-bottom))}
   .mic,.micLang{min-height:44px}
 }
 @media (pointer:coarse){ .f .rs{width:24px;height:24px;right:-12px;bottom:-12px} .f .tab{padding:6px 8px;font-size:12px} .f .tab button{width:28px;height:28px;font-size:16px} .f .tab select{min-height:28px;font-size:12px} body .btn,body .btn.sm{min-height:44px} .tabs button{min-height:44px} body .co button,body .tpls .co button{min-height:44px} #ckClr{display:inline-block;padding:13px 0} #who a{display:inline-block;padding:12px 2px} .pkg{min-height:44px}.pkg .x{min-width:40px;min-height:40px} .card .ac button{min-height:44px;min-width:44px} .sellist button{min-width:40px;min-height:40px} }
@@ -454,6 +453,7 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 .acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 24px)}
 .toast.show{opacity:1}
+@media (max-width:900px){body .toast{top:calc(env(safe-area-inset-top) + 58px);bottom:auto;max-width:calc(100vw - 24px);width:max-content;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:90} .modal{overflow-wrap:anywhere}}
 .pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--mute)}
 .pill.completed,.pill.signed{background:#e3f4f4;color:var(--accd)}.pill.voided,.pill.error{background:#fbe9e9;color:#a12a2a}.pill.finalizing{background:#fff4e0;color:#8a5a00}
 .loading{color:var(--mute);padding:40px;text-align:center}
