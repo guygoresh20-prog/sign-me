@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v40 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
+**Current version:** backend Apps Script deployment v43 · frontend commit "v43: document fingerprint computed in the browser" (GitHub Pages) · file updated 2026-12-07 17:35 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -33,6 +33,15 @@
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0 — MAXIMUM PERFORMANCE, ZERO QUALITY COMPROMISE (S21) — single highest priority, continuous loop
+Guy: "תשבור את השיאים של עצמך ב100%" — every speed record must halve, with no lower-quality model, no skipped page/content, no weaker validation/security. Loop: measure → optimize → test → repeat.
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-350 | S21 | Customer sees page 1 at once | DONE | v41–v42: sharp page-1 preview (1700 px) stored at send; full document replaces it; Finish enabled only after full load | — | live: 4.3 s → 1.3–2.6 s (3 runs, 5.4 MB doc) |
+| R-351 | S21 | Send acceptance halved | PARTIAL | v42–v43: envelope created in one Drive call, no folder search, one property write, SHA-256 in the browser (server re-checks the stored file right after) | server 13.4 → 7.0–8.6 s; rest is Drive storing the file (3.5–4.8 s) → R-343 | live 3 runs |
+| R-352 | S21 | Keep quality equal | DONE | fingerprint double-checked; preview never used for signing or the final PDF | — | t29: final PDF, spacing, edited wording, all 14 items |
+| R-353 | S21 | Next loop: pre-upload the PDF while the employee reviews; Cook timings; editor FPS on long docs | OPEN | — | — | — |
 
 ## P0 — FULL ARCHITECTURAL OVERHAUL (S20) — single highest priority; noncritical features paused
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
@@ -185,6 +194,7 @@
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-07 17:35 — S21 registered as top priority. v41–v43: customer page 1 in 1.3–2.6 s (was 4.3 s), send server time 13.4 → 7.0–8.6 s, no quality change (t29 passes). Remaining floor is Drive storage → Cloudflare (R-343).
 - 2026-12-07 17:10 — S20 registered as the single top priority. v40: send accepted first, invitations after. Live evidence: remaining slowness is Apps Script + Drive (8–15 s per multi-MB file). Migration plan in PERFORMANCE_OVERHAUL_2026-12-07.md; blocked on Cloudflare account (R-204/R-343).
 - 2026-12-07 16:55 — v36–v39: production fixes from the first real transaction (S19). Signature confirmation 31 s → 3.4 s (live), optional AI suggestions, spacing controls. PRODUCTION_FIX_2026-12-07.md.
 - 2026-12-07 16:05 — v32–v35 + site: Cook understands job-site videos, photos, recordings and notes (S18). Live tests in COOK_VIDEO_TESTS.md. Regression t21, t23, t25, t27, t28 pass.
