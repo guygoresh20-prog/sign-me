@@ -17,6 +17,7 @@
 .code{font-size:26px!important;letter-spacing:8px;text-align:center}
 .banner{width:min(900px,100%);background:#e3f4f4;color:var(--accd);border-radius:10px;padding:12px 16px;font-size:14px}
 .prog{font-size:14px;color:var(--mute)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spn .7s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes spn{to{transform:rotate(360deg)}}.muted{color:#64748b}
 </style>
 <header>
   <div class="r1">
@@ -202,49 +203,59 @@ const GS = (() => {
   const PAD = 2, MIN = 8;
   /**
    * Lays text into a box (all in PDF points).
-   * opts: multi (bool), fs (fixed size, 0 = auto), lg (gap between printed lines), fb (first baseline from box top).
-   * Returns { size, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow }.
+   * opts: multi (bool), fs (fixed size, 0 = auto), lg/fb/ls (printed writing lines), cont (may continue on a new page),
+   *       sp (line spacing ×, 0 = default), pg (blank line = this many lines: 0, .5, 1; default 1 free / 0 on printed lines),
+   *       al ('left'|'center'|'right'), pad (inner margin, points), free (ignore printed lines).
+   * Returns { size, lh, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow }.
    */
   function layout(text, w, h, opts, measure) {
     opts = opts || {}; text = clean(text);
+    const pad = opts.pad != null && opts.pad !== '' && !isNaN(+opts.pad) ? Math.max(0, +opts.pad) : PAD, al = opts.al || 'left';
+    const ax = (t, size, x0) => { if (al === 'left' || !t) return x0; const free = w - pad * 2 - x0 + pad - measure(t, size); return al === 'center' ? x0 + Math.max(0, free / 2) : x0 + Math.max(0, free); };
     if (!opts.multi) {
       let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
-      if (!opts.fs) while (size > 6 && measure(t, size) > w - PAD * 2) size -= 0.25;
-      return { size, rows: t ? [{ t, x: PAD, y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - PAD * 2 + 0.5 };
+      if (!opts.fs) while (size > 6 && measure(t, size) > w - pad * 2) size -= 0.25;
+      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5 };
     }
-    const fit = (size, lh, fb) => {
-      const lines = wrapAll(text, size, w - PAD * 2, measure), cap = Math.max(1, Math.floor((h - fb - size * 0.25) / lh) + 1);
-      return { lines, cap };
-    };
-    let size, lh, fb, ls = null;
     // printed writing lines: every text baseline sits just above its own line, clear of descenders
     const clear = sz => Math.max(2, sz * 0.24 + 1.2);
-    if (opts.ls && opts.ls.length) { ls = opts.ls.filter(v => v > 0 && v <= h + 1); }
-    else if (opts.lg) { ls = []; const first = (opts.fb || opts.lg * 0.85 - 3) + 3; for (let y = first; y <= h + 1; y += opts.lg) ls.push(y); }
-    if (ls && ls.length) {
-      const gaps = ls.slice(1).map((v, i) => v - ls[i]).sort((a, b) => a - b); lh = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (opts.lg || 18);
-      size = opts.fs || Math.max(MIN, Math.min(11, lh * 0.62)); fb = ls[0] - clear(size);
-    }
-    else { ls = null; size = opts.fs || 11; lh = size * 1.28; fb = PAD + size * 0.8; }
-    const fitL = sz => { const lines = wrapAll(text, sz, w - PAD * 2, measure); return { lines, cap: ls.length }; };
-    let r = ls ? fitL(size) : fit(size, lh, fb);
+    let ls = null;
+    if (!opts.free) { if (opts.ls && opts.ls.length) ls = opts.ls.filter(v => v > 0 && v <= h + 1); else if (opts.lg) { ls = []; const first = (opts.fb || opts.lg * 0.85 - 3) + 3; for (let y = first; y <= h + 1; y += opts.lg) ls.push(y); } }
+    if (ls && !ls.length) ls = null;
+    const sp = +opts.sp > 0 ? +opts.sp : 1.28, pgap = opts.pg != null && opts.pg !== '' ? Math.max(0, Math.min(2, +opts.pg)) : (ls ? 0 : 1);
+    const wrap = sz => {   // blank lines between paragraphs follow the paragraph-gap setting
+      const raw = wrapAll(text, sz, w - pad * 2, measure), out = []; out.hang = {}; let blank = 0;
+      raw.forEach((ln, i) => { if (ln === '') { blank++; return; }
+        if (blank && out.length) { const g = ls ? Math.round(blank * pgap) : blank * pgap; for (let k = 0; k < Math.floor(g); k++) out.push(''); if (!ls && g % 1) out.push('\u0001' + (g % 1)); }
+        blank = 0; if (raw.hang && raw.hang[i]) out.hang[out.length] = raw.hang[i]; out.push(ln); });
+      return out;
+    };
+    const place = (sz) => {   // y of every line; returns how many fit
+      const lines = wrap(sz), ys = []; let fits = 0;
+      if (ls) { lines.forEach((ln, i) => ys.push(i < ls.length ? ls[i] - clear(sz) : Infinity)); fits = Math.min(lines.length, ls.length); }
+      else { const lh = sz * sp; let y = pad + sz * 0.8; lines.forEach(ln => { if (ln.startsWith('\u0001')) { ys.push(y); y += lh * +ln.slice(1); return; } ys.push(y); y += lh; });
+        fits = ys.filter(y => y + sz * 0.25 <= h + 0.5).length; }
+      return { lines, ys, fits };
+    };
+    let size = opts.fs || (ls ? (() => { const g = ls.slice(1).map((v, i) => v - ls[i]).sort((a, b) => a - b); const lg = g.length ? g[Math.floor(g.length / 2)] : (opts.lg || 18); return Math.max(MIN, Math.min(11, lg * 0.62)); })() : 11);
+    let r = place(size);
     const floor = opts.cont ? 10 : MIN;   // when text may continue on a new page, keep it readable instead of shrinking
-    if (!opts.fs) while (r.lines.length > r.cap && size > floor) {
-      size = Math.max(floor, size - 0.25); if (ls) { r = fitL(size); continue; } lh = size * 1.28; fb = PAD + size * 0.8; r = fit(size, lh, fb);
-    }
+    if (!opts.fs) while (r.fits < r.lines.length && size > floor) { size = Math.max(floor, size - 0.25); r = place(size); }
     const hang = r.lines.hang || {}, rows = [], over = [];
     r.lines.forEach((ln, i) => {
+      if (ln.startsWith('\u0001')) { if (i >= r.fits) over.push(''); return; }
       const t = ln.replace('\u0000', '');
-      if (i < r.cap) rows.push({ t, x: PAD + (hang[i] || 0), y: ls ? ls[i] - clear(size) : fb + i * lh });
+      if (i < r.fits) rows.push({ t, x: ax(t, size, pad + (hang[i] || 0)), y: r.ys[i] });
       else over.push(ln);
     });
     while (over.length && !over[over.length - 1]) over.pop();
+    const lh = ls ? (ls.length > 1 ? ls[1] - ls[0] : size * sp) : size * sp;
     return { size, lh, rows, over, overflow: over.length > 0 };
   }
   let _cx = null;
   /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
   const measureCanvas = (t, size) => { _cx = _cx || document.createElement('canvas').getContext('2d'); _cx.font = size + 'px Helvetica, Arial, sans-serif'; return _cx.measureText(t).width; };
-  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont });
+  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont, sp: +f.sp || 0, pg: f.pg, al: f.al || 'left', pad: f.pad, free: !!f.free });
   /** Draws a field's text as HTML lines inside its box, positioned exactly as in the PDF. */
   function textHtml(f, pg, value) {
     const L = layout(value, f.w * pg.w, f.h * pg.h, optsOf(f), measureCanvas), k = 100 / pg.w;
@@ -345,7 +356,7 @@ const GS = (() => {
       const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(clean(title || 'Document') + ' - continued from page ' + (x.f.page + 1), { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
       head();
       const raw = x.over.reduce((acc, l, i) => i === 0 ? l.replace('\u0000', '') : acc + (l.startsWith('\u0000') ? ' ' + l.slice(1) : '\n' + l), '');
-      const lines = wrapAll(raw, x.size, 500, measurePdf(hv)), lh = x.size * 1.28;
+      const lines = wrapAll(raw, x.size, 500, measurePdf(hv)), lh = x.size * (+x.f.sp > 0 ? +x.f.sp : 1.28);
       const hang = lines.hang || {};
       lines.forEach((ln, i) => { if (y < 60) { p = doc.addPage([612, 792]); head(); } const t = ln.replace('\u0000', ''); if (t) p.drawText(t, { x: 56 + (hang[i] || 0), y, size: x.size, font: hv, color: ink }); y -= lh; });
     }
@@ -439,7 +450,7 @@ async function start() {
       waiting: ['Not your turn yet', 'Someone else needs to sign first. You will get an email when it is your turn.']
     }[o.state];
     if (msg) { card(`<h1>${msg[0]}</h1><p>${msg[1]}</p>`); return; }
-    if (o.sess) { sess = o.sess; await openDoc(); return; }   // standard documents open straight away
+    if (o.sess) { sess = o.sess; await openDoc(o.doc); return; }   // standard documents open straight away (document comes with the first answer)
     card(`<h1>${esc(o.title)}</h1><p>${esc(o.company)} sent this document for <b>${esc(o.name)}</b> to sign. To confirm it is you, we will email a 6-digit code to <b>${esc(o.email)}</b>.</p>
       <button class="btn pri" id="sendCode" style="width:100%">Email me a code</button>
       <div id="codeBox" hidden><label class="fl" style="margin-top:18px">Code from the email<input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
@@ -453,12 +464,14 @@ async function start() {
   } catch (e) { card(`<h1>Link not valid</h1><p>${esc(e.message)}</p>`); }
 }
 
-async function openDoc() {
-  card('<p>Opening document…</p>');
-  D = await run('signerLoad', TOKEN, sess);
+let PDFBYTES = null;
+async function openDoc(pre) {
+  if (!pre) card('<p>Opening document…</p>');
+  D = pre || await run('signerLoad', TOKEN, sess);
+  PDFBYTES = b64ToBytes(D.pdf); D.pdf = null;   // kept once, in memory: used again to seal the final copy without downloading it twice
   (D.fields || []).forEach(f => { if ((f.type === 'text' || f.type === 'para') && String(f.value || '').trim()) f.pre = true; });   // filled in by the sender: shown, not editable
   main.innerHTML = `<div class="banner">Hi ${esc(D.name)} — tap each <b>Sign here</b> and <b>Initial</b> box, fill any text boxes, then press <b>Finish</b>.</div>`;
-  pages = await renderPdf(b64ToBytes(D.pdf), main);
+  pages = await renderPdf(PDFBYTES, main);
   $('#finishBtn').hidden = false; render();
   const first = $('.f.mine'); if (first) first.scrollIntoView({ block: 'center' });
 }
@@ -513,19 +526,28 @@ $('#finishBtn').onclick = () => {
   $('#finM').classList.add('show');
 };
 $('#finNo').onclick = () => $('#finM').classList.remove('show');
+let SUBMITTING = false;
 $('#finGo').onclick = async () => {
   if (!$('#ok').checked) { toast('Please tick the box to agree to sign electronically'); return; }
-  const b = $('#finGo'); b.disabled = true; b.textContent = 'Signing…';
-  try {
-    const values = {}; mine().filter(f => f.type === 'text' || f.type === 'para' || f.type === 'chk').forEach(f => values[f.id] = f.value || '');
-    const r = await run('signerSubmit', TOKEN, sess, { consent: true, sig: mine().some(f => f.type === 'sig') ? sig : null, ini: mine().some(f => f.type === 'ini') ? ini : null, sigMethod, iniMethod, values }, UA);
-    $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = '';
-    if (r.allDone) {
-      card('<h1>Signed</h1><p>Sealing the final document…</p>');
-      try { const d = await run('signerFinalData', TOKEN, sess); const out = await buildSigned(b64ToBytes(d.pdf), d); await run('signerFinalize', TOKEN, sess, bytesToB64(out)); } catch (e) { }
-      card('<h1>All done</h1><p>Everyone has signed. A copy of the completed document is on its way to your email.</p>');
-    } else card('<h1>Signed</h1><p>Thank you. Once everyone has signed, you will receive the completed document by email. You can close this page.</p>');
-  } catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Sign document'; }
+  if (SUBMITTING) return; SUBMITTING = true;   // one submission at a time (double clicks are ignored; the server also accepts a repeat safely)
+  const b = $('#finGo'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Submitting your signature…';
+  const values = {}; mine().filter(f => f.type === 'text' || f.type === 'para' || f.type === 'chk').forEach(f => values[f.id] = f.value || '');
+  const payload = { consent: true, sig: mine().some(f => f.type === 'sig') ? sig : null, ini: mine().some(f => f.type === 'ini') ? ini : null, sigMethod, iniMethod, values };
+  let r = null, err = null;
+  for (let tries = 0; tries < 3 && !r; tries++) {   // a dropped connection is retried with the same submission
+    try { r = await run('signerSubmit', TOKEN, sess, payload, UA); } catch (e) { err = e; if (!/connection|answer/i.test(e.message)) break; await new Promise(z => setTimeout(z, 1500 * (tries + 1))); }
+  }
+  if (!r) { toast(err ? err.message : 'Could not submit. Try again.'); b.disabled = false; b.textContent = 'Sign document'; SUBMITTING = false; return; }
+  $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = '';
+  // what is true right now: this signature is saved. Whether everyone has signed is the server's answer, not a guess.
+  card(`<h1>✓ Signature received</h1><p>Your signature on <b>${esc(D.title)}</b> was saved ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>` +
+    (r.allDone ? `<p>All required signatures are complete.</p><p id="finSt" class="muted">Preparing your completed copy…</p>` : `<p>Once everyone has signed, the completed document will be emailed to you. You can close this page.</p>`));
+  try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerAfter', args: [TOKEN, sess] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { }   // e-mails + next signer, without waiting
+  if (r.allDone && r.final) {   // seal the final copy from the PDF already on this device; if this page is closed, Sign Me finishes it on the company side
+    try { const out = await buildSigned(PDFBYTES, r.final); const z = await run('signerFinalize', TOKEN, sess, bytesToB64(out));
+      const st = $('#finSt'); if (st) st.textContent = '✓ Completed copy created. It is being emailed to you now. You can close this page.'; }
+    catch (e) { const st = $('#finSt'); if (st) st.textContent = 'Your completed copy will be emailed to you shortly. You can close this page.'; }
+  } else if (r.allDone) { const st = $('#finSt'); if (st) st.textContent = 'Your completed copy will be emailed to you shortly. You can close this page.'; }
 };
 start();
 }

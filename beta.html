@@ -455,49 +455,59 @@ const GS = (() => {
   const PAD = 2, MIN = 8;
   /**
    * Lays text into a box (all in PDF points).
-   * opts: multi (bool), fs (fixed size, 0 = auto), lg (gap between printed lines), fb (first baseline from box top).
-   * Returns { size, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow }.
+   * opts: multi (bool), fs (fixed size, 0 = auto), lg/fb/ls (printed writing lines), cont (may continue on a new page),
+   *       sp (line spacing ×, 0 = default), pg (blank line = this many lines: 0, .5, 1; default 1 free / 0 on printed lines),
+   *       al ('left'|'center'|'right'), pad (inner margin, points), free (ignore printed lines).
+   * Returns { size, lh, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow }.
    */
   function layout(text, w, h, opts, measure) {
     opts = opts || {}; text = clean(text);
+    const pad = opts.pad != null && opts.pad !== '' && !isNaN(+opts.pad) ? Math.max(0, +opts.pad) : PAD, al = opts.al || 'left';
+    const ax = (t, size, x0) => { if (al === 'left' || !t) return x0; const free = w - pad * 2 - x0 + pad - measure(t, size); return al === 'center' ? x0 + Math.max(0, free / 2) : x0 + Math.max(0, free); };
     if (!opts.multi) {
       let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
-      if (!opts.fs) while (size > 6 && measure(t, size) > w - PAD * 2) size -= 0.25;
-      return { size, rows: t ? [{ t, x: PAD, y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - PAD * 2 + 0.5 };
+      if (!opts.fs) while (size > 6 && measure(t, size) > w - pad * 2) size -= 0.25;
+      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5 };
     }
-    const fit = (size, lh, fb) => {
-      const lines = wrapAll(text, size, w - PAD * 2, measure), cap = Math.max(1, Math.floor((h - fb - size * 0.25) / lh) + 1);
-      return { lines, cap };
-    };
-    let size, lh, fb, ls = null;
     // printed writing lines: every text baseline sits just above its own line, clear of descenders
     const clear = sz => Math.max(2, sz * 0.24 + 1.2);
-    if (opts.ls && opts.ls.length) { ls = opts.ls.filter(v => v > 0 && v <= h + 1); }
-    else if (opts.lg) { ls = []; const first = (opts.fb || opts.lg * 0.85 - 3) + 3; for (let y = first; y <= h + 1; y += opts.lg) ls.push(y); }
-    if (ls && ls.length) {
-      const gaps = ls.slice(1).map((v, i) => v - ls[i]).sort((a, b) => a - b); lh = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (opts.lg || 18);
-      size = opts.fs || Math.max(MIN, Math.min(11, lh * 0.62)); fb = ls[0] - clear(size);
-    }
-    else { ls = null; size = opts.fs || 11; lh = size * 1.28; fb = PAD + size * 0.8; }
-    const fitL = sz => { const lines = wrapAll(text, sz, w - PAD * 2, measure); return { lines, cap: ls.length }; };
-    let r = ls ? fitL(size) : fit(size, lh, fb);
+    let ls = null;
+    if (!opts.free) { if (opts.ls && opts.ls.length) ls = opts.ls.filter(v => v > 0 && v <= h + 1); else if (opts.lg) { ls = []; const first = (opts.fb || opts.lg * 0.85 - 3) + 3; for (let y = first; y <= h + 1; y += opts.lg) ls.push(y); } }
+    if (ls && !ls.length) ls = null;
+    const sp = +opts.sp > 0 ? +opts.sp : 1.28, pgap = opts.pg != null && opts.pg !== '' ? Math.max(0, Math.min(2, +opts.pg)) : (ls ? 0 : 1);
+    const wrap = sz => {   // blank lines between paragraphs follow the paragraph-gap setting
+      const raw = wrapAll(text, sz, w - pad * 2, measure), out = []; out.hang = {}; let blank = 0;
+      raw.forEach((ln, i) => { if (ln === '') { blank++; return; }
+        if (blank && out.length) { const g = ls ? Math.round(blank * pgap) : blank * pgap; for (let k = 0; k < Math.floor(g); k++) out.push(''); if (!ls && g % 1) out.push('\u0001' + (g % 1)); }
+        blank = 0; if (raw.hang && raw.hang[i]) out.hang[out.length] = raw.hang[i]; out.push(ln); });
+      return out;
+    };
+    const place = (sz) => {   // y of every line; returns how many fit
+      const lines = wrap(sz), ys = []; let fits = 0;
+      if (ls) { lines.forEach((ln, i) => ys.push(i < ls.length ? ls[i] - clear(sz) : Infinity)); fits = Math.min(lines.length, ls.length); }
+      else { const lh = sz * sp; let y = pad + sz * 0.8; lines.forEach(ln => { if (ln.startsWith('\u0001')) { ys.push(y); y += lh * +ln.slice(1); return; } ys.push(y); y += lh; });
+        fits = ys.filter(y => y + sz * 0.25 <= h + 0.5).length; }
+      return { lines, ys, fits };
+    };
+    let size = opts.fs || (ls ? (() => { const g = ls.slice(1).map((v, i) => v - ls[i]).sort((a, b) => a - b); const lg = g.length ? g[Math.floor(g.length / 2)] : (opts.lg || 18); return Math.max(MIN, Math.min(11, lg * 0.62)); })() : 11);
+    let r = place(size);
     const floor = opts.cont ? 10 : MIN;   // when text may continue on a new page, keep it readable instead of shrinking
-    if (!opts.fs) while (r.lines.length > r.cap && size > floor) {
-      size = Math.max(floor, size - 0.25); if (ls) { r = fitL(size); continue; } lh = size * 1.28; fb = PAD + size * 0.8; r = fit(size, lh, fb);
-    }
+    if (!opts.fs) while (r.fits < r.lines.length && size > floor) { size = Math.max(floor, size - 0.25); r = place(size); }
     const hang = r.lines.hang || {}, rows = [], over = [];
     r.lines.forEach((ln, i) => {
+      if (ln.startsWith('\u0001')) { if (i >= r.fits) over.push(''); return; }
       const t = ln.replace('\u0000', '');
-      if (i < r.cap) rows.push({ t, x: PAD + (hang[i] || 0), y: ls ? ls[i] - clear(size) : fb + i * lh });
+      if (i < r.fits) rows.push({ t, x: ax(t, size, pad + (hang[i] || 0)), y: r.ys[i] });
       else over.push(ln);
     });
     while (over.length && !over[over.length - 1]) over.pop();
+    const lh = ls ? (ls.length > 1 ? ls[1] - ls[0] : size * sp) : size * sp;
     return { size, lh, rows, over, overflow: over.length > 0 };
   }
   let _cx = null;
   /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
   const measureCanvas = (t, size) => { _cx = _cx || document.createElement('canvas').getContext('2d'); _cx.font = size + 'px Helvetica, Arial, sans-serif'; return _cx.measureText(t).width; };
-  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont });
+  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont, sp: +f.sp || 0, pg: f.pg, al: f.al || 'left', pad: f.pad, free: !!f.free });
   /** Draws a field's text as HTML lines inside its box, positioned exactly as in the PDF. */
   function textHtml(f, pg, value) {
     const L = layout(value, f.w * pg.w, f.h * pg.h, optsOf(f), measureCanvas), k = 100 / pg.w;
@@ -598,7 +608,7 @@ const GS = (() => {
       const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(clean(title || 'Document') + ' - continued from page ' + (x.f.page + 1), { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
       head();
       const raw = x.over.reduce((acc, l, i) => i === 0 ? l.replace('\u0000', '') : acc + (l.startsWith('\u0000') ? ' ' + l.slice(1) : '\n' + l), '');
-      const lines = wrapAll(raw, x.size, 500, measurePdf(hv)), lh = x.size * 1.28;
+      const lines = wrapAll(raw, x.size, 500, measurePdf(hv)), lh = x.size * (+x.f.sp > 0 ? +x.f.sp : 1.28);
       const hang = lines.hang || {};
       lines.forEach((ln, i) => { if (y < 60) { p = doc.addPage([612, 792]); head(); } const t = ln.replace('\u0000', ''); if (t) p.drawText(t, { x: 56 + (hang[i] || 0), y, size: x.size, font: hv, color: ink }); y -= lh; });
     }
@@ -879,6 +889,15 @@ $('#acCsv').onclick = actCsv;
 $('#vAct').addEventListener('click', e => { if (e.target.closest('input,button')) return; const tr = e.target.closest('tr.ck'); if (tr && tr.dataset.em) renderDet(tr.dataset.em); });
 $('#vAct').addEventListener('change', e => { const em = e.target.dataset.dept; if (em == null) return; run('actSetDept', KEY, em, e.target.value).then(() => { toast('Department saved'); DC.stale(); loadActRep(); }).catch(x => toast(x.message)); });
 
+/** Safety net: a document whose last signer closed the page before the final copy was sealed is finished here, quietly, on the company side. */
+let AF_BUSY = false;
+async function autoFinalize(list) {
+  if (AF_BUSY) return; AF_BUSY = true;
+  try { for (const d of (list || []).filter(d => d.status === 'finalizing')) {
+    const last = Math.max(...d.signers.map(x => +new Date(x.signedAt || 0))); if (Date.now() - last < 90000) continue;   // the customer's own page may still be sealing it
+    try { const fd = await run('adminFinalData', KEY, d.id); const out = await buildSigned(b64ToBytes(fd.pdf), fd); await run('adminFinalize', KEY, d.id, bytesToB64(out)); DC.stale(); } catch (e) { console.warn('auto-finalize', d.id, e.message); }
+  } } finally { AF_BUSY = false; }
+}
 /* views */
 function view(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -1181,13 +1200,22 @@ function editBox(f, d, pg) {
   const sizes = [0, 7, 8, 9, 10, 11, 12, 14, 16].map(v => `<option value="${v}" ${(+f.fs || 0) === v ? 'selected' : ''}>${v ? v + ' pt' : 'Auto size'}</option>`).join('');
   bar.innerHTML = `<select data-o="fs" aria-label="Font size">${sizes}</select>
     <select data-o="key" aria-label="Fill from"><option value="">Fill from: nothing</option>${KEYS.map(k => `<option ${f.key === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}<option value="__c">Custom…</option>${f.key && !KEYS.includes(f.key) ? `<option selected>${esc(f.key)}</option>` : ''}</select>
-    ${f.type === 'para' && AI.on ? `<button class="btn sm" data-o="ai">✨ Write with AI</button>` : ''}${f.type === 'para' ? `<button class="btn sm" data-o="lines">${f.lg ? 'Lines: on' : 'Align to document lines'}</button><label><input type="checkbox" data-o="cont" ${f.cont ? 'checked' : ''}>Continue on extra page if needed</label>` : ''}
+    ${f.type === 'para' && AI.on ? `<button class="btn sm" data-o="ai">✨ Write with AI</button>` : ''}${f.type === 'para' ? `<button class="btn sm" data-o="lines">${f.lg && !f.free ? 'Lines: on' : 'Align to document lines'}</button><label><input type="checkbox" data-o="cont" ${f.cont ? 'checked' : ''}>Continue on extra page if needed</label>
+    <select data-o="sp" aria-label="Line spacing">${[['', (f.ls || f.lg) && !f.free ? 'Spacing: printed lines' : 'Spacing: normal'], ['1', 'Compact'], ['1.28', 'Normal'], ['1.5', 'Expanded'], ['2', 'Double']].map(([v, t]) => `<option value="${v}" ${String(f.sp || '') === v && !(v === '' && f.free) ? 'selected' : ''}>${t}</option>`).join('')}${f.sp && ![1, 1.28, 1.5, 2].includes(+f.sp) ? `<option selected value="${f.sp}">${f.sp}×</option>` : ''}<option value="custom">Custom…</option></select>
+    <select data-o="pg" aria-label="Space between paragraphs">${[['', 'Paragraph gap: auto'], ['0', 'No gap'], ['0.5', 'Half line'], ['1', 'Full line']].map(([v, t]) => `<option value="${v}" ${String(f.pg ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <select data-o="al" aria-label="Alignment">${[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, t]) => `<option value="${v}" ${(f.al || 'left') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <select data-o="pad" aria-label="Inner margin">${[['', 'Margin: 2 pt'], ['0', 'Margin: none'], ['4', 'Margin: 4 pt'], ['8', 'Margin: 8 pt']].map(([v, t]) => `<option value="${v}" ${String(f.pad ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     ${f._over ? '<span class="warn">Text does not fit</span>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
   d.parentNode.append(bar);
   bar.addEventListener('pointerdown', e => e.stopPropagation());
   bar.onchange = e => { const o = e.target.dataset.o;
     if (o === 'fs') f.fs = +e.target.value;
     if (o === 'cont') f.cont = e.target.checked;
+    if (o === 'sp') { let v = e.target.value; if (v === 'custom') { v = prompt('Line spacing (e.g. 1.1 = tight, 1.3 = normal, 1.6 = loose)', String(f.sp || 1.28)); if (v == null) { renderFields(); return; } v = String(Math.max(0.8, Math.min(3, +v || 1.28))); }
+      f.sp = v ? +v : 0; f.free = !!v && !!(f.ls || f.lg); }   // a chosen spacing replaces following the printed lines
+    if (o === 'pg') { if (e.target.value === '') delete f.pg; else f.pg = +e.target.value; }
+    if (o === 'al') f.al = e.target.value === 'left' ? '' : e.target.value;
+    if (o === 'pad') { if (e.target.value === '') delete f.pad; else f.pad = +e.target.value; }
     if (o === 'key') { let k = e.target.value; if (k === '__c') { k = (prompt('Name this information (e.g. Unit Number)') || '').trim(); } f.key = k; if (k && S.info[k] != null) f.value = S.info[k]; renderInfo(); }
     renderFields(); };
   bar.onclick = async e => { const o = e.target.dataset.o;
@@ -1197,7 +1225,7 @@ function editBox(f, d, pg) {
         f.value = String(a.text || '').trim(); const am = a.amounts || {}, put = (k, n) => { if (n != null && !isNaN(+n) && !S.info[k]) { S.info[k] = fmtMoney(+n); syncKey(k); } };
         put('Contract Amount', am.original); put('Change Order Amount', am.change); put('Payments Received', am.paid); calcMoney(); autoLines(f); renderInfo(); renderFields();
         toast('Done. Read it carefully before sending.' + (a.missing && a.missing.length ? ' Still needed: ' + a.missing.join(', ') : '')); } catch (err) { toast(err.message); } return; }
-    if (o === 'lines') { if (f.lg) { f.lg = 0; f.fb = 0; f.ls = null; f.nl = true; } else { f.nl = false; const r = detectLines(f, pg); if (!r) { toast('No printed lines found inside this box. Make the box cover the lines.'); return; } f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; toast(`Found ${r.count} lines. Each line of text now sits on its printed line.`); } renderFields(); }
+    if (o === 'lines') { if (f.free && (f.lg || f.ls)) { f.free = false; f.sp = 0; toast('Text follows the printed lines again.'); renderFields(); return; } if (f.lg) { f.lg = 0; f.fb = 0; f.ls = null; f.nl = true; } else { f.nl = false; const r = detectLines(f, pg); if (!r) { toast('No printed lines found inside this box. Make the box cover the lines.'); return; } f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; toast(`Found ${r.count} lines. Each line of text now sits on its printed line.`); } renderFields(); }
   };
   ta.addEventListener('input', () => { f.value = ta.value; if (f.key) { S.info[f.key] = ta.value; syncKey(f.key, f.id); } });
   ta.addEventListener('blur', e => { setTimeout(() => { if (!d.isConnected) return; if (!document.activeElement || !d.parentNode.contains(document.activeElement)) { const t = textHtml(f, pg, f.value); d.querySelectorAll('.ln,.ph.empty').forEach(n => n.remove()); d.insertAdjacentHTML('afterbegin', f.value ? t.html : ''); } }, 0); });
@@ -1401,6 +1429,7 @@ function sendCheck(co, keepS, fin) {
   const prop = [S.info['Property Address'], S.info['City, State, ZIP']].filter(Boolean).join(', ');
   const warn = []; if (!$('#calcWarn').hidden) warn.push($('#calcWarn').textContent);
   const rv = S.fields.filter(f => f.review).length; if (rv) warn.push(rv + ' field(s) still need a signer.');
+  if (typeof CK !== 'undefined' && CK.done && (CK.scopeOpen || []).length) warn.push('Not yet decided with the salesperson (job site vs. contract): ' + CK.scopeOpen.join('; ') + '. The scope uses the contract wording unless you changed it.');
   const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
     row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} &lt;${esc(S.signers[i].email)}&gt; <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
@@ -2106,7 +2135,10 @@ function cookShow(x, w, company, docType) {
   const vals = Object.assign({}, c, { 'Contract Amount': money(x.price), 'Down Payment': money(x.downPayment), 'Finance Charge': ckClean(x.finance), 'Contract Date': ckClean(x.contractDate), 'Start Date': ckClean(x.startDate), 'Completion Date': ckClean(x.completionDate) });
   // missing key values are pointed out the same way (fill them in, or confirm they stay empty)
   (/change order/i.test(docType) ? ['Full Name', 'Property Address'] : ['Full Name', 'Property Address', 'City, State, ZIP', 'Contract Amount']).forEach(k => { if (!String(vals[k] || '').trim() && !unc[k]) unc[k] = { missing: true }; });
-  const fld = k => { const u = unc[k]; if (u && u.missing) return `<label class="fl ckU" data-uw="${esc(k)}">${esc(k)}<input class="inp" data-ck="${esc(k)}" value=""><span class="ckNote">Not in the original — fill it in<label><input type="checkbox" data-conf="${esc(k)}"> leave empty</label></span></label>`; return `<label class="fl${u ? ' ckU' : ''}" data-uw="${u ? esc(k) : ''}">${esc(k)}<input class="inp" data-ck="${esc(k)}" value="${esc(vals[k] || '')}">${u ? `<span class="ckNote">Not sure${(u.alternatives || []).length ? ' — could also be “' + esc(u.alternatives.join('” / “')) + '”' : (u.value && u.value !== vals[k] ? ' — read as “' + esc(u.value) + '”' : '')}<label><input type="checkbox" data-conf="${esc(k)}"> correct</label></span>` : ''}</label>`; };
+  // AI readings are suggestions: the employee keeps, swaps, edits or clears them — nothing here is required to continue
+  const alts = (k, u) => [...new Set([u.value, ...(u.alternatives || [])].filter(v => v && v !== vals[k]))].map(v => `<button type="button" class="src" data-use="${esc(k)}" data-v="${esc(v)}">Use “${esc(v)}”</button>`).join('');
+  const fld = k => { const u = unc[k]; if (u && u.missing) return `<label class="fl ckU" data-uw="${esc(k)}">${esc(k)}<input class="inp" data-ck="${esc(k)}" value="" placeholder="Not in the original — fill in or leave empty"></label>`;
+    return `<label class="fl${u ? ' ckU' : ''}" data-uw="${u ? esc(k) : ''}">${esc(k)}<input class="inp" data-ck="${esc(k)}" value="${esc(vals[k] || '')}">${u ? `<span class="ckNote">AI was not sure${u.why ? ' (' + esc(u.why) + ')' : ''}. ${alts(k, u)}<button type="button" class="src" data-keep="${esc(k)}">✓ Keep</button><button type="button" class="src" data-clr="${esc(k)}">✕ Clear</button></span>` : ''}</label>`; };
   const warn = [];
   if (/estimate/i.test(x.sourceType)) warn.push('The original is an <b>estimate</b>, not a contract. Approve using it as a contract below.');
   if (x.signed) warn.push('The original is already <b>signed</b>. This becomes a new document that needs new signatures. Signatures are never copied.');
@@ -2125,7 +2157,8 @@ function cookShow(x, w, company, docType) {
     <h3>Customer</h3><div class="info">${CK_FIELDS.map(fld).join('')}</div>
     <h3>Price, payments and dates</h3><div class="info">${['Contract Amount', 'Down Payment', 'Finance Charge', 'Contract Date', 'Start Date', 'Completion Date'].map(fld).join('')}</div>
     <h3>Scope of work <span class="muted" style="font-weight:400;font-size:13px">— printed on the contract as you see it; edit freely</span></h3>
-    ${itemUnc.map((u, i) => `<div class="ckU ckNote" data-uw="item${i}" style="display:block;margin-bottom:4px">Check ${esc(u.field)}: read as “${esc(u.value || '')}”${(u.alternatives || []).length ? ' — could be ' + esc(u.alternatives.join(' / ')) : ''} <label><input type="checkbox" data-conf="item${i}"> correct</label></div>`).join('')}
+    ${itemUnc.map((u, i) => `<div class="ckU ckNote" data-uw="item${i}" style="display:block;margin-bottom:4px">AI suggestion for ${esc(u.field)}: read as “${esc(u.value || '')}”${(u.alternatives || []).length ? ' — could be ' + esc(u.alternatives.join(' / ')) : ''}. Edit the scope below if needed. <button type="button" class="src" data-keep="item${i}">✓ OK</button></div>`).join('')}
+    ${Object.keys(unc).length + itemUnc.length > 1 ? '<div style="margin:4px 0"><button type="button" class="btn sm" id="ckKeepAll">Keep all AI readings as they are</button> <span class="muted" style="font-size:12px">Highlighted values are suggestions — you can continue without answering them.</span></div>' : ''}
     <textarea class="inp" id="ckDesc" rows="16">${esc(w.text || '')}</textarea>
     ${kn ? `<div class="muted" style="font-size:13px;margin-top:4px">${kn}</div>` : ''}
     ${siteHtml(x, w)}
@@ -2191,20 +2224,24 @@ $('#ckOut').addEventListener('change', e => {
   if (e.target.dataset.conf) e.target.closest('[data-uw]').classList.toggle('ok', e.target.checked);
   $('#ckErr').textContent = '';
 });
-$('#ckOut').addEventListener('input', e => { const w = e.target.dataset.ck && e.target.closest('[data-uw]'); if (w && w.dataset.uw) { const cb = w.querySelector('[data-conf]'); if (cb) { cb.checked = true; w.classList.add('ok'); } } });
+$('#ckOut').addEventListener('input', e => { const w = e.target.dataset.ck && e.target.closest('[data-uw]'); if (w && w.dataset.uw) w.classList.add('ok'); });
 $('#ckOut').addEventListener('click', async e => {
   const j = e.target.closest('[data-jump]'); if (j) { const [f, t] = j.dataset.jump.split('|'); medJump(+f, t); return; }
   const ph = e.target.closest('[data-photo]'); if (ph) { const idx = ((CK.x && CK.x.sitePhotos) || [])[+ph.dataset.photo - 1]; const d = idx ? (CK.imgs || [])[idx - 1] : null; if (d) { const wv = window.open(''); if (wv) wv.document.body.innerHTML = `<img src="${d}" style="max-width:100%">`; } return; }
+  const use = e.target.closest('[data-use],[data-keep],[data-clr]');
+  if (use) { const k = use.dataset.use || use.dataset.keep || use.dataset.clr, w = use.closest('[data-uw]'), inp = w && w.querySelector('[data-ck]');
+    if (use.dataset.use && inp) inp.value = use.dataset.v; if (use.dataset.clr && inp) inp.value = '';
+    if (w) w.classList.add('ok'); return; }
+  if (e.target.id === 'ckKeepAll') { $$('#ckOut [data-uw]').forEach(w => { if (w.dataset.uw) w.classList.add('ok'); }); return; }
   if (e.target.id === 'ckRedo') { const d = {}; $$('#ckOut input[type=radio]:checked').forEach(r => { if (r.value) d[r.name] = r.value; }); await cookGo(d); return; }
   if (e.target.id === 'ckBack') { $('#ckIn').hidden = false; $('#ckOut').hidden = true; return; }
   if (e.target.id === 'ckSugAdd') { const add = $$('#ckOut [data-sug]').filter(c => c.checked).map(c => CK.w.suggestions[+c.dataset.sug].text); if (add.length) { $('#ckDesc').value = $('#ckDesc').value.replace(/\s*$/, '') + '\n' + add.join('\n'); $$('#ckOut [data-sug]').forEach(c => { if (c.checked) c.closest('label').remove(); }); } return; }
   if (e.target.id !== 'ckUse') return;
   // every check is listed next to the button; the first open item is shown; nothing typed is lost
-  const errs = [], open = $$('#ckOut [data-conf]').filter(c => !c.checked), ids = ckIds();
-  if (open.length) errs.push(`Confirm the ${open.length} highlighted value${open.length > 1 ? 's' : ''} (tick “correct” or fix the value).`);
+  const errs = [], open = [], ids = ckIds();
   if ($('#ckEst') && !$('#ckEst').checked) errs.push('Approve using the estimate as a contract.');
   if (!$('#ckRev').checked) errs.push('Tick the review box above.');
-  const unAns = (CK.site && CK.site.conflicts || []).filter((c, i) => !(CK.dec || {})['c' + i]).length; if (unAns) errs.push(`Answer the ${unAns} difference${unAns > 1 ? 's' : ''} between the job site and the contract, then press “Update the scope with my answers” (or remove that part from the scope yourself and choose “The contract is right”).`);
+  const unAns = (CK.site && CK.site.conflicts || []).filter((c, i) => !(CK.dec || {})['c' + i]); CK.scopeOpen = unAns.map(c => c.about || c.site).filter(Boolean);   // shown again on the check before sending
   if (!ids.length) errs.push('Choose the documents.');
   if (!$('#ckDesc').value.trim()) errs.push('The scope of work is empty.');
   $$('#ckOut .ckReq').forEach(l => l.classList.toggle('need', !$('#ckRev').checked));
@@ -2447,7 +2484,7 @@ else {
     // every other screen's list in ONE quiet call, so switching screens never waits for the server
     const co = $('#company').value || COS[0] || '', calls = [{ fn: 'adminList', id: 'docs' }];
     if (OWNER) calls.push({ fn: 'adminTeam', id: 'team' }, { fn: 'kbList', id: 'kb:' + co, args: [co] }, { fn: 'actLive', id: 'actLive' });
-    setTimeout(() => run('batch', KEY, calls).then(r => { Object.keys(r).forEach(id => { if (r[id].ok) DC.set(id, r[id].data); }); if (r.docs && r.docs.ok && !DOCS) DOCS = r.docs.data; if (OWNER) setTimeout(() => { if ($('#vAct').hidden) loadActRep(true); }, 500); }).catch(() => { }), 300);
+    setTimeout(() => run('batch', KEY, calls).then(r => { Object.keys(r).forEach(id => { if (r[id].ok) DC.set(id, r[id].data); }); if (r.docs && r.docs.ok && !DOCS) DOCS = r.docs.data; if (r.docs && r.docs.ok) autoFinalize(r.docs.data); if (OWNER) setTimeout(() => { if ($('#vAct').hidden) loadActRep(true); }, 500); }).catch(() => { }), 300);
     // quietly bring the saved packages' PDFs to this computer, one at a time, so the first open is fast too
     setTimeout(async () => { try { const ids = [...new Set(Object.values(TPL.pkgs || {}).flat().flatMap(p => p.ids || []))];
       for (const id of ids) { const cm = await PDFC.get('map', 'm:' + id), meta = TPL.list.find(t => t.id === id); if (cm && meta && cm.u === meta.u && await PDFC.get('pdf', cm.fileId)) continue; await getTpl(id).catch(() => { }); } } catch (e) { } }, 4000); })
