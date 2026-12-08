@@ -83,6 +83,12 @@
 .awrap{overflow-x:auto}.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:8px 0 14px}.kpi{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px}.kpi b{display:block;font-size:20px}.kpi small{color:#64748b}
 .atl{font-size:13px;max-height:320px;overflow:auto;border-left:2px solid #e2e8f0;padding-left:12px}.atl div{padding:3px 0}.atl span{color:#64748b;display:inline-block;width:64px}
 #actNote{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:560px;width:calc(100% - 32px);background:#fff;border:1px solid #e2e8f0;box-shadow:0 10px 30px rgba(0,0,0,.12);border-radius:12px;padding:14px 16px;z-index:60;font-size:14px}
+
+.medRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13px}.medRow.bad{border-color:#f3c98b;background:#fff8ec}
+.medBar{width:120px;height:6px;background:#e2e8f0;border-radius:99px;overflow:hidden}.medBar i{display:block;height:100%;background:var(--acc)}
+.src{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 8px;margin:2px 3px 0 0;background:#f8fafc;cursor:pointer;white-space:nowrap}
+.siteF{border-left:3px solid var(--line);padding:4px 10px;margin:6px 0;font-size:14px}.siteF.ok{border-color:#16a34a}.siteF.ask{border-color:#e0a800;background:#fffbe8}.siteF.info{border-color:#94a3b8}
+#medPlay{position:fixed;right:16px;bottom:16px;width:min(520px,94vw);background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:10px;z-index:200}
 </style>
 <div class="inst" id="inst" hidden><div>
   <img src="icon-192.png" alt="">
@@ -97,7 +103,7 @@
     <div class="brand"><i></i>Sign Me</div>
     <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button><button data-v="kb" id="kbTab" hidden>Knowledge Base</button><button data-v="act" id="actTab" hidden>Activity</button></div>
     <div class="grow"></div>
-    <span class="muted" id="who"></span>
+    <button class="btn sm" id="medChip" hidden style="margin-right:8px"></button><span class="muted" id="who"></span>
   </div>
   <div class="r2" id="bar">
     <div class="who">For <select id="activeSel"></select></div>
@@ -210,12 +216,13 @@
 <div class="mask" id="cookM"><div class="modal" role="dialog" aria-modal="true" style="max-width:860px;width:96vw">
   <div class="row"><h2 class="grow" style="margin:0">Cook Me a Printed Contract</h2><button class="btn" id="ckX">Close</button></div>
   <div id="ckIn">
-    <div class="ckSteps"><span class="on">1 Upload</span><span>2 Review</span><span>3 Prepare</span><span>4 Send</span></div><p class="sub">Upload the salesperson's contract (photos or PDF, up to 30 pages) or paste the notes. Sign Me reads it, writes a professional scope of work, picks the right documents and fills them. Nothing is sent until you review it.</p>
+    <div class="ckSteps"><span class="on">1 Upload</span><span>2 Review</span><span>3 Prepare</span><span>4 Send</span></div><p class="sub">Add everything you have about the job: the salesperson's contract (photos or PDF), job-site photos, a video walk-through of the job, voice recordings, notes. Sign Me reads the contract, watches and listens to the video, writes a professional scope for THIS job, picks the documents and fills them. Nothing is sent until you review it.</p>
     <div class="row" style="gap:8px;flex-wrap:wrap"><label class="fl" style="flex:1;min-width:220px">Document to prepare<select class="inp" id="ckDoc"><option>Home Improvement Contract</option><option>Change Order</option><option>Additional Description Form</option></select></label>
-      <label class="fl" style="flex:1;min-width:220px">Photos or PDF of the original<input class="inp" type="file" id="ckFiles" accept="image/*,application/pdf,.pdf" multiple></label></div>
-    <div id="ckThumbs" class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"></div>
+      <label class="fl" style="flex:1;min-width:220px">Contract, photos, videos, recordings<input class="inp" type="file" id="ckFiles" accept="image/*,application/pdf,.pdf,video/*,.mov,.mp4,.m4v,audio/*,.m4a,.mp3,.wav" multiple></label></div>
+    <div id="ckThumbs" class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"></div><div id="ckMed"></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">Videos (MP4, MOV) and recordings are analyzed on this computer — up to 20 minutes each, 6 per contract; nothing is cut. Only key pictures and the spoken words are sent for writing, kept for the company only and deleted after the retention period. You can keep working while a video is analyzed. <a href="#" id="ckClr">Clear all files</a></div>
     <label class="fl" style="margin-top:10px">Or paste the handwritten text / salesperson notes<textarea class="inp" id="ckText" rows="5" placeholder="e.g. Paint outside house, pressure wash, scrape bad paint, patch stucco, paint trim, two coats. $12,500, $1,000 down."></textarea></label>
-    <label class="fl" style="margin-top:10px">Extra instructions (optional)<textarea class="inp" id="ckIns" rows="2"></textarea></label>
+    <label class="fl" style="margin-top:10px">Extra instructions or clarifications (optional)<textarea class="inp" id="ckIns" rows="2" placeholder="e.g. Customer confirmed the side gate stays. Use the garage for storage."></textarea></label>
     <div class="acts"><span class="muted grow" id="ckProg"></span><button class="btn pri" id="ckGo">Read and prepare</button></div>
   </div>
   <div id="ckOut" hidden style="max-height:78vh;overflow:auto"></div>
@@ -1802,6 +1809,7 @@ $('#kbFileIn').onchange = async e => { const f = e.target.files[0]; e.target.val
 const CK = { imgs: [] };
 $('#cookBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now.'); return; } $('#ckIn').hidden = false; $('#ckOut').hidden = true; $('#ckProg').textContent = ''; $('#cookM').classList.add('show'); if (!TPL.list.length) run('tplList', KEY).then(r => { TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; }).catch(() => { }); };
 $('#ckX').onclick = () => $('#cookM').classList.remove('show');
+$('#medChip').onclick = () => $('#cookM').classList.add('show');
 /* ---------- Draft a new document with the AI (a draft to review, not legal advice) ---------- */
 const DR = { d: null, hist: [] };
 const DR_PARTY = { customer: 'Customer / Homeowner', additional: 'Additional customer', tenant: 'Tenant', landlord: 'Landlord / Owner', company: 'Company representative', other: 'Other' };
@@ -1879,10 +1887,164 @@ async function toJpeg(src, max, enhance) {
       for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; } cx.putImageData(im, 0, 0); } } catch (e) { } }
   return c.toDataURL('image/jpeg', 0.82);
 }
+/* ---------- job-site videos and recordings: processed on THIS computer (the video itself is never uploaded) ---------- */
+const MED_LIMIT = { minutes: 20, files: 6, frames: 48 };
+const MED = { list: [], worker: null, wq: new Map(), wid: 0 };
+const medFp = f => 'v3:' + f.name + '|' + f.size + '|' + f.lastModified;
+const mmss = t => { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+/** Speech-to-text runs in a background worker (Whisper, open model, in the browser): the screen never freezes. */
+function medWorker() {
+  if (MED.worker) return MED.worker;
+  const src = `import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5';
+env.allowLocalModels = false; let asr = null;
+self.onmessage = async e => { const { id, audio } = e.data;
+  try { if (!asr) asr = await pipeline('automatic-speech-recognition', 'Xenova/whisper-base', { dtype: 'q8', progress_callback: x => { if (x.status === 'progress') self.postMessage({ id, dl: Math.round(x.progress || 0) }); } });
+    const out = await asr(audio, { return_timestamps: true, task: 'transcribe' }); self.postMessage({ id, out }); }
+  catch (err) { self.postMessage({ id, err: String(err && err.message || err) }); } };`;
+  MED.worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' });
+  MED.worker.onmessage = e => { const q = MED.wq.get(e.data.id); if (!q) return; if (e.data.dl != null) { q.dl && q.dl(e.data.dl); return; } MED.wq.delete(e.data.id); e.data.err ? q.no(new Error(e.data.err)) : q.ok(e.data.out); };
+  MED.worker.onerror = e => { MED.wq.forEach(q => q.no(new Error('Speech recognition could not start: ' + (e.message || 'blocked')))); MED.wq.clear(); MED.worker = null; };
+  return MED.worker;
+}
+const asr = (audio, dl) => new Promise((ok, no) => { const id = ++MED.wid; MED.wq.set(id, { ok, no, dl }); medWorker().postMessage({ id, audio }, [audio.buffer]); });
+const DEICTIC = /\b(this|these|here|there|that one|that section|that area|right here|over here|look|see (?:this|here)|you can see|as you can see)\b/i;
+const loadJs = u => new Promise((ok, no) => { if (document.querySelector(`script[src="${u}"]`)) return ok(); const sc = document.createElement('script'); sc.src = u; sc.onload = ok; sc.onerror = () => no(new Error('Could not load ' + u)); document.head.append(sc); });
+/** Big videos: only the sound track is read, piece by piece from the file (no need to load gigabytes into memory). */
+async function medAudioStream(m, f) {
+  if (!window.AudioDecoder) throw new Error('This browser cannot read the sound of large videos. Use the latest Chrome or Edge.');
+  await loadJs('https://cdn.jsdelivr.net/npm/mp4box@0.5.3/dist/mp4box.all.min.js');
+  const mp = MP4Box.createFile(); let track = null, err = null; mp.onReady = info => { track = info.audioTracks[0] || null; if (!track) err = new Error('no sound'); }; mp.onError = e => { err = new Error(String(e)); };
+  const CH = 4 << 20; let off = 0;
+  const feed = async () => { const b = await f.slice(off, off + CH).arrayBuffer(); b.fileStart = off; const nx = mp.appendBuffer(b); off = nx && nx > off ? nx : off + b.byteLength; };
+  while (!track && !err && off < f.size) await feed();
+  if (!track) throw err || new Error('no sound');
+  const trak = mp.getTrackById(track.id), en = trak.mdia.minf.stbl.stsd.entries[0]; let desc; try { desc = en.esds.esd.descs[0].descs[0].data; } catch (e) { }
+  const OUT = 16000; let rate = track.audio.sample_rate, ratio = rate / OUT, acc = 0, cnt = 0, pos = 0, parts = [], cur = new Float32Array(OUT * 30), ci = 0;
+  const push = x => { acc += x; cnt++; pos += 1; while (pos >= ratio) { pos -= ratio; cur[ci++] = acc / cnt; acc = 0; cnt = 0; if (ci === cur.length) { parts.push(cur); cur = new Float32Array(OUT * 30); ci = 0; } } };
+  const dec = new AudioDecoder({ output: a => { const n = a.numberOfFrames, buf = new Float32Array(n); a.copyTo(buf, { planeIndex: 0, format: 'f32-planar' }); if (a.sampleRate !== rate) { rate = a.sampleRate; ratio = rate / OUT; } for (let i = 0; i < n; i++) push(buf[i]); a.close(); }, error: e => { err = e; } });
+  dec.configure({ codec: track.codec, sampleRate: track.audio.sample_rate, numberOfChannels: track.audio.channel_count, description: desc });
+  const dur = track.duration / track.timescale || m.dur || 1;
+  mp.onSamples = (id, u, samples) => { for (const sm of samples) dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: 1e6 * sm.cts / sm.timescale, duration: 1e6 * sm.duration / sm.timescale, data: sm.data })); m.pa = 0.15 * Math.min(1, samples[samples.length - 1].cts / samples[0].timescale / dur); };
+  mp.setExtractionOptions(track.id, null, { nbSamples: 400 }); const sk = mp.seek(0, true); off = sk && sk.offset != null ? sk.offset : 0; mp.start();
+  while (off < f.size && !err) { if (m.cancel) throw new Error('Stopped.'); await feed(); while (dec.decodeQueueSize > 200) await new Promise(r => setTimeout(r, 10)); medShow(); }
+  mp.flush(); await dec.flush(); dec.close(); if (err) throw err;
+  const pcm = new Float32Array(parts.length * cur.length + ci); parts.forEach((p, i) => pcm.set(p, i * cur.length)); pcm.set(cur.subarray(0, ci), parts.length * cur.length);
+  return { pcm, sr: OUT };
+}
+async function medAudio(m, f) {
+  let pcm, sr;
+  try {
+    if (f.size > 600e6 || localStorage.getItem('medStream') === '1') ({ pcm, sr } = await medAudioStream(m, f));
+    else { const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 16000, 16000), buf = await ac.decodeAudioData(await f.arrayBuffer()); pcm = buf.getChannelData(0); sr = buf.sampleRate; }
+  } catch (e) { if (/Stopped/.test(e.message)) throw e; m.note = m.video ? 'no sound track could be read, so only the pictures are used' : ''; if (!m.video) throw new Error('This recording cannot be read here. Use MP3, M4A or WAV.'); return []; }
+  const win = 30 * sr, segs = [], n = Math.ceil(pcm.length / win);
+  const cache = (await PDFC.get('map', m.fp)) || {}; m.segCache = cache.segs || {};
+  for (let i = 0; i < n; i++) {
+    if (m.cancel) throw new Error('Stopped.');
+    const k = 's' + i; if (m.segCache[k]) { segs.push(...m.segCache[k]); m.pa = (i + 1) / n; medShow(); continue; }   // resumed: already done before
+    const part = pcm.slice(i * win, Math.min(pcm.length, (i + 1) * win)); let rms = 0; for (let j = 0; j < part.length; j += 8) rms += part[j] * part[j]; rms = Math.sqrt(rms / (part.length / 8));
+    let got = [];
+    if (rms > 0.004) {   // silence is skipped (Whisper invents words on silence)
+      let out; try { out = await asr(part, p => { m.dl = p; medShow(); }); } catch (e) { m.dl = null; m.note = 'the spoken words could not be transcribed on this computer (' + e.message + '), so only the pictures are used'; m.speechFailed = true; return segs; } m.dl = null;
+      got = (out.chunks || [{ timestamp: [0, part.length / sr], text: out.text }]).map(c => [i * 30 + (c.timestamp[0] || 0), i * 30 + (c.timestamp[1] == null ? part.length / sr : c.timestamp[1]), String(c.text || '').trim()]).filter(c => c[2] && !/^(\[.*\]|\(.*\)|thank you\.?|you)$/i.test(c[2]));
+    }
+    segs.push(...got); m.segCache[k] = got; PDFC.put('map', m.fp, { segs: m.segCache }); m.pa = (i + 1) / n; medShow();
+  }
+  return segs;
+}
+function medSeek(v, t) { return new Promise((ok, no) => { const to = setTimeout(() => no(new Error('seek')), 8000); v.onseeked = () => { clearTimeout(to); ok(); }; v.currentTime = Math.min(Math.max(0, t), Math.max(0, v.duration - 0.05)); }); }
+/** Key moments: scene changes, the moments the speaker points ("this", "here"), and at least one picture every 8 seconds.
+ *  The video is played through once (fast, muted) instead of jumping around in it: jumping gives wrong pictures in some phone and recorder files. */
+async function medFrames(m, v, cap) {
+  const dur = v.duration, step = Math.max(0.5, dur / 500), sm = document.createElement('canvas'); sm.width = 48; sm.height = 27; const sx = sm.getContext('2d', { willReadFrequently: true });
+  const c = document.createElement('canvas'), cx = c.getContext('2d');
+  const deic = (m.segs || []).filter(sg => DEICTIC.test(sg[2])).map(sg => ({ t: (sg[0] + sg[1]) / 2, why: 'pointing: “' + sg[2].slice(0, 30) + '”' }));
+  let prev = null, next = 0, lastKeep = -99; const kept = [];
+  const grab = (t) => {
+    sx.drawImage(v, 0, 0, 48, 27); const d = sx.getImageData(0, 0, 48, 27).data, g = new Uint8Array(48 * 27);
+    for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+    let diff = 0; if (prev) { for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - prev[i]); diff /= g.length; } prev = g;
+    let why = '', score = 0; const dk = deic.find(x => !x.done && t >= x.t);
+    if (!kept.length) { why = 'start'; score = 5; } else if (diff > 14) { why = 'scene change'; score = 3 + diff / 20; }
+    if (dk) { dk.done = 1; why = dk.why; score = 10; }
+    if (!why && t - lastKeep >= 8) { why = 'coverage'; score = 1; }
+    if (why) { const s = Math.min(1, 768 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s); cx.drawImage(v, 0, 0, c.width, c.height);
+      kept.push({ t: Math.round(t * 10) / 10, why, score, img: c.toDataURL('image/jpeg', 0.72) }); lastKeep = t; }
+    m.pf = Math.min(1, t / dur); medShow();
+  };
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+    v.muted = true; v.playbackRate = Math.min(8, Math.max(1, dur / 20)); v.currentTime = 0;
+    await new Promise((ok, no) => {
+      let last = performance.now(); const wd = setInterval(() => { if (m.cancel) { clearInterval(wd); v.pause(); no(new Error('Stopped.')); } else if (!document.hidden && performance.now() - last > 15000) { clearInterval(wd); v.pause(); no(new Error('The video stopped playing while being analyzed.')); } }, 1000);
+      const onf = (now, meta) => { last = performance.now(); const t = meta.mediaTime; if (t >= next) { next = t + step; try { grab(t); } catch (e) { } } if (!v.ended && !v.paused) v.requestVideoFrameCallback(onf); };
+      v.requestVideoFrameCallback(onf); v.onended = () => { clearInterval(wd); ok(); }; v.onerror = () => { clearInterval(wd); no(new Error('The video could not be played on this computer.')); };
+      v.play().catch(e => { clearInterval(wd); no(e); });
+    });
+  } else { for (let t = 0.3; t < dur; t += step) { if (m.cancel) throw new Error('Stopped.'); await medSeek(v, t); grab(t); } }
+  const pick = [];
+  kept.slice().sort((a, b) => b.score - a.score).forEach(k => { if (pick.length < cap && !pick.some(p => Math.abs(p.t - k.t) < 2.5)) pick.push(k); });
+  return pick.sort((a, b) => a.t - b.t).map(k => ({ t: k.t, why: k.why, img: k.img }));
+}
+async function medProcess(m) {
+  const f = m.file; m.st = 'work'; medShow();
+  try {
+    const done = await PDFC.get('map', m.fp + ':done'); if (done) { Object.assign(m, done, { st: 'done', resumed: true }); medShow(); return; }
+    if (m.video) {
+      const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v.src = m.url;
+      await new Promise((ok, no) => { v.onloadedmetadata = ok; v.onerror = () => no(new Error('This video format cannot be opened on this computer. On iPhone: Settings → Camera → Formats → “Most Compatible”, or send it as MP4.')); });
+      m.dur = v.duration; if (!isFinite(m.dur)) throw new Error('Could not read the length of this video.');
+      if (m.dur > MED_LIMIT.minutes * 60) throw new Error(`This video is ${mmss(m.dur)} long. The limit is ${MED_LIMIT.minutes} minutes per video, and videos are never cut — split it into shorter parts and add them together.`);
+      if (!v.videoWidth) await new Promise(ok => { v.onloadeddata = ok; setTimeout(ok, 3000); });
+      if (!v.videoWidth) throw new Error('The pictures of this video cannot be decoded on this computer (often HEVC). On iPhone choose “Most Compatible”, or send it as MP4.');
+      m.segs = await medAudio(m, f);
+      const vids = MED.list.filter(x => x.video && x.st !== 'err').length || 1;
+      m.frames = await medFrames(m, v, Math.max(8, Math.floor(MED_LIMIT.frames / vids)));
+      v.removeAttribute('src'); v.load();
+    } else {
+      const a = new Audio(); a.src = m.url; await new Promise((ok, no) => { a.onloadedmetadata = ok; a.onerror = () => no(new Error('This recording cannot be opened. Use MP3, M4A or WAV.')); });
+      m.dur = a.duration; if (m.dur > MED_LIMIT.minutes * 60) throw new Error(`This recording is ${mmss(m.dur)} long. The limit is ${MED_LIMIT.minutes} minutes; recordings are never cut — split it.`);
+      m.segs = await medAudio(m, f); m.frames = [];
+    }
+    m.st = 'done'; if (!m.speechFailed) PDFC.put('map', m.fp + ':done', { dur: m.dur, segs: m.segs, frames: m.frames, note: m.note || '' });
+  } catch (e) { m.st = 'err'; m.err = e.message; }
+  medShow(); if (typeof CK !== 'undefined' && CK.waiting && !MED.list.some(x => x.st === 'work' || x.st === 'wait')) { CK.waiting = false; $('#ckGo').click(); }
+}
+let medBusy = false;
+async function medRun() { if (medBusy) return; medBusy = true; try { let m; while ((m = MED.list.find(x => x.st === 'wait'))) await medProcess(m); } finally { medBusy = false; } }
+function medAdd(f) {
+  if (MED.list.length >= MED_LIMIT.files) { toast(`Up to ${MED_LIMIT.files} videos or recordings per contract.`); return; }
+  const video = /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm|3gp)$/i.test(f.name);
+  const m = { file: f, name: f.name, video, fp: medFp(f), url: URL.createObjectURL(f), st: 'wait', pa: 0, pf: 0, segs: [], frames: [] };
+  MED.list.push(m); medShow(); medRun();
+}
+function medPct(m) { return m.st === 'done' ? 100 : Math.round(100 * (m.video ? 0.7 * (m.pa || 0) + 0.3 * (m.pf || 0) : (m.pa || 0))); }
+function medShow() {
+  const box = $('#ckMed'); if (!box) return;
+  box.innerHTML = MED.list.map((m, i) => `<div class="medRow${m.st === 'err' ? ' bad' : ''}"><span>${m.video ? '🎥' : '🎙'}</span><b>${esc(m.name)}</b><span class="muted">${m.dur ? mmss(m.dur) : ''}</span>
+    <span class="grow">${m.st === 'err' ? '⚠️ ' + esc(m.err) : m.st === 'done' ? `✓ ${m.segs.length ? m.segs.length + ' spoken parts' : 'no speech'}${m.video ? ' · ' + m.frames.length + ' key pictures' : ''}${m.resumed ? ' (already analyzed)' : ''}${m.note ? ' · ' + esc(m.note) : ''}`
+      : m.st === 'wait' ? 'waiting…' : m.dl != null ? `Downloading the speech model to this computer (first time only) ${m.dl}%` : `Analyzing on this computer… ${medPct(m)}%`}</span>
+    ${m.st !== 'done' && m.st !== 'err' ? `<span class="medBar"><i style="width:${medPct(m)}%"></i></span>` : ''}<button class="btn sm" data-medx="${i}">Remove</button></div>`).join('');
+  const busy = MED.list.filter(m => m.st === 'work' || m.st === 'wait'), chip = $('#medChip');
+  if (chip) { chip.hidden = !busy.length; if (busy.length) chip.textContent = '🎥 Video analysis ' + Math.round(busy.reduce((a, m) => a + medPct(m), 0) / busy.length) + '%'; }
+}
+function medPayload() {
+  return MED.list.filter(m => m.st === 'done').map(m => ({ name: m.name, video: m.video, dur: Math.round(m.dur || 0), segs: m.segs.map(s => [Math.round(s[0] * 10) / 10, Math.round(s[1] * 10) / 10, s[2]]), frames: m.frames.map(f => ({ t: f.t, why: f.why, img: f.img })) }));
+}
+/** Opens the employee's own video at the moment a point was made (internal only). */
+function medJump(file, t) {
+  const m = MED.list.filter(x => x.st === 'done')[file - 1]; if (!m) { toast('That video is not open on this computer any more.'); return; }
+  const sec = String(t).split(':').reduce((a, b) => a * 60 + +b, 0); let p = $('#medPlay');
+  if (!p) { p = document.createElement('div'); p.id = 'medPlay'; p.innerHTML = '<div class="row" style="align-items:center"><b class="grow" id="medPT"></b><button class="btn sm" id="medPX">Close</button></div><video controls playsinline style="width:100%;max-height:50vh;border-radius:8px;background:#000"></video>'; document.body.append(p); $('#medPX').onclick = () => { p.querySelector('video').pause(); p.remove(); }; }
+  $('#medPT').textContent = m.name + ' · ' + mmss(sec); const v = p.querySelector('video'); if (v.src !== m.url) v.src = m.url; v.currentTime = Math.max(0, sec - 2); v.play().catch(() => { });
+}
+
 const CK_MAX = 30;
 $('#ckFiles').onchange = async e => {
-  CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; $('#ckThumbs').innerHTML = '<span class="muted">Reading the files…</span>';
-  for (const f of [...e.target.files]) { CK.names.push(f.name);
+  CK.imgs = CK.imgs || []; CK.names = CK.names || []; CK.pdfText = CK.pdfText || ''; CK.total = CK.total || 0; const files = [...e.target.files]; e.target.value = '';
+  files.filter(f => /^(video|audio)\//.test(f.type) || /\.(mov|mp4|m4v|webm|3gp|m4a|mp3|wav|aac)$/i.test(f.name)).forEach(medAdd);
+  const docs = files.filter(f => !(/^(video|audio)\//.test(f.type) || /\.(mov|mp4|m4v|webm|3gp|m4a|mp3|wav|aac)$/i.test(f.name))); if (!docs.length) return;
+  $('#ckThumbs').insertAdjacentHTML('beforeend', '<span class="muted" id="ckReading">Reading the files…</span>');
+  for (const f of docs) { CK.names.push(f.name);
     if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) { if (window.__pdfjsReady) await window.__pdfjsReady; const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
       for (let i = 1; i <= pdf.numPages; i++) { CK.total++; const pg = await pdf.getPage(i);
         try { const tc = await pg.getTextContent(), t = tc.items.map(x => x.str).join(' ').replace(/\s+/g, ' ').trim(); if (t.length > 40) CK.pdfText += `\n[${f.name} page ${i}]\n` + t; } catch (er) { }
@@ -1890,23 +2052,30 @@ $('#ckFiles').onchange = async e => {
         const vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
         await pg.render({ canvasContext: cx, viewport: vp }).promise; CK.imgs.push(await toJpeg(c, 1600, true)); } }
     else if (/^image\//.test(f.type)) { CK.total++; if (CK.imgs.length < CK_MAX) { const im = await createImageBitmap(f); CK.imgs.push(await toJpeg(im, 1600, true)); } } }
-  const skipped = CK.total - CK.imgs.length;
+  const skipped = CK.total - CK.imgs.length; const rd = $('#ckReading'); if (rd) rd.remove();
   $('#ckThumbs').innerHTML = CK.imgs.map(d => `<img src="${d}" style="height:70px;border:1px solid #ddd;border-radius:4px">`).join('') +
     (skipped > 0 ? `<div class="warnbox" style="width:100%;margin-top:6px">⚠️ This upload has ${CK.total} pages. Pages ${CK_MAX + 1}–${CK.total} will <b>not</b> be read as pictures${CK.pdfText ? ' (their typed text is still read)' : ''}. Upload them separately if they hold handwriting.</div>` : '');
 };
-function ckTimer(on) { clearInterval(CK.tm); if (!on) { $('#ckProg').textContent = ''; return; } const t0 = Date.now();
-  const say = () => { const s = Math.round((Date.now() - t0) / 1000); $('#ckProg').textContent = (s < 12 ? 'Reading the original…' : 'Writing the professional scope…') + ' ' + s + ' s'; }; say(); CK.tm = setInterval(say, 1000); }
-$('#ckGo').onclick = async () => {
-  const text = [$('#ckText').value, CK.pdfText || ''].filter(s => s.trim()).join('\n'), company = $('#company').value, docType = $('#ckDoc').value;
-  if (!(CK.imgs || []).length && !text.trim()) { toast('Add photos, a PDF or text first.'); return; }
-  const b = $('#ckGo'); b.disabled = true; ckTimer(true);
+function ckTimer(on, vid) { clearInterval(CK.tm); if (!on) { $('#ckProg').textContent = ''; return; } const t0 = Date.now();
+  const say = () => { const s = Math.round((Date.now() - t0) / 1000); $('#ckProg').textContent = (s < 12 ? 'Reading the original…' : vid && s < 35 ? 'Comparing the video with the contract…' : 'Writing the professional scope…') + ' ' + s + ' s'; }; say(); CK.tm = setInterval(say, 1000); }
+$('#ckClr').onclick = e => { e.preventDefault(); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); };
+$('#ckMed').onclick = e => { const i = e.target.dataset.medx; if (i == null) return; const m = MED.list[+i]; m.cancel = true; MED.list.splice(+i, 1); medShow(); };
+async function cookGo(decisions) {
+  const text = [$('#ckText').value, CK.pdfText || ''].filter(s => s.trim()).join('\n'), company = decisions ? CK.company : $('#company').value, docType = decisions ? CK.docType : $('#ckDoc').value;
+  const busy = MED.list.filter(m => m.st === 'work' || m.st === 'wait');
+  if (!decisions && busy.length) { CK.waiting = true; $('#ckProg').textContent = 'Waiting for the video analysis to finish — this continues by itself. You can close this window and keep working.'; return; }
+  const site = { media: medPayload(), notes: $('#ckIns').value };
+  if (!(CK.imgs || []).length && !text.trim()) { toast(site.media.length ? 'Add the contract too (photos, PDF or typed text): the video explains the job, the contract says what was agreed.' : 'Add photos, a PDF or text first.'); return; }
+  const b = $('#ckGo'); b.disabled = true; ckTimer(true, site.media.length);
   try {
     const tl = TPL.list.length ? null : run('tplList', KEY).then(r => { TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; }).catch(() => { });
-    const r = await run('cookRun', KEY, { company, docType, text, images: CK.imgs || [], names: CK.names || [], instructions: $('#ckIns').value });
-    if (tl) await tl; CK.ms = r.ms; cookShow(r.x, r.w, company, docType);
+    const r = await run('cookRun', KEY, { company, docType, text, images: CK.imgs || [], names: CK.names || [], instructions: $('#ckIns').value, site, decisions: decisions || null });
+    if (tl) await tl; CK.ms = r.ms; CK.site = r.site; CK.dec = decisions || {}; cookShow(r.x, r.w, company, docType);
+    if (!$('#cookM').classList.contains('show')) toast('The contract is prepared — open Cook to review it.');
   } catch (err) { toast(err.message); }
   ckTimer(false); b.disabled = false;
-};
+}
+$('#ckGo').onclick = () => cookGo();
 const ckClean = v => String(v == null ? '' : v).replace(/\s*\((?:hand|unclear|uncertain|illegible|maybe|possibly|not sure|unverified|partially|check|written)[^)]*\)?/gi, '').replace(/\s*\?+$/, '').trim();
 const ckDescClean = t => String(t || '').split('\n').filter(l => !/^\s*(?:[-•*]\s*)?(?:add (?:a|an|the) |confirm |verify |check |please |ask |note:|todo|tbd|recommend|consider |make sure )/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 /** The documents to prepare: saved packages and single templates, with the best one picked from what the original says. */
@@ -1959,10 +2128,11 @@ function cookShow(x, w, company, docType) {
     ${itemUnc.map((u, i) => `<div class="ckU ckNote" data-uw="item${i}" style="display:block;margin-bottom:4px">Check ${esc(u.field)}: read as “${esc(u.value || '')}”${(u.alternatives || []).length ? ' — could be ' + esc(u.alternatives.join(' / ')) : ''} <label><input type="checkbox" data-conf="item${i}"> correct</label></div>`).join('')}
     <textarea class="inp" id="ckDesc" rows="16">${esc(w.text || '')}</textarea>
     ${kn ? `<div class="muted" style="font-size:13px;margin-top:4px">${kn}</div>` : ''}
+    ${siteHtml(x, w)}
     ${det('Questions for the salesperson', (w.missing || []).length, ul(w.missing || []))}
     ${(w.suggestions || []).length ? `<details class="ckD"><summary>Suggested additions — not agreed, off unless you add them (${w.suggestions.length})</summary>${w.suggestions.map((g, i) => `<label class="chk"><input type="checkbox" data-sug="${i}">${esc(g.text)} <span class="muted">— ${esc(g.why || '')}</span></label>`).join('')}<button class="btn sm" id="ckSugAdd">Add the ticked ones to the scope</button></details>` : ''}
     <details class="ckD"><summary>Details</summary><b>Original items as written</b>${ul(x.items || [])}<b>Company knowledge used</b>${ul((w.knowledge || []).map(k => k.title + ' (v' + k.v + ')').concat(w.knowledge && w.knowledge.length ? [] : ['none']))}
-      <div class="muted" style="font-size:12px">Read ${x.pagesRead || 0} page(s)${CK.ms ? ` · reading ${(CK.ms.read / 1000).toFixed(1)} s${CK.ms.cached ? ' (from cache)' : ''} · writing ${(CK.ms.write / 1000).toFixed(1)} s` : ''}</div></details>
+      <div class="muted" style="font-size:12px">Read ${x.pagesRead || 0} page(s)${CK.ms ? ` · reading ${(CK.ms.read / 1000).toFixed(1)} s${CK.ms.cached ? ' (from cache)' : ''}${CK.ms.site ? ` · job site ${(CK.ms.site / 1000).toFixed(1)} s${CK.ms.siteCached ? ' (from cache)' : ''}` : ''} · writing ${(CK.ms.write / 1000).toFixed(1)} s` : ''}</div></details>
     <div class="ckFoot">
       <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>Documents</b><select class="inp" id="ckPkg" style="flex:1;min-width:220px">${ch.rec < 0 ? '<option value="-1">Choose…</option>' : ''}${ch.opts.map((o, i) => `<option value="${i}"${i === ch.rec ? ' selected' : ''}>${esc(o.label)}${i === ch.rec ? '  ★ recommended' : ''}</option>`).join('')}<option value="many">Choose several documents…</option></select>${ch.why ? `<span class="muted" style="font-size:13px">${esc(ch.why)}</span>` : ''}</div>
       <div id="ckList" hidden style="max-height:24vh;overflow:auto;margin-top:6px">${TPL.list.filter(t => t.company === company).map(t => `<label class="chk"><input type="checkbox" data-tp="${t.id}">${esc(t.name)} <span class="muted">· ${esc(t.folder)}</span></label>`).join('')}</div>
@@ -1972,6 +2142,45 @@ function cookShow(x, w, company, docType) {
       <div class="acts" style="margin-top:6px"><button class="btn" id="ckBack">Back</button><button class="btn pri" id="ckUse">Prepare the documents →</button></div>
     </div>`;
   $('#ckIn').hidden = true; $('#ckOut').hidden = false; $('#ckOut').scrollTop = 0;
+}
+/* job site: what the video, photos and notes added, what needs the employee's decision, and where every line comes from (internal only) */
+function srcChips(src) {
+  return (src || []).map(v => { if (!v) return '';
+    if ((v.type === 'video' || v.type === 'audio') && v.t) { const mf = MED.list.filter(m => m.st === 'done')[(+v.file || 1) - 1]; return `<span class="src" data-jump="${+v.file || 1}|${esc(v.t)}">${(mf ? mf.video : v.type === 'video') ? '🎥' : '🎙'} ${esc(mf ? mf.name : v.type + ' ' + (v.file || 1))} ${esc(v.t)}</span>`; }
+    if (v.type === 'photo') return `<span class="src" data-photo="${+v.n}">📷 Photo ${+v.n}</span>`;
+    if (v.type === 'note') return '<span class="src">📝 Your note</span>';
+    if (v.type === 'contract') return `<span class="src">📄 Contract item ${esc(v.n)}</span>`;
+    if (v.type === 'kb') return `<span class="src">📚 ${esc(v.title || 'Knowledge Base')}</span>`;
+    return ''; }).join('');
+}
+function siteHtml(x, w) {
+  const S2 = CK.site; if (!S2) return '';
+  const F = S2.findings || [], dec = CK.dec || {}, used = new Set(w.siteUsed || []);
+  const auto = [], ask = [], info = [];
+  F.forEach((f, i) => { const row = { f, i };
+    if (f.kind === 'existing-condition') info.push(row);
+    else if (f.status === 'conflicts with contract' && (S2.conflicts || []).length) return;   // shown once, as a difference to decide
+    else if (dec['f' + i] || f.status === 'not in contract' || f.status === 'conflicts with contract') ask.push(row); else auto.push(row); });
+  const lbl = { include: 'Included', exclude: 'Excluded', 'existing-remains': 'Existing stays', special: 'Special requirement', modify: 'Changed', addition: 'Extra work', 'existing-condition': 'Seen on site' };
+  const line = (r, cls, extra) => `<div class="siteF ${cls}"><b>${esc(lbl[r.f.kind] || r.f.kind)}:</b> ${esc(r.f.text)} ${r.f.item ? `<span class="muted">(contract item ${+r.f.item})</span>` : ''}<br>${srcChips(r.f.src)}${extra || ''}</div>`;
+  const yn = i => `<div style="margin-top:4px"><label class="chk" style="display:inline-flex"><input type="radio" name="f${i}" value="yes"${dec['f' + i] === 'yes' ? ' checked' : ''}> Agreed with the customer — put it in the contract</label> <label class="chk" style="display:inline-flex"><input type="radio" name="f${i}" value="no"${dec['f' + i] !== 'yes' ? ' checked' : ''}> Leave it out</label></div>`;
+  const conf = (S2.conflicts || []).map((c, i) => `<div class="siteF ask"><b>Different from the contract — ${esc(c.about || '')}</b><br>Contract: ${esc(c.contract)}<br>Job site: ${esc(c.site)}<br>${srcChips(c.src)}
+    <div style="margin-top:4px"><label class="chk" style="display:inline-flex"><input type="radio" name="c${i}" value="contract"${dec['c' + i] === 'contract' ? ' checked' : ''}> The contract is right</label> <label class="chk" style="display:inline-flex"><input type="radio" name="c${i}" value="site"${dec['c' + i] === 'site' ? ' checked' : ''}> The video/photo is right (agreed with the customer)</label> <label class="chk" style="display:inline-flex"><input type="radio" name="c${i}" value=""${!dec['c' + i] ? ' checked' : ''}> Ask the salesperson first</label></div></div>`).join('');
+  const kbT = {}; (w.knowledge || []).forEach(k => kbT[k.id] = k.title);
+  const ls = (w.lineSources || []).map(l => `<div style="font-size:13px;margin:2px 0"><b>${esc(l.line)}</b> ${srcChips((l.items || []).map(n => ({ type: 'contract', n })).concat((l.site || []).flatMap(id => { const k = /^S(\d+)/.exec(id); const f = k && F[+k[1] - 1]; return f ? f.src || [] : []; })).concat((l.kb || []).map(id => ({ type: 'kb', title: kbT[id] || id }))))}</div>`).join('');
+  const kbu = (w.kbUse || []).map(k => `<li><b>${esc(k.title || kbT[k.id] || k.id)}</b> — ${esc(k.status)}${k.why ? ': ' + esc(k.why) : ''}</li>`).join('');
+  const nAsk = ask.length + (S2.conflicts || []).length, nUn = (S2.unclear || []).length;
+  return `<h3>From the job site <span class="muted" style="font-weight:400;font-size:13px">— ${S2.media ? S2.media.map(m => (m.video ? '🎥 ' : '🎙 ') + esc(m.name) + ' ' + mmss(m.dur)).join(' · ') : ''}${S2.images ? ' · ' + S2.images + ' pictures reviewed' : ''}</span></h3>
+    ${nAsk ? `<div class="warnbox" style="margin-bottom:6px">⚠️ ${nAsk} point${nAsk > 1 ? 's' : ''} from the job site ${nAsk > 1 ? 'are' : 'is'} not in the signed contract or ${nAsk > 1 ? 'differ' : 'differs'} from it. ${nAsk > 1 ? 'They are' : 'It is'} <b>not</b> in the scope unless you confirm below.</div>` : ''}
+    ${nUn && !nAsk ? `<div class="warnbox" style="margin-bottom:6px">⚠️ ${nUn} point${nUn > 1 ? 's' : ''} in the video ${nUn > 1 ? 'need' : 'needs'} clarification with the salesperson (see “Unclear in the video”). Nothing was added for ${nUn > 1 ? 'them' : 'it'}.</div>` : ''}
+    ${conf}${ask.map(r => line(r, 'ask', yn(r.i))).join('')}
+    ${nAsk ? '<button class="btn sm" id="ckRedo">Update the scope with my answers</button>' : ''}
+    ${auto.length ? `<details class="ckD" open><summary>Used to make the scope specific to this job (${auto.length})</summary>${auto.map(r => line(r, 'ok')).join('')}</details>` : ''}
+    ${(S2.unclear || []).length ? `<details class="ckD" open><summary>Unclear in the video (${S2.unclear.length})</summary>${S2.unclear.map(u => `<div class="siteF ask">${esc(u.text)}<br>${srcChips(u.src)}</div>`).join('')}</details>` : ''}
+    ${info.length || (S2.seen || []).length ? `<details class="ckD"><summary>Seen on site — for your information, not added (${info.length + (S2.seen || []).length})</summary>${info.map(r => line(r, 'info')).join('')}${(S2.seen || []).map(v => `<div class="siteF info">${esc(v.text)}<br>${srcChips(v.src)}</div>`).join('')}</details>` : ''}
+    ${MED.list.some(m => m.st === 'done' && m.segs.length) ? `<details class="ckD"><summary>What was said (transcript — check names and numbers)</summary>${MED.list.filter(m => m.st === 'done').map((m, i) => `<div style="font-size:13px;margin:4px 0"><b>${esc(m.name)}</b>${m.segs.map(sg => `<div><span class="src" data-jump="${i + 1}|${mmss(sg[0])}">${mmss(sg[0])}</span> ${esc(sg[2])}</div>`).join('')}</div>`).join('')}</details>` : ''}
+    ${ls ? `<details class="ckD"><summary>Where each line comes from (internal — never printed)</summary>${ls}</details>` : ''}
+    ${kbu ? `<details class="ckD"><summary>How the company standards were applied</summary><ul>${kbu}</ul></details>` : ''}`;
 }
 function ckIds() {
   const v = $('#ckPkg').value; if (v === 'many') return $$('#ckList [data-tp]').filter(c => c.checked).map(c => c.dataset.tp);
@@ -1984,6 +2193,9 @@ $('#ckOut').addEventListener('change', e => {
 });
 $('#ckOut').addEventListener('input', e => { const w = e.target.dataset.ck && e.target.closest('[data-uw]'); if (w && w.dataset.uw) { const cb = w.querySelector('[data-conf]'); if (cb) { cb.checked = true; w.classList.add('ok'); } } });
 $('#ckOut').addEventListener('click', async e => {
+  const j = e.target.closest('[data-jump]'); if (j) { const [f, t] = j.dataset.jump.split('|'); medJump(+f, t); return; }
+  const ph = e.target.closest('[data-photo]'); if (ph) { const idx = ((CK.x && CK.x.sitePhotos) || [])[+ph.dataset.photo - 1]; const d = idx ? (CK.imgs || [])[idx - 1] : null; if (d) { const wv = window.open(''); if (wv) wv.document.body.innerHTML = `<img src="${d}" style="max-width:100%">`; } return; }
+  if (e.target.id === 'ckRedo') { const d = {}; $$('#ckOut input[type=radio]:checked').forEach(r => { if (r.value) d[r.name] = r.value; }); await cookGo(d); return; }
   if (e.target.id === 'ckBack') { $('#ckIn').hidden = false; $('#ckOut').hidden = true; return; }
   if (e.target.id === 'ckSugAdd') { const add = $$('#ckOut [data-sug]').filter(c => c.checked).map(c => CK.w.suggestions[+c.dataset.sug].text); if (add.length) { $('#ckDesc').value = $('#ckDesc').value.replace(/\s*$/, '') + '\n' + add.join('\n'); $$('#ckOut [data-sug]').forEach(c => { if (c.checked) c.closest('label').remove(); }); } return; }
   if (e.target.id !== 'ckUse') return;
@@ -1992,6 +2204,7 @@ $('#ckOut').addEventListener('click', async e => {
   if (open.length) errs.push(`Confirm the ${open.length} highlighted value${open.length > 1 ? 's' : ''} (tick “correct” or fix the value).`);
   if ($('#ckEst') && !$('#ckEst').checked) errs.push('Approve using the estimate as a contract.');
   if (!$('#ckRev').checked) errs.push('Tick the review box above.');
+  const unAns = (CK.site && CK.site.conflicts || []).filter((c, i) => !(CK.dec || {})['c' + i]).length; if (unAns) errs.push(`Answer the ${unAns} difference${unAns > 1 ? 's' : ''} between the job site and the contract, then press “Update the scope with my answers” (or remove that part from the scope yourself and choose “The contract is right”).`);
   if (!ids.length) errs.push('Choose the documents.');
   if (!$('#ckDesc').value.trim()) errs.push('The scope of work is empty.');
   $$('#ckOut .ckReq').forEach(l => l.classList.toggle('need', !$('#ckRev').checked));

@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v31 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
+**Current version:** backend Apps Script deployment v35 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -26,6 +26,7 @@
 | S15 | "Official Complete Employee Training Video" (start video now) | Dec 6 22:16 |
 | S16 | "SIGN ME — CRITICAL PERFORMANCE OVERHAUL" (P0 above everything) | Dec 7 09:56 |
 | S17 | "ADMIN — EMPLOYEE ACTIVITY & PRODUCTIVITY DASHBOARD" + historical charts extension | Dec 7 09:56 |
+| S18 | "MULTIMODAL AI CONTRACT PREPARATION & JOB SITE VIDEO ANALYSIS" (Cook + video/audio/photos) | Dec 7 13:56 |
 | S14 | Chat messages (Hebrew): lead upload/mic, AI drafter, Drive import, signing logic photos, preview/print + company signature, master task file | Dec 4–6 |
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
@@ -50,6 +51,18 @@
 | R-313 | S17 | Reports + CSV | DONE | Activity tab | — | t27 by employee/department/company, CSV |
 | R-314 | S17 | Timeline + charts + month-over-month + comparisons | DONE | Activity tab | — | t27 daily/weekly/monthly bars, ▲69% MoM, timeline |
 | R-315 | S17 | Privacy, admin-only, notice, light heartbeat | DONE | actOwner_, NOTICE | — | t27: employee blocked 'Owner only.', notice shown once |
+
+## P1+ — Cook: job-site video + multimodal (S18)
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-320 | S18§1 | One upload area: contract photos/PDF, site photos, videos (MP4/MOV), audio, notes — mixed | DONE | Admin Cook | — | live tests 1–2 (contract + video in one upload) |
+| R-321 | S18§2,§10 | Video: Whisper transcription in a background worker + key frames (scene change, pointing words, coverage) on the computer; progress chip; resume after reload; limits shown (20 min/video, 6 files); never cut; large files read piece by piece | DONE | Admin MED | Large-file (>600 MB) path built, tested only with the forced flag on small files | COOK_VIDEO_TESTS.md; UI 8–23 ms during analysis |
+| R-322 | S18§3-4,§8 | Combine contract + KB + video + notes; contract = truth; extras need confirmation; conflicts asked and block Prepare; KB applicability reported; no inferred measurements | DONE | Code.gs cookSite_/cookWrite_ | — | test 1 (plywood flagged), test 2 (garage conflict, fascia paint) |
+| R-323 | S18§7 | Internal sources: contract item, video m:ss (click opens the video at that moment), photo, KB record, note; transcript view | DONE | siteHtml | — | live |
+| R-324 | S18§9 | Scope into documents / continuation page / ADF; review, edit, preview, print, download, save, send | DONE | ckUse (existing flow) | — | test 2: final PDF has EXCLUSIONS on page 4 |
+| R-325 | S18§11 | Video stays on device; frames + transcript in company Drive folder 'Job site evidence', deleted after 30 days (owner can change: cookSettings) | DONE | Code.gs siteSave_/sitePurge_ | Owner screen for the retention setting not built (server setting exists) | — |
+| R-326 | S18§12 | E2E tests incl. with vs without video | DONE | COOK_VIDEO_TESTS.md | Test videos are illustrated scenes, not real job footage — a real phone walk-through should be tried by Guy | live |
+| R-327 | S18§13 | Training materials | PARTIAL | COOK_VIDEO_GUIDE.md | Training video chapter to be recorded with a real walk-through | guide written |
 
 ## P0 — Critical
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
@@ -146,6 +159,8 @@
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-07 16:05 — v32–v35 + site: Cook understands job-site videos, photos, recordings and notes (S18). Live tests in COOK_VIDEO_TESTS.md. Regression t21, t23, t25, t27, t28 pass.
+- 2026-12-07 14:00 — S18 job-site video / multimodal Cook registered (R-320–R-327). Verified: Claude API takes images + PDFs only (no audio/video) → speech is transcribed in the browser (Whisper), frames sampled in the browser.
 - 2026-12-07 11:10 — v31 deployed: instant screens (cached lists, one batch call, shared calls), employee activity tracking + Activity dashboard. Live before/after in PERFORMANCE.md. t3, t21, t23–t27 pass.
 - 2026-12-07 10:05 — S16 performance overhaul registered as top priority (R-300–R-305); S17 activity dashboard registered (R-310–R-315).
 - 2026-12-06 23:55 — Training video v2 produced (47:49). Bug found while recording and fixed: automatic email called a Notice of Cancellation a "Cancellation Agreement" (commit 9e9894e).

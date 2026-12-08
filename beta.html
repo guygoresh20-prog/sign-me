@@ -2146,7 +2146,7 @@ function cookShow(x, w, company, docType) {
 /* job site: what the video, photos and notes added, what needs the employee's decision, and where every line comes from (internal only) */
 function srcChips(src) {
   return (src || []).map(v => { if (!v) return '';
-    if ((v.type === 'video' || v.type === 'audio') && v.t) return `<span class="src" data-jump="${+v.file || 1}|${esc(v.t)}">${v.type === 'video' ? '🎥' : '🎙'} ${esc(((MED.list.filter(m => m.st === 'done')[(+v.file || 1) - 1]) || {}).name || (v.type + ' ' + (v.file || 1)))} ${esc(v.t)}</span>`;
+    if ((v.type === 'video' || v.type === 'audio') && v.t) { const mf = MED.list.filter(m => m.st === 'done')[(+v.file || 1) - 1]; return `<span class="src" data-jump="${+v.file || 1}|${esc(v.t)}">${(mf ? mf.video : v.type === 'video') ? '🎥' : '🎙'} ${esc(mf ? mf.name : v.type + ' ' + (v.file || 1))} ${esc(v.t)}</span>`; }
     if (v.type === 'photo') return `<span class="src" data-photo="${+v.n}">📷 Photo ${+v.n}</span>`;
     if (v.type === 'note') return '<span class="src">📝 Your note</span>';
     if (v.type === 'contract') return `<span class="src">📄 Contract item ${esc(v.n)}</span>`;
@@ -2159,6 +2159,7 @@ function siteHtml(x, w) {
   const auto = [], ask = [], info = [];
   F.forEach((f, i) => { const row = { f, i };
     if (f.kind === 'existing-condition') info.push(row);
+    else if (f.status === 'conflicts with contract' && (S2.conflicts || []).length) return;   // shown once, as a difference to decide
     else if (dec['f' + i] || f.status === 'not in contract' || f.status === 'conflicts with contract') ask.push(row); else auto.push(row); });
   const lbl = { include: 'Included', exclude: 'Excluded', 'existing-remains': 'Existing stays', special: 'Special requirement', modify: 'Changed', addition: 'Extra work', 'existing-condition': 'Seen on site' };
   const line = (r, cls, extra) => `<div class="siteF ${cls}"><b>${esc(lbl[r.f.kind] || r.f.kind)}:</b> ${esc(r.f.text)} ${r.f.item ? `<span class="muted">(contract item ${+r.f.item})</span>` : ''}<br>${srcChips(r.f.src)}${extra || ''}</div>`;
@@ -2168,9 +2169,10 @@ function siteHtml(x, w) {
   const kbT = {}; (w.knowledge || []).forEach(k => kbT[k.id] = k.title);
   const ls = (w.lineSources || []).map(l => `<div style="font-size:13px;margin:2px 0"><b>${esc(l.line)}</b> ${srcChips((l.items || []).map(n => ({ type: 'contract', n })).concat((l.site || []).flatMap(id => { const k = /^S(\d+)/.exec(id); const f = k && F[+k[1] - 1]; return f ? f.src || [] : []; })).concat((l.kb || []).map(id => ({ type: 'kb', title: kbT[id] || id }))))}</div>`).join('');
   const kbu = (w.kbUse || []).map(k => `<li><b>${esc(k.title || kbT[k.id] || k.id)}</b> — ${esc(k.status)}${k.why ? ': ' + esc(k.why) : ''}</li>`).join('');
-  const nAsk = ask.length + (S2.conflicts || []).length;
+  const nAsk = ask.length + (S2.conflicts || []).length, nUn = (S2.unclear || []).length;
   return `<h3>From the job site <span class="muted" style="font-weight:400;font-size:13px">— ${S2.media ? S2.media.map(m => (m.video ? '🎥 ' : '🎙 ') + esc(m.name) + ' ' + mmss(m.dur)).join(' · ') : ''}${S2.images ? ' · ' + S2.images + ' pictures reviewed' : ''}</span></h3>
     ${nAsk ? `<div class="warnbox" style="margin-bottom:6px">⚠️ ${nAsk} point${nAsk > 1 ? 's' : ''} from the job site ${nAsk > 1 ? 'are' : 'is'} not in the signed contract or ${nAsk > 1 ? 'differ' : 'differs'} from it. ${nAsk > 1 ? 'They are' : 'It is'} <b>not</b> in the scope unless you confirm below.</div>` : ''}
+    ${nUn && !nAsk ? `<div class="warnbox" style="margin-bottom:6px">⚠️ ${nUn} point${nUn > 1 ? 's' : ''} in the video ${nUn > 1 ? 'need' : 'needs'} clarification with the salesperson (see “Unclear in the video”). Nothing was added for ${nUn > 1 ? 'them' : 'it'}.</div>` : ''}
     ${conf}${ask.map(r => line(r, 'ask', yn(r.i))).join('')}
     ${nAsk ? '<button class="btn sm" id="ckRedo">Update the scope with my answers</button>' : ''}
     ${auto.length ? `<details class="ckD" open><summary>Used to make the scope specific to this job (${auto.length})</summary>${auto.map(r => line(r, 'ok')).join('')}</details>` : ''}
