@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v39 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
+**Current version:** backend Apps Script deployment v40 · frontend: see latest commit "v30 …" (GitHub Pages) · file updated 2026-12-06 23:10 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -28,10 +28,23 @@
 | S17 | "ADMIN — EMPLOYEE ACTIVITY & PRODUCTIVITY DASHBOARD" + historical charts extension | Dec 7 09:56 |
 | S18 | "MULTIMODAL AI CONTRACT PREPARATION & JOB SITE VIDEO ANALYSIS" (Cook + video/audio/photos) | Dec 7 13:56 |
 | S19 | "CRITICAL REAL-WORLD PRODUCTION FEEDBACK" (first real transaction) | Dec 7 16:03 |
+| S20 | "CRITICAL PERFORMANCE FAILURE — MANDATORY FULL ARCHITECTURAL OVERHAUL" | Dec 7 16:51 |
 | S14 | Chat messages (Hebrew): lead upload/mic, AI drafter, Drive import, signing logic photos, preview/print + company signature, master task file | Dec 4–6 |
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0 — FULL ARCHITECTURAL OVERHAUL (S20) — single highest priority; noncritical features paused
+| ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
+|---|---|---|---|---|---|---|
+| R-340 | S20§2,§13 | Measure every bottleneck (live), p50/p95, load 1–100 users, slow-request log | DONE | PERFORMANCE_OVERHAUL_2026-12-07.md, diag() | — | live tables |
+| R-341 | S20§8 | Sending: accept first, invitations after, real delivery status, no duplicates | DONE (on current stack) | adminCreate/adminAfter/adminSentState | ack still 9.7–16.8 s = Drive storing 3 MB → R-343 | live 3 runs |
+| R-342 | S20§9 | Customer signing fast + durable | PARTIAL | v36–v39 | confirm 3.2–4.5 s, open 4.6–6.5 s → R-343 | live |
+| R-343 | S20§3 | New backend: Cloudflare Workers + R2 (direct uploads/downloads) + D1, built in parallel, data copied, rollback switch | BLOCKED | plan in PERFORMANCE_OVERHAUL | Guy: Cloudflare account + payment method + approval (R-204) | — |
+| R-344 | S20§5,§18 | All acceptance targets met and proven live | OPEN | — | after R-343 | — |
+| R-345 | S20§6 | Video: direct resumable upload to storage, durable server-side processing | PARTIAL | today: on-device processing, nothing uploaded, UI never blocked (8–23 ms) | server-side processing needs R-343 | COOK_VIDEO_TESTS.md |
+| R-346 | S20§14 | Load tests 1/10/25/50/100 users incl. writes, signing, AI, video | PARTIAL | reads done | write/signing/AI load on new backend | live reads table |
+| R-347 | S20§19 | Training materials after stable version | NOT STARTED | — | after R-344 | — |
 
 ## P0 — Production feedback, first real transaction (S19) — top priority
 | ID | Src | Requirement | Status | Where | Remaining / blocker | Test evidence |
@@ -168,10 +181,11 @@
 | R-200 | Company details + representative signatures (Team → Company profile and signatures) | only the representative may create his signature |
 | R-201 | Approve KB master scope sheets | approval gate is your rule |
 | R-202 | Gmail "Send mail as" for each company address + allow Gmail permission | so the From address is the company, not the storage account (R-001) |
-| R-204 | Approve Cloudflare Phase 1 (PERFORMANCE.md §5) and open a free Cloudflare account | the remaining slowness is Apps Script itself |
+| R-204 | Approve the Cloudflare migration (PERFORMANCE_OVERHAUL_2026-12-07.md), create the Cloudflare account and add a payment method | measured: the remaining slowness is Apps Script + Drive; targets cannot be met on them |
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-07 17:10 — S20 registered as the single top priority. v40: send accepted first, invitations after. Live evidence: remaining slowness is Apps Script + Drive (8–15 s per multi-MB file). Migration plan in PERFORMANCE_OVERHAUL_2026-12-07.md; blocked on Cloudflare account (R-204/R-343).
 - 2026-12-07 16:55 — v36–v39: production fixes from the first real transaction (S19). Signature confirmation 31 s → 3.4 s (live), optional AI suggestions, spacing controls. PRODUCTION_FIX_2026-12-07.md.
 - 2026-12-07 16:05 — v32–v35 + site: Cook understands job-site videos, photos, recordings and notes (S18). Live tests in COOK_VIDEO_TESTS.md. Regression t21, t23, t25, t27, t28 pass.
 - 2026-12-07 14:00 — S18 job-site video / multimodal Cook registered (R-320–R-327). Verified: Claude API takes images + PDFs only (no audio/video) → speech is transcribed in the browser (Whisper), frames sampled in the browser.
