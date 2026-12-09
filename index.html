@@ -2222,7 +2222,11 @@ function medWorker() {
   const src = `import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5';
 env.allowLocalModels = false; let asr = null;
 self.onmessage = async e => { const { id, audio } = e.data;
-  try { if (!asr) asr = await pipeline('automatic-speech-recognition', 'Xenova/whisper-base', { dtype: 'q8', progress_callback: x => { if (x.status === 'progress') self.postMessage({ id, dl: Math.round(x.progress || 0) }); } });
+  const pc = x => { if (x.status === 'progress') self.postMessage({ id, dl: Math.round(x.progress || 0) }); };
+  try { if (!asr) { let gpu = false; try { gpu = !!(self.navigator.gpu && await self.navigator.gpu.requestAdapter()); } catch (g) { }
+      // graphics card when available (measured: ~1.2 s per 30 s of sound), otherwise the processor
+      if (gpu) try { asr = await pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' }, progress_callback: pc }); } catch (g) { asr = null; }
+      if (!asr) asr = await pipeline('automatic-speech-recognition', 'Xenova/whisper-base', { dtype: 'q8', progress_callback: pc }); }
     const out = await asr(audio, { return_timestamps: true, task: 'transcribe' }); self.postMessage({ id, out }); }
   catch (err) { self.postMessage({ id, err: String(err && err.message || err) }); } };`;
   MED.worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' });
@@ -2275,7 +2279,7 @@ async function medAudioServer(m, pcm, sr) {
     const t0 = performance.now(), r = await run('siteTranscribe', KEY, { wav: medWav(part, sr), t0: a / sr, dur: (b - a) / sr });
     m.asr.ms += performance.now() - t0; m.asr.model = r.model; out[i] = r.segs; m.segCache[k] = r.segs; PDFC.put('map', m.fp, { segs: m.segCache }); done++; m.pa = done / jobs.length; medShow(); };
   const t0 = performance.now(), q = jobs.slice();
-  await Promise.all([0, 1, 2].map(async () => { let i; while ((i = q.shift()) != null) { if (m.cancel) throw new Error('Stopped.'); await one(i); } }));
+  await Promise.all([0, 1, 2, 3, 4].map(async () => { let i; while ((i = q.shift()) != null) { if (m.cancel) throw new Error('Stopped.'); await one(i); } }));
   m.asr.wall = Math.round(performance.now() - t0); m.srvAsr = true;
   const segs = out.flat(); const langs = {}; segs.forEach(x => { if (x[3]) langs[x[3]] = (langs[x[3]] || 0) + 1; }); m.lang = Object.keys(langs).sort((a, b) => langs[b] - langs[a]).join(', ');
   return segs.map(x => [x[0], x[1], x[2]]); }
@@ -2333,7 +2337,7 @@ async function medFrames(m, v, cap, tiles) {
     m.pf = Math.min(1, t / dur); medShow();
   };
   if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
-    v.muted = true; v.playbackRate = Math.min(8, Math.max(1, dur / 20)); v.currentTime = 0;
+    v.muted = true; v.playbackRate = Math.min(16, Math.max(1, dur / 20)); v.currentTime = 0;
     await new Promise((ok, no) => {
       let last = performance.now(); const wd = setInterval(() => { if (m.cancel) { clearInterval(wd); v.pause(); no(new Error('Stopped.')); } else if (performance.now() - last > 6000) { clearInterval(wd); v.pause(); no(new Error('The video stopped playing while being analyzed.')); } }, 1000);
       const onf = (now, meta) => { last = performance.now(); const t = meta.mediaTime; if (t >= next) { next = t + step; try { grab(t); } catch (e) { } } if (!v.ended && !v.paused) v.requestVideoFrameCallback(onf); };
@@ -2349,6 +2353,16 @@ async function medFrames(m, v, cap, tiles) {
   m.sheets = sheets; m.cov = { every: Math.round(step * 10) / 10, moments: sheets.reduce((a, x) => a + x.n, 0), to: sheets.length ? sheets[sheets.length - 1].to : 0 };
   return pick.sort((a, b) => a.t - b.t).map(k => ({ t: k.t, why: k.why, img: k.img }));
 }
+/** After the sound is known: a full picture at each moment the speaker points ("this part", "here") that has no key picture within 3 s. */
+async function medPointing(m, v, max) {
+  const c = document.createElement('canvas'), cx = c.getContext('2d'); let n = 0;
+  for (const sg of (m.segs || []).filter(x => DEICTIC.test(x[2]))) {
+    if (n >= max || m.cancel) break; const t = (sg[0] + sg[1]) / 2; if (m.frames.some(f => Math.abs(f.t - t) < 3)) continue;
+    try { await medSeek(v, t); const s2 = Math.min(1, 768 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * s2); c.height = Math.round(v.videoHeight * s2); cx.drawImage(v, 0, 0, c.width, c.height);
+      m.frames.push({ t: Math.round(t * 10) / 10, why: 'pointing: “' + sg[2].slice(0, 30) + '”', img: c.toDataURL('image/jpeg', 0.72) }); n++; } catch (e) { }
+  }
+  m.frames.sort((a, b) => a.t - b.t);
+}
 async function medProcess(m) {
   const f = m.file; m.st = 'work'; medShow();
   try {
@@ -2360,9 +2374,11 @@ async function medProcess(m) {
       if (m.dur > MED_LIMIT.minutes * 60) throw new Error(`This video is ${mmss(m.dur)} long. The limit is ${MED_LIMIT.minutes} minutes per video, and videos are never cut — split it into shorter parts and add them together.`);
       if (!v.videoWidth) await new Promise(ok => { v.onloadeddata = ok; setTimeout(ok, 3000); });
       if (!v.videoWidth) throw new Error('The pictures of this video cannot be decoded on this computer (often HEVC). On iPhone choose “Most Compatible”, or send it as MP4.');
-      m.segs = await medAudio(m, f);
-      const vids = MED.list.filter(x => x.video && x.st !== 'err').length || 1;
-      m.frames = await medFrames(m, v, Math.max(8, Math.floor(MED_LIMIT.frames / vids)), Math.floor(MED_LIMIT.tiles / vids));
+      const vids = MED.list.filter(x => x.video && x.st !== 'err').length || 1, cap = Math.max(8, Math.floor(MED_LIMIT.frames / vids));
+      // sound and pictures are read AT THE SAME TIME (was one after the other)
+      const [segs, frames] = await Promise.all([medAudio(m, f), medFrames(m, v, Math.max(6, cap - 6), Math.floor(MED_LIMIT.tiles / vids))]);
+      m.segs = segs; m.frames = frames;
+      await medPointing(m, v, 6);   // the moments the speaker says "this / here": full pictures added afterwards
       v.removeAttribute('src'); v.load();
     } else {
       const a = new Audio(); a.src = m.url; await new Promise((ok, no) => { a.onloadedmetadata = ok; a.onerror = () => no(new Error('This recording cannot be opened. Use MP3, M4A or WAV.')); });
