@@ -31,3 +31,21 @@ Strict scoring = a contract-vs-site difference must reach the employee's decisio
 - **Native-video comparison** (Gemini watching video+audio directly vs. our frames+transcript) is not measured: it needs a Gemini API key that Guy pastes himself (R-410).
 - v2 is 2.5–4× slower than v1. It runs once per contract while the employee reviews other parts, so the quality gain was chosen over speed; v1 stays available (Cook → engine).
 - Policy decision: when the video contradicts the signed contract, the scope keeps the **contract** wording and the difference is forced to a decision before sending. The system never silently follows the video against a signed contract.
+
+## Re-run on live backend v50 + site with whole-video coverage (2026-12-09)
+Note: while deploying v50 we found the live deployment had still pointed at version 48, so part of the first run may not have used the final v49 code. v50 is verified live.
+
+| # | v2 on v50 | Time | Opus tokens in / out |
+|---|---|---|---|
+| S1 | 9/9 | 83 s | 18k / 6k |
+| S2 | 5/5 | 88 s | 17k / 7k |
+| S3 | 7/7 | 85 s | 14k / 7k |
+| S4 | 3/3 | 132 s | 23k / 12k |
+| S5 | 4/4 | 224 s | 28k / 16k |
+| S6 | 10/10 | 135 s | 34k / 13k |
+| S7 (holdout) | 7/7 | 120 s | 30k / 11k |
+| **Total** | **7/7 scenarios, 45/45 checks, 0 critical failures** | 83–224 s | |
+
+**Weakness a professional reviewer would still mark (not caught by the automatic checks):** S5 writes "per the company's standard roofing scope" in several lines and "existing new gutters" — repetitive and vague. Next fix: the writer must spell out the actual standard step from the Knowledge Base, never refer to it by name, and list unspecified items (e.g. shingle brand) as questions.
+
+**v51 (same day):** writer rule added: spell out each standard step, never "per the company's standard scope", no contradictory wording. S5 re-run: 4/4, the vague references are gone (lines now say e.g. "install drip edge at the eaves, slipped behind the existing gutters, which remain in place"). S1 re-run 9/9.

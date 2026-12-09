@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v50 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
+**Current version:** backend Apps Script deployment v51 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -44,6 +44,7 @@
 | R-424 | S25 §16 | Realistic evaluation: real videos (noise, accents, Hebrew/Spanish, long, late instructions) with estimator reference | BLOCKED | — | — | R-409 videos |
 | R-425 | S25 §14 | Backend source safe: Code.gs versioned outside the public repo (local backups v42–v50); public repo holds only built pages | DONE | — | — | — |
 | R-426 | S25 §5 | Phones: very large videos decoded in pieces (AudioDecoder) — iPhone Safari support to verify on a real iPhone | UNTESTED | medAudioStream | — | Guy's iPhone test (R-370) |
+| R-428 | S25 §10 | Writer spells out the standard steps instead of "per the company's standard scope"; no contradictory wording ("existing new") | DONE (v51) | cookWrite_ rule 14 | S5 re-run 4/4, S1 9/9 | — |
 | R-427 | S25 §4 | Native video model comparison (Gemini video+audio vs. our pipeline) on the real set | BLOCKED | — | — | R-409, R-410 |
 
 ## P0 — AI VIDEO COMPREHENSION (S24) — understand meaning, not just words
@@ -259,6 +260,8 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-09 — v51: writer spells out standard steps (R-428 DONE, S5 4/4, S1 9/9).
+- 2026-12-09 — Live benchmark on v50 (whole-video sheets): v2 7/7 scenarios, 45/45 strict checks, 83–224 s. Open writing weakness: vague "per company standard" lines (S5) → next fix (R-428).
 - 2026-12-09 — S25 registered. Backend v50 + site: overview sheets (whole video, every ~2.7 s), server transcription (Gemini, waiting for key), send check no longer asks the employee to confirm the AI; decisions saved in history. Found: the live deployment had been on version 48, not 49 — fixed, v50 live and verified (asrStatus). Tests t34 15/15, t35, t36, t33 36/36, t31 0 problems, t29, t28 pass.
 - 2026-12-08 — S24 registered. Backend v45–v49: Cook v2 (understand → closer look → write → independent check → fix). Synthetic benchmark (7 scenarios, 1 holdout): v2 7/7 vs v1 5/7 under strict scoring; v2 ~2.5–4× slower (67–151 s). New send gate (t34 11/11). Native-video comparison and real-video acceptance blocked on Guy (R-409, R-410). COOK_V2_EVAL.md.
 - 2026-12-08 — S23 SMS delivery built (backend v44): Send via email/text/both, auto text, one link for both channels, history + resend, Twilio server-side. 36/36 tests (t33). Waiting for Guy's Twilio account and A2P registration for real texts.
