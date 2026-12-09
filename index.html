@@ -1691,16 +1691,20 @@ function sendCheck(co, keepS, fin) {
   const prop = [S.info['Property Address'], S.info['City, State, ZIP']].filter(Boolean).join(', ');
   const warn = []; if (!$('#calcWarn').hidden) warn.push($('#calcWarn').textContent);
   const rv = S.fields.filter(f => f.review).length; if (rv) warn.push(rv + ' field(s) still need a signer.');
-  if (typeof CK !== 'undefined' && CK.done && (CK.scopeOpen || []).length) warn.push('Not yet decided with the salesperson (job site vs. contract): ' + CK.scopeOpen.join('; ') + '. The scope uses the contract wording unless you changed it.');
+  const gate = [];   // job-site differences / proven review problems: sending needs one explicit tick, never a silent pass
+  if (typeof CK !== 'undefined' && CK.done && (CK.scopeOpen || []).length) gate.push('Not yet decided with the salesperson (job site vs. contract): ' + CK.scopeOpen.join('; ') + '. The scope uses the contract wording unless you changed it.');
+  const vo = (window.__COOKLAST && __COOKLAST.verify && __COOKLAST.verify.open || []).filter(i => i && i.severity !== 'minor');
+  if (typeof CK !== 'undefined' && CK.done && vo.length) gate.push('The independent check of the scope found ' + vo.length + ' point(s) to review: ' + vo.map(i => i.problem).join(' | '));
   const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
     row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
     row('Documents', docs.map(esc).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
     row('Company side', coMode) + row('Subject', esc($('#subj').value || '(automatic)')) +
-    (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '');
+    (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '') +
+    (gate.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${gate.map(esc).join('<br>')}<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-weight:600"><input type="checkbox" id="chkScope" style="width:22px;height:22px;flex:none"> I checked these points with the salesperson and the scope is correct</label></div>` : '');
   $('#chkB').insertAdjacentHTML('beforeend', SV.html(keepS, co, docs)); SV.wire();
   $('#chkM').classList.add('show');
-  return new Promise(res => { $('#chkGo').onclick = () => { if (!SV.take(keepS)) return; $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { SV.take(keepS, true); $('#chkM').classList.remove('show'); res(false); }; });
+  return new Promise(res => { $('#chkGo').onclick = () => { if (gate.length && !($('#chkScope') || {}).checked) { toast('Tick the scope check first: the job-site differences must be confirmed before sending.'); $('#chkScope').closest('.warnbox').scrollIntoView({ block: 'center' }); return; } if (!SV.take(keepS)) return; $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { SV.take(keepS, true); $('#chkM').classList.remove('show'); res(false); }; });
 }
 
 

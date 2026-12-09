@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v43 · frontend commit "v43: document fingerprint computed in the browser" (GitHub Pages) · file updated 2026-12-07 17:35 PT.
+**Current version:** backend Apps Script deployment v49 · frontend: "S24: scope differences must be confirmed before sending" (GitHub Pages) · file updated 2026-12-08 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -33,6 +33,21 @@
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0 — AI VIDEO COMPREHENSION (S24) — understand meaning, not just words
+| ID | Src | Requirement | Status | Where | Test | Needs |
+|---|---|---|---|---|---|---|
+| R-400 | S24 | Understanding before writing: project model (areas, components), statement ledger (agreed / proposed / corrected / conditional), resolved references, scope include/exclude/keep | DONE (v45–v49) | Code.gs cookUnderstand_ | bench S1–S7 | — |
+| R-401 | S24 | Strongest available reasoning model for understanding + writing (Claude Opus 5.5), fallback model on refusal | DONE | REASON_MODEL_, ai_ | probe + bench | — |
+| R-402 | S24 | Rewatch: second, closer pass on unclear moments (denser frames) | DONE | medCloser + 2nd cookUnderstand | bench | — |
+| R-403 | S24 | Independent verification of the written scope against the original evidence, one automatic fix pass | DONE | cookVerify_, cookCompose | bench | — |
+| R-404 | S24 | Questions with options instead of guesses; answers feed the rewrite | DONE | siteHtml, ckRedo | t-harness | — |
+| R-405 | S24 | Knowledge Base used as a standard to adapt ("our regular roofing job without gutters") | DONE | rule (11)(13) | bench S5 | — |
+| R-406 | S24 | Contract-vs-site difference or open verification point can never be sent silently: send needs an explicit tick | DONE (site) | Admin sendCheck | t34 11/11 | — |
+| R-407 | S24 | Benchmark: 7 scenarios incl. 1 unseen holdout, synthetic spoken video, stricter gold (differences must reach the decision step) | DONE | COOK_V2_EVAL.md | v2 7/7, v1 5/7 | — |
+| R-408 | S24 | Native-video model comparison (Gemini video+audio vs frames+transcript) | BLOCKED | — | — | Gemini API key (R-410) |
+| R-409 | S24 | Acceptance on REAL job-site videos reviewed by a construction professional, incl. unseen holdouts | BLOCKED | — | — | 5–10 real videos + the correct scope for each (Guy / estimator) |
+| R-410 | S24 | Gemini API key in Script properties (GEMINI_API_KEY) — Guy pastes it himself | BLOCKED | — | — | Guy |
 
 ## P0 — TEXT MESSAGE (SMS) DELIVERY (S23)
 Guy 2026-12-08: "Send via: Email / Text Message (SMS)", email default, per-signer choice, phone from Customer information / lead card, auto text (no AI), one signing request across both channels, company identity, delivery history, resend, Twilio, costs, async, mobile + desktop, tests, training.
@@ -227,9 +242,12 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-201 | Approve KB master scope sheets | approval gate is your rule |
 | R-202 | Gmail "Send mail as" for each company address + allow Gmail permission | so the From address is the company, not the storage account (R-001) |
 | R-204 | Approve the Cloudflare migration (PERFORMANCE_OVERHAUL_2026-12-07.md), create the Cloudflare account and add a payment method | measured: the remaining slowness is Apps Script + Drive; targets cannot be met on them |
+| R-410 | Gemini API key (for the native-video comparison) | only Guy may paste keys |
+| R-409 | 5–10 real job-site videos + the correct scope for each (from an estimator) | acceptance must be on real videos, not synthetic |
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-08 — S24 registered. Backend v45–v49: Cook v2 (understand → closer look → write → independent check → fix). Synthetic benchmark (7 scenarios, 1 holdout): v2 7/7 vs v1 5/7 under strict scoring; v2 ~2.5–4× slower (67–151 s). New send gate (t34 11/11). Native-video comparison and real-video acceptance blocked on Guy (R-409, R-410). COOK_V2_EVAL.md.
 - 2026-12-08 — S23 SMS delivery built (backend v44): Send via email/text/both, auto text, one link for both channels, history + resend, Twilio server-side. 36/36 tests (t33). Waiting for Guy's Twilio account and A2P registration for real texts.
 - 2026-12-08 — Phone end-to-end flow test t32 passes; live 393 px check with real templates: 0 problems; messages moved to the top on phones so they never cover buttons; long e-mail addresses wrap.
 - 2026-12-07 — S22 mobile-first redesign registered and built (phone navigation, compact editor, template library, Cook camera, long-text editor, customer signing guide). Automatic layout audit 13 sizes: 0 problems. Desktop regression t29 + mobile t30m pass.
