@@ -1589,7 +1589,7 @@ $('#sendBtn').onclick = async () => {
       const { PDFDocument } = PDFLib, one = await PDFDocument.create(), jpg = await one.embedJpg(await (await fetch(cv.toDataURL('image/jpeg', 0.88))).arrayBuffer()), pgx = one.addPage([v1.width, v1.height]); pgx.drawImage(jpg, { x: 0, y: 0, width: v1.width, height: v1.height });
       first = bytesToB64(await one.save()); pd.destroy(); } catch (e) { first = ''; }
     let sha = ''; try { sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', prep.bytes))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { }   // fingerprint here (fast); the server re-checks it right after
-    const r = await run('adminCreate', KEY, { first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
+    const r = await run('adminCreate', KEY, { reviewNotes: (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont })), signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
     SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
@@ -1691,20 +1691,27 @@ function sendCheck(co, keepS, fin) {
   const prop = [S.info['Property Address'], S.info['City, State, ZIP']].filter(Boolean).join(', ');
   const warn = []; if (!$('#calcWarn').hidden) warn.push($('#calcWarn').textContent);
   const rv = S.fields.filter(f => f.review).length; if (rv) warn.push(rv + ' field(s) still need a signer.');
-  const gate = [];   // job-site differences / proven review problems: sending needs one explicit tick, never a silent pass
-  if (typeof CK !== 'undefined' && CK.done && (CK.scopeOpen || []).length) gate.push('Not yet decided with the salesperson (job site vs. contract): ' + CK.scopeOpen.join('; ') + '. The scope uses the contract wording unless you changed it.');
-  const vo = (window.__COOKLAST && __COOKLAST.verify && __COOKLAST.verify.open || []).filter(i => i && i.severity !== 'minor');
-  if (typeof CK !== 'undefined' && CK.done && vo.length) gate.push('The independent check of the scope found ' + vo.length + ' point(s) to review: ' + vo.map(i => i.problem).join(' | '));
+  // Section 13: the employee is never asked to confirm that the AI is right. Only genuinely critical open points (a contract-vs-job-site difference,
+  // or a CRITICAL finding of the independent check) need one decision each — any answer is accepted, including "the AI misunderstood".
+  const gate = [], info = [];
+  if (typeof CK !== 'undefined' && CK.done) {
+    (CK.scopeOpen || []).forEach(t => gate.push({ k: 'Difference job site vs. contract: ' + t }));
+    const vo = (window.__COOKLAST && __COOKLAST.verify && __COOKLAST.verify.open || []);
+    vo.filter(i => i && i.severity === 'critical').forEach(i => gate.push({ k: 'Scope check: ' + i.problem }));
+    vo.filter(i => i && i.severity === 'major').forEach(i => info.push('Scope check: ' + i.problem));
+  }
+  if (info.length) warn.push(...info);
+  const GOPT = [['', 'Choose…'], ['contract', 'Keep the contract wording'], ['edited', 'I changed the scope myself'], ['ai', 'Not an issue — the AI misread it']];
   const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
     row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
     row('Documents', docs.map(esc).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
     row('Company side', coMode) + row('Subject', esc($('#subj').value || '(automatic)')) +
     (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '') +
-    (gate.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${gate.map(esc).join('<br>')}<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-weight:600"><input type="checkbox" id="chkScope" style="width:22px;height:22px;flex:none"> I checked these points with the salesperson and the scope is correct</label></div>` : '');
+    (gate.length ? `<div class="warnbox" style="margin-top:8px" id="chkGate"><b>Open points — one decision each (any answer is fine; the AI can be wrong):</b>${gate.map((g, i) => `<div style="margin-top:8px">${esc(g.k)}<select class="inp" data-gate="${i}" style="margin-top:4px;width:100%">${GOPT.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`).join('')}</div>` : '');
   $('#chkB').insertAdjacentHTML('beforeend', SV.html(keepS, co, docs)); SV.wire();
   $('#chkM').classList.add('show');
-  return new Promise(res => { $('#chkGo').onclick = () => { if (gate.length && !($('#chkScope') || {}).checked) { toast('Tick the scope check first: the job-site differences must be confirmed before sending.'); $('#chkScope').closest('.warnbox').scrollIntoView({ block: 'center' }); return; } if (!SV.take(keepS)) return; $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { SV.take(keepS, true); $('#chkM').classList.remove('show'); res(false); }; });
+  return new Promise(res => { $('#chkGo').onclick = () => { if (gate.length) { const sel = [...document.querySelectorAll('#chkGate [data-gate]')], open = sel.filter(x => !x.value); if (open.length) { toast('Choose an answer for each open point (any answer is fine).'); open[0].scrollIntoView({ block: 'center' }); open[0].focus(); return; } CK.sendDecisions = sel.map((x, i) => ({ point: gate[i].k, answer: x.value, at: new Date().toISOString() })); } if (!SV.take(keepS)) return; $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { SV.take(keepS, true); $('#chkM').classList.remove('show'); res(false); }; });
 }
 
 
@@ -2205,9 +2212,9 @@ async function toJpeg(src, max, enhance) {
   return c.toDataURL('image/jpeg', 0.82);
 }
 /* ---------- job-site videos and recordings: processed on THIS computer (the video itself is never uploaded) ---------- */
-const MED_LIMIT = { minutes: 20, files: 6, frames: 48 };
+const MED_LIMIT = { minutes: 20, files: 6, frames: 28, tiles: 450 };   // tiles: overview moments across all videos (9 per sheet)
 const MED = { list: [], worker: null, wq: new Map(), wid: 0 };
-const medFp = f => 'v3:' + f.name + '|' + f.size + '|' + f.lastModified;
+const medFp = f => 'v5:' + f.name + '|' + f.size + '|' + f.lastModified;
 const mmss = t => { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 /** Speech-to-text runs in a background worker (Whisper, open model, in the browser): the screen never freezes. */
 function medWorker() {
@@ -2248,21 +2255,48 @@ async function medAudioStream(m, f) {
   const pcm = new Float32Array(parts.length * cur.length + ci); parts.forEach((p, i) => pcm.set(p, i * cur.length)); pcm.set(cur.subarray(0, ci), parts.length * cur.length);
   return { pcm, sr: OUT };
 }
+/** Server speech recognition: the sound is cut into ~60 s pieces AT PAUSES (never in the middle of a word), 3 pieces at a time. */
+function medWav(x, sr) { const b = new ArrayBuffer(44 + x.length * 2), d = new DataView(b), w = (o, t) => { for (let i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); d.setUint32(4, 36 + x.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, sr, true); d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, x.length * 2, true);
+  for (let i = 0; i < x.length; i++) d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 0x7fff, true);
+  const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+function medCuts(pcm, sr, target) {   // piece boundaries at the quietest 0.2 s within ±4 s of every `target` seconds
+  const cuts = [0], win = Math.round(0.2 * sr); let at = target * sr;
+  while (at < pcm.length - 10 * sr) { let best = at, bestE = Infinity;
+    for (let c = at - 4 * sr; c <= at + 4 * sr; c += win) { let e = 0; for (let i = c; i < c + win; i += 4) e += pcm[i] * pcm[i]; if (e < bestE) { bestE = e; best = c; } }
+    cuts.push(Math.round(best)); at = best + target * sr; }
+  cuts.push(pcm.length); return cuts; }
+async function medAudioServer(m, pcm, sr) {
+  const cuts = medCuts(pcm, sr, 60), jobs = [], out = []; let done = 0; m.asr = { pieces: cuts.length - 1, ms: 0, model: '' };
+  for (let i = 0; i < cuts.length - 1; i++) jobs.push(i);
+  const one = async i => { const k = 'g' + i; if (m.segCache[k]) { out[i] = m.segCache[k]; done++; return; }
+    const a = cuts[i], b = cuts[i + 1], part = pcm.subarray(a, b); let rms = 0; for (let j = 0; j < part.length; j += 8) rms += part[j] * part[j]; rms = Math.sqrt(rms / Math.max(1, part.length / 8));
+    if (rms < 0.002) { out[i] = []; done++; return; }   // silence: nothing to send
+    const t0 = performance.now(), r = await run('siteTranscribe', KEY, { wav: medWav(part, sr), t0: a / sr, dur: (b - a) / sr });
+    m.asr.ms += performance.now() - t0; m.asr.model = r.model; out[i] = r.segs; m.segCache[k] = r.segs; PDFC.put('map', m.fp, { segs: m.segCache }); done++; m.pa = done / jobs.length; medShow(); };
+  const t0 = performance.now(), q = jobs.slice();
+  await Promise.all([0, 1, 2].map(async () => { let i; while ((i = q.shift()) != null) { if (m.cancel) throw new Error('Stopped.'); await one(i); } }));
+  m.asr.wall = Math.round(performance.now() - t0); m.srvAsr = true;
+  const segs = out.flat(); const langs = {}; segs.forEach(x => { if (x[3]) langs[x[3]] = (langs[x[3]] || 0) + 1; }); m.lang = Object.keys(langs).sort((a, b) => langs[b] - langs[a]).join(', ');
+  return segs.map(x => [x[0], x[1], x[2]]); }
 async function medAudio(m, f) {
   let pcm, sr;
   try {
     if (f.size > 600e6 || localStorage.getItem('medStream') === '1') ({ pcm, sr } = await medAudioStream(m, f));
     else { const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 16000, 16000), buf = await ac.decodeAudioData(await f.arrayBuffer()); pcm = buf.getChannelData(0); sr = buf.sampleRate; }
   } catch (e) { if (/Stopped/.test(e.message)) throw e; m.note = m.video ? 'no sound track could be read, so only the pictures are used' : ''; if (!m.video) throw new Error('This recording cannot be read here. Use MP3, M4A or WAV.'); return []; }
-  const win = 30 * sr, segs = [], n = Math.ceil(pcm.length / win);
   const cache = (await PDFC.get('map', m.fp)) || {}; m.segCache = cache.segs || {};
+  if (MED.srv && localStorage.getItem('asrLocal') !== '1') {   // server-side speech recognition (accurate, multilingual, same on every phone)
+    try { return await medAudioServer(m, pcm, sr); } catch (e) { if (/Stopped/.test(e.message)) throw e; m.note = 'server transcription failed (' + e.message.slice(0, 80) + '), using this computer instead'; medShow(); }
+  }
+  const win = 30 * sr, segs = [], n = Math.ceil(pcm.length / win);
   for (let i = 0; i < n; i++) {
     if (m.cancel) throw new Error('Stopped.');
     const k = 's' + i; if (m.segCache[k]) { segs.push(...m.segCache[k]); m.pa = (i + 1) / n; medShow(); continue; }   // resumed: already done before
     const part = pcm.slice(i * win, Math.min(pcm.length, (i + 1) * win)); let rms = 0; for (let j = 0; j < part.length; j += 8) rms += part[j] * part[j]; rms = Math.sqrt(rms / (part.length / 8));
     let got = [];
     if (rms > 0.004) {   // silence is skipped (Whisper invents words on silence)
-      let out; try { out = await asr(part, p => { m.dl = p; medShow(); }); } catch (e) { m.dl = null; m.note = 'the spoken words could not be transcribed on this computer (' + e.message + '), so only the pictures are used'; m.speechFailed = true; return segs; } m.dl = null;
+      let out; try { out = await asr(part, p => { m.dl = p; medShow(); }); } catch (e) { m.dl = null; m.note = (m.note ? m.note + '; ' : '') + 'the spoken words could not be transcribed on this computer (' + e.message + '), so only the pictures are used'; m.speechFailed = true; return segs; } m.dl = null;
       got = (out.chunks || [{ timestamp: [0, part.length / sr], text: out.text }]).map(c => [i * 30 + (c.timestamp[0] || 0), i * 30 + (c.timestamp[1] == null ? part.length / sr : c.timestamp[1]), String(c.text || '').trim()]).filter(c => c[2] && !/^(\[.*\]|\(.*\)|thank you\.?|you)$/i.test(c[2]));
     }
     segs.push(...got); m.segCache[k] = got; PDFC.put('map', m.fp, { segs: m.segCache }); m.pa = (i + 1) / n; medShow();
@@ -2272,12 +2306,21 @@ async function medAudio(m, f) {
 function medSeek(v, t) { return new Promise((ok, no) => { const to = setTimeout(() => no(new Error('seek')), 8000); v.onseeked = () => { clearTimeout(to); ok(); }; v.currentTime = Math.min(Math.max(0, t), Math.max(0, v.duration - 0.05)); }); }
 /** Key moments: scene changes, the moments the speaker points ("this", "here"), and at least one picture every 8 seconds.
  *  The video is played through once (fast, muted) instead of jumping around in it: jumping gives wrong pictures in some phone and recorder files. */
-async function medFrames(m, v, cap) {
-  const dur = v.duration, step = Math.max(0.5, dur / 500), sm = document.createElement('canvas'); sm.width = 48; sm.height = 27; const sx = sm.getContext('2d', { willReadFrequently: true });
+async function medFrames(m, v, cap, tiles) {
+  const dur = v.duration, step = Math.max(1, dur / (tiles || MED_LIMIT.tiles)), sm = document.createElement('canvas'); sm.width = 48; sm.height = 27; const sx = sm.getContext('2d', { willReadFrequently: true });
   const c = document.createElement('canvas'), cx = c.getContext('2d');
   const deic = (m.segs || []).filter(sg => DEICTIC.test(sg[2])).map(sg => ({ t: (sg[0] + sg[1]) / 2, why: 'pointing: “' + sg[2].slice(0, 30) + '”' }));
   let prev = null, next = 0, lastKeep = -99; const kept = [];
-  const grab = (t) => {
+  // Overview sheets: EVERY sampled moment (every `step` seconds, whole video) goes into a 3×3 sheet with its time printed on it,
+  // so nothing between key pictures is invisible to the AI (a 20-minute video: a moment every ~2.7 s instead of gaps of up to 2 minutes).
+  const sheets = [], TL = 320, tw = v.videoWidth >= v.videoHeight ? TL : Math.round(TL * v.videoWidth / v.videoHeight), th = v.videoWidth >= v.videoHeight ? Math.round(TL * v.videoHeight / v.videoWidth) : TL;
+  const sh = document.createElement('canvas'); sh.width = tw * 3; sh.height = th * 3; const shx = sh.getContext('2d'); let si = 0, sFrom = 0, sTo = 0;
+  const flush = () => { if (!si) return; sheets.push({ from: Math.round(sFrom * 10) / 10, to: Math.round(sTo * 10) / 10, n: si, img: sh.toDataURL('image/jpeg', 0.74) }); si = 0; shx.fillStyle = '#000'; shx.fillRect(0, 0, sh.width, sh.height); };
+  shx.fillStyle = '#000'; shx.fillRect(0, 0, sh.width, sh.height);
+  const tile = t => { if (!si) sFrom = t; sTo = t; const x = (si % 3) * tw, y = Math.floor(si / 3) * th; shx.drawImage(v, x, y, tw, th);
+    const lab = mmss(t); shx.font = 'bold 20px Arial'; const w = shx.measureText(lab).width + 10; shx.fillStyle = 'rgba(0,0,0,.75)'; shx.fillRect(x, y, w, 26); shx.fillStyle = '#ffeb3b'; shx.fillText(lab, x + 5, y + 20);
+    shx.strokeStyle = '#fff'; shx.lineWidth = 2; shx.strokeRect(x + 1, y + 1, tw - 2, th - 2); if (++si === 9) flush(); };
+  const grab = (t) => { tile(t);
     sx.drawImage(v, 0, 0, 48, 27); const d = sx.getImageData(0, 0, 48, 27).data, g = new Uint8Array(48 * 27);
     for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
     let diff = 0; if (prev) { for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - prev[i]); diff /= g.length; } prev = g;
@@ -2300,8 +2343,10 @@ async function medFrames(m, v, cap) {
       // playback stalled (screen locked, window hidden, autoplay blocked): continue by stepping through the file instead of failing
       v.pause(); const from = kept.length ? kept[kept.length - 1].t + step : 0.3; m.note = ''; for (let t = from; t < dur; t += Math.max(step, 0.5)) { if (m.cancel) throw new Error('Stopped.'); await medSeek(v, t); grab(t); } });
   } else { for (let t = 0.3; t < dur; t += step) { if (m.cancel) throw new Error('Stopped.'); await medSeek(v, t); grab(t); } }
+  flush();
   const pick = [];
   kept.slice().sort((a, b) => b.score - a.score).forEach(k => { if (pick.length < cap && !pick.some(p => Math.abs(p.t - k.t) < 2.5)) pick.push(k); });
+  m.sheets = sheets; m.cov = { every: Math.round(step * 10) / 10, moments: sheets.reduce((a, x) => a + x.n, 0), to: sheets.length ? sheets[sheets.length - 1].to : 0 };
   return pick.sort((a, b) => a.t - b.t).map(k => ({ t: k.t, why: k.why, img: k.img }));
 }
 async function medProcess(m) {
@@ -2317,14 +2362,14 @@ async function medProcess(m) {
       if (!v.videoWidth) throw new Error('The pictures of this video cannot be decoded on this computer (often HEVC). On iPhone choose “Most Compatible”, or send it as MP4.');
       m.segs = await medAudio(m, f);
       const vids = MED.list.filter(x => x.video && x.st !== 'err').length || 1;
-      m.frames = await medFrames(m, v, Math.max(8, Math.floor(MED_LIMIT.frames / vids)));
+      m.frames = await medFrames(m, v, Math.max(8, Math.floor(MED_LIMIT.frames / vids)), Math.floor(MED_LIMIT.tiles / vids));
       v.removeAttribute('src'); v.load();
     } else {
       const a = new Audio(); a.src = m.url; await new Promise((ok, no) => { a.onloadedmetadata = ok; a.onerror = () => no(new Error('This recording cannot be opened. Use MP3, M4A or WAV.')); });
       m.dur = a.duration; if (m.dur > MED_LIMIT.minutes * 60) throw new Error(`This recording is ${mmss(m.dur)} long. The limit is ${MED_LIMIT.minutes} minutes; recordings are never cut — split it.`);
       m.segs = await medAudio(m, f); m.frames = [];
     }
-    m.st = 'done'; if (!m.speechFailed) PDFC.put('map', m.fp + ':done', { dur: m.dur, segs: m.segs, frames: m.frames, note: m.note || '' });
+    m.st = 'done'; if (!m.speechFailed) PDFC.put('map', m.fp + ':done', { dur: m.dur, lang: m.lang || '', srvAsr: !!m.srvAsr, segs: m.segs, frames: m.frames, sheets: m.sheets || [], cov: m.cov || null, note: m.note || '' });
   } catch (e) { m.st = 'err'; m.err = e.message; }
   medShow(); if (typeof CK !== 'undefined' && CK.waiting && !MED.list.some(x => x.st === 'work' || x.st === 'wait')) { CK.waiting = false; $('#ckGo').click(); }
 }
@@ -2340,14 +2385,14 @@ function medPct(m) { return m.st === 'done' ? 100 : Math.round(100 * (m.video ? 
 function medShow() {
   const box = $('#ckMed'); if (!box) return;
   box.innerHTML = MED.list.map((m, i) => `<div class="medRow${m.st === 'err' ? ' bad' : ''}"><span>${m.video ? '🎥' : '🎙'}</span><b>${esc(m.name)}</b><span class="muted">${m.dur ? mmss(m.dur) : ''}</span>
-    <span class="grow">${m.st === 'err' ? '⚠️ ' + esc(m.err) : m.st === 'done' ? `✓ ${m.segs.length ? m.segs.length + ' spoken parts' : 'no speech'}${m.video ? ' · ' + m.frames.length + ' key pictures' : ''}${m.resumed ? ' (already analyzed)' : ''}${m.note ? ' · ' + esc(m.note) : ''}`
-      : m.st === 'wait' ? 'waiting…' : m.dl != null ? `Downloading the speech model to this computer (first time only) ${m.dl}%` : `Analyzing on this computer… ${medPct(m)}%`}</span>
+    <span class="grow">${m.st === 'err' ? '⚠️ ' + esc(m.err) : m.st === 'done' ? `✓ ${m.segs.length ? m.segs.length + ' spoken parts' + (m.srvAsr ? ' (server transcription' + (m.lang ? ', ' + esc(m.lang) : '') + ')' : '') : 'no speech'}${m.video ? ' · ' + m.frames.length + ' key pictures' + (m.cov ? ' · whole video seen, a moment every ' + m.cov.every + ' s' : '') : ''}${m.resumed ? ' (already analyzed)' : ''}${m.note ? ' · ' + esc(m.note) : ''}`
+      : m.st === 'wait' ? 'waiting…' : m.dl != null ? `Downloading the speech model to this computer (first time only) ${m.dl}%` : `${MED.srv ? 'Analyzing (speech on the server)' : 'Analyzing on this computer'}… ${medPct(m)}%`}</span>
     ${m.st !== 'done' && m.st !== 'err' ? `<span class="medBar"><i style="width:${medPct(m)}%"></i></span>` : ''}<button class="btn sm" data-medx="${i}">Remove</button></div>`).join('');
   const busy = MED.list.filter(m => m.st === 'work' || m.st === 'wait'), chip = $('#medChip');
   if (chip) { chip.hidden = !busy.length; if (busy.length) chip.textContent = '🎥 Video analysis ' + Math.round(busy.reduce((a, m) => a + medPct(m), 0) / busy.length) + '%'; }
 }
 function medPayload() {
-  return MED.list.filter(m => m.st === 'done').map(m => ({ name: m.name, video: m.video, dur: Math.round(m.dur || 0), segs: m.segs.map(s => [Math.round(s[0] * 10) / 10, Math.round(s[1] * 10) / 10, s[2]]), frames: m.frames.map(f => ({ t: f.t, why: f.why, img: f.img })) }));
+  return MED.list.filter(m => m.st === 'done').map(m => ({ name: m.name, video: m.video, dur: Math.round(m.dur || 0), segs: m.segs.map(s => [Math.round(s[0] * 10) / 10, Math.round(s[1] * 10) / 10, s[2]]), lang: m.lang || '', frames: m.frames.map(f => ({ t: f.t, why: f.why, img: f.img })), sheets: (m.sheets || []).map(x => ({ from: x.from, to: x.to, n: x.n, img: x.img })), cov: m.cov || null }));
 }
 /** Opens the employee's own video at the moment a point was made (internal only). */
 function medJump(file, t) {
@@ -2803,7 +2848,7 @@ if (!KEY) showLogin();
 else {
   /* Opening the app: show what we had a moment ago at once, then refresh it from the server in ONE call. */
   const applyBoot = b => {
-    ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on); SMS.ready = !!b.sms;
+    ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on); SMS.ready = !!b.sms; MED.srv = !!b.asr;
     $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected';
     $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
     $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; $('#actTab').hidden = !OWNER;

@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v49 · frontend: "S24: scope differences must be confirmed before sending" (GitHub Pages) · file updated 2026-12-08 PT.
+**Current version:** backend Apps Script deployment v50 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -33,6 +33,18 @@
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0 — PROFESSIONAL-GRADE VIDEO INTELLIGENCE OVERHAUL (S25) — continues S24
+| ID | Src | Requirement | Status | Where | Test | Needs |
+|---|---|---|---|---|---|---|
+| R-420 | S25 §5 | Whole-video coverage: every ~2.7 s of a 20-min video (was gaps up to ~2 min) as timed 3×3 overview sheets + key moments + closer look | DONE (site + v50) | medFrames, siteBundle_ | t35: 437 moments, max gap 2.8 s, 4-s glimpse at 18:40 caught | — |
+| R-421 | S25 §4,6 | Server-side speech recognition (Gemini, strongest model auto-selected), pieces cut at pauses, 3 in parallel, speakers, original language + English, browser Whisper only as fallback | BUILT, waiting for key | siteTranscribe, medAudioServer | t36 (mocked service) PASS, fallback PASS | R-410 key |
+| R-422 | S25 §13 | No forced agreement with the AI: only critical open points need one decision each (keep contract / I changed it / AI misread); major points are information; every decision written to the document history | DONE (site + v50) | sendCheck, adminCreate | t34 15/15 | — |
+| R-423 | S25 §11 | 7-pass pipeline: source analysis → structured ledger → reasoning (2 passes, closer look) → writing → independent audit vs. original evidence (now incl. overview sheets) → correction → deterministic checks (numbers, coverage) | DONE | Code.gs | bench | — |
+| R-424 | S25 §16 | Realistic evaluation: real videos (noise, accents, Hebrew/Spanish, long, late instructions) with estimator reference | BLOCKED | — | — | R-409 videos |
+| R-425 | S25 §14 | Backend source safe: Code.gs versioned outside the public repo (local backups v42–v50); public repo holds only built pages | DONE | — | — | — |
+| R-426 | S25 §5 | Phones: very large videos decoded in pieces (AudioDecoder) — iPhone Safari support to verify on a real iPhone | UNTESTED | medAudioStream | — | Guy's iPhone test (R-370) |
+| R-427 | S25 §4 | Native video model comparison (Gemini video+audio vs. our pipeline) on the real set | BLOCKED | — | — | R-409, R-410 |
 
 ## P0 — AI VIDEO COMPREHENSION (S24) — understand meaning, not just words
 | ID | Src | Requirement | Status | Where | Test | Needs |
@@ -242,11 +254,12 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-201 | Approve KB master scope sheets | approval gate is your rule |
 | R-202 | Gmail "Send mail as" for each company address + allow Gmail permission | so the From address is the company, not the storage account (R-001) |
 | R-204 | Approve the Cloudflare migration (PERFORMANCE_OVERHAUL_2026-12-07.md), create the Cloudflare account and add a payment method | measured: the remaining slowness is Apps Script + Drive; targets cannot be met on them |
-| R-410 | Gemini API key (for the native-video comparison) | only Guy may paste keys |
+| R-410 | Gemini API key → SETUP_SERVER_AI.md (5 min, ≈$5–10/month) | only Guy may paste keys; unlocks server transcription + native-video comparison |
 | R-409 | 5–10 real job-site videos + the correct scope for each (from an estimator) | acceptance must be on real videos, not synthetic |
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-09 — S25 registered. Backend v50 + site: overview sheets (whole video, every ~2.7 s), server transcription (Gemini, waiting for key), send check no longer asks the employee to confirm the AI; decisions saved in history. Found: the live deployment had been on version 48, not 49 — fixed, v50 live and verified (asrStatus). Tests t34 15/15, t35, t36, t33 36/36, t31 0 problems, t29, t28 pass.
 - 2026-12-08 — S24 registered. Backend v45–v49: Cook v2 (understand → closer look → write → independent check → fix). Synthetic benchmark (7 scenarios, 1 holdout): v2 7/7 vs v1 5/7 under strict scoring; v2 ~2.5–4× slower (67–151 s). New send gate (t34 11/11). Native-video comparison and real-video acceptance blocked on Guy (R-409, R-410). COOK_V2_EVAL.md.
 - 2026-12-08 — S23 SMS delivery built (backend v44): Send via email/text/both, auto text, one link for both channels, history + resend, Twilio server-side. 36/36 tests (t33). Waiting for Guy's Twilio account and A2P registration for real texts.
 - 2026-12-08 — Phone end-to-end flow test t32 passes; live 393 px check with real templates: 0 problems; messages moved to the top on phones so they never cover buttons; long e-mail addresses wrap.
