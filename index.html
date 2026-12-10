@@ -240,12 +240,7 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
     <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It goes into every matching place in every document you open.</p>
     <div class="info" id="infoF"></div>
     <div id="calcWarn" class="warnbox" hidden></div>
-    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="pasteBtn">📋 Paste a lead card, text or file</button><button class="btn sm" id="cookBtn">Cook Me a Printed Contract</button><button class="btn sm" id="draftBtn">📝 Draft a new document (AI)</button><span class="muted" style="font-size:13px" id="aiNote"></span></div>
-    <div id="pasteBox" hidden style="margin-top:8px"><textarea class="inp" id="pasteT" rows="5" placeholder="Paste the lead card, email or any text with the customer's details, drop a file below, or press 🎤 and speak (name, address, phone, email, scope of work)"></textarea>
-      <div class="row" style="gap:6px;margin-top:6px;align-items:center"><button class="btn sm mic" type="button" data-mic="pasteT" title="Speak instead of typing">🎤 Speak</button><select class="inp micLang" style="width:auto;padding:4px 6px;font-size:13px" title="Language you speak"><option value="en-US">English</option><option value="he-IL">עברית</option><option value="es-US">Español</option></select><span class="muted micSt" style="font-size:13px"></span></div>
-      <label id="pasteDrop" style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:6px;padding:14px;border:2px dashed #b8c4cc;border-radius:10px;color:#5b6770;font-size:14px;cursor:pointer;text-align:center">📎 Drag a photo or PDF here (ID, contract, estimate, screenshot) — or click to choose. You can also paste a screenshot.<input type="file" id="pasteF" accept="image/*,application/pdf,.pdf" multiple hidden></label>
-      <div id="pasteThumbs" class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"></div>
-      <div class="row" style="margin-top:6px;gap:8px"><button class="btn sm pri" id="pasteGo">Fill in the details</button><button class="btn sm" id="pasteX">Close</button></div></div>
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="cookBtn">Cook Me a Printed Contract</button><button class="btn sm" id="draftBtn">📝 Draft a new document (AI)</button><span class="muted" style="font-size:13px" id="aiNote"></span></div>
   </div>
   <div class="panel" id="docP">
     <h3>1. Document</h3>
@@ -347,7 +342,7 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
     <div class="ckCap"><label class="btn">📷 Take photo<input type="file" id="ckCam" accept="image/*" capture="environment" hidden></label><label class="btn">🎥 Record video<input type="file" id="ckVid" accept="video/*" capture="environment" hidden></label><label class="btn" for="ckFiles">📎 Gallery or files</label></div>
     <div id="ckThumbs" class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"></div><div id="ckMed"></div>
     <div class="muted" style="font-size:12px;margin-top:4px">Videos (MP4, MOV) and recordings are analyzed on this computer — up to 20 minutes each, 6 per contract; nothing is cut. Only key pictures and the spoken words are sent for writing, kept for the company only and deleted after the retention period. You can keep working while a video is analyzed. <a href="#" id="ckClr">Clear all files</a></div>
-    <label class="fl" style="margin-top:10px">Or paste the handwritten text / salesperson notes<textarea class="inp" id="ckText" rows="5" placeholder="e.g. Paint outside house, pressure wash, scrape bad paint, patch stucco, paint trim, two coats. $12,500, $1,000 down."></textarea></label>
+    <label class="fl" style="margin-top:10px">Or paste text: the handwritten contract, salesperson notes, or a lead card / email with the customer's details<textarea class="inp" id="ckText" rows="5" placeholder="e.g. Paint outside house, pressure wash, scrape bad paint, patch stucco, paint trim, two coats. $12,500, $1,000 down. — or paste a lead card, an email, or a screenshot"></textarea></label><div class="row" style="gap:6px;margin-top:6px;align-items:center"><button class="btn sm mic" type="button" data-mic="ckText" title="Speak instead of typing">🎤 Speak</button><select class="inp micLang" style="width:auto;padding:4px 6px;font-size:13px" title="Language you speak"><option value="en-US">English</option><option value="he-IL">עברית</option><option value="es-US">Español</option></select><span class="muted micSt" style="font-size:12px"></span></div>
     <label class="fl" style="margin-top:10px">Extra instructions or clarifications (optional)<textarea class="inp" id="ckIns" rows="2" placeholder="e.g. Customer confirmed the side gate stays. Use the garage for storage."></textarea></label>
     <div class="acts"><span class="muted grow" id="ckProg"></span><button class="btn pri" id="ckGo">Read and prepare</button></div>
   </div>
@@ -1480,8 +1475,6 @@ function fillInfo(o, why) {
     const sk = { 'Full Name': 'name', 'Email': 'email' }[k]; if (sk && S.signers[0] && !S.signers[0][sk]) S.signers[0][sk] = v; }
   renderSigners(); renderInfo(); calcMoney(); renderFields(); return n;
 }
-$('#pasteBtn').onclick = () => { $('#pasteBox').hidden = false; $('#pasteT').focus(); };
-$('#pasteX').onclick = () => { $('#pasteBox').hidden = true; PASTE.imgs = []; PASTE.text = ''; $('#pasteThumbs').innerHTML = ''; };
 const PASTE = { imgs: [], text: '', names: [] };
 /** Photos / PDF -> page pictures (and the PDF's own text when it has one). Nothing is uploaded until "Fill in". */
 async function filesToPages(files, max) { const imgs = [], texts = [], names = [];
@@ -1492,13 +1485,6 @@ async function filesToPages(files, max) { const imgs = [], texts = [], names = [
       for (let i = 1; i <= pdf.numPages && imgs.length < max; i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: cx, viewport: vp }).promise; imgs.push(await toJpeg(c, 1600)); c.width = c.height = 0; } }
     else if (/^image\//.test(f.type) && imgs.length < max) { const im = await createImageBitmap(f); imgs.push(await toJpeg(im, 1600)); } }
   return { imgs, text: texts.join('\n\n'), names }; }
-async function pasteAdd(files) { files = [...files].filter(f => /^image\//.test(f.type) || /pdf/i.test(f.type) || /\.pdf$/i.test(f.name || '')); if (!files.length) { toast('Use a photo (JPG, PNG…) or a PDF.'); return; }
-  $('#pasteBox').hidden = false; $('#pasteDrop').firstChild.textContent = '⏳ Reading the file…';
-  try { const r = await filesToPages(files, 6 - PASTE.imgs.length); PASTE.imgs.push(...r.imgs); PASTE.text = [PASTE.text, r.text].filter(Boolean).join('\n\n'); PASTE.names.push(...r.names); } catch (e) { toast('Could not open that file: ' + e.message); }
-  $('#pasteDrop').firstChild.textContent = '📎 Drag a photo or PDF here (ID, contract, estimate, screenshot) — or click to choose. You can also paste a screenshot.';
-  $('#pasteThumbs').innerHTML = PASTE.imgs.map(d => `<img src="${d}" style="height:64px;border:1px solid #ddd;border-radius:4px">`).join('') + (PASTE.imgs.length ? ' <button class="btn sm" id="pasteClr">Remove files</button>' : '') + (PASTE.imgs.length >= 6 ? '<span class="muted">First 6 pages are read.</span>' : '');
-  const c = $('#pasteClr'); if (c) c.onclick = e => { e.preventDefault(); PASTE.imgs = []; PASTE.text = ''; PASTE.names = []; $('#pasteThumbs').innerHTML = ''; };
-  if (PASTE.imgs.length && !AI.on) toast('Reading files needs the AI. You can still type or paste text.'); }
 /** 🎤 dictation into a text box (Chrome / Edge speech recognition). Words are added where the cursor is; nothing is sent until you press the button. */
 const MIC = { r: null, btn: null };
 function micStop() { if (MIC.r) { try { MIC.r.stop(); } catch (e) { } } }
@@ -1511,36 +1497,27 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-mic]
   r.onresult = ev => { let interim = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += (fin && !/\s$/.test(fin) ? ' ' : '') + t.trim(); else interim += t; }
     ta.value = base + (base && !/\s$/.test(base) ? '\n' : '') + fin + (interim ? ' ' + interim : ''); ta.dispatchEvent(new Event('input', { bubbles: true })); };
   r.onerror = ev => { if (st) st.textContent = ev.error === 'not-allowed' ? 'Allow the microphone for this site in the browser.' : 'Mic: ' + ev.error; };
-  r.onend = () => { b.classList.remove('pri'); b.textContent = '🎤 Speak'; if (st && !/Allow|Mic:/.test(st.textContent)) st.textContent = fin ? 'Done. Check the text, then press Fill in the details.' : ''; MIC.r = null; MIC.btn = null; };
+  r.onend = () => { b.classList.remove('pri'); b.textContent = '🎤 Speak'; if (st && !/Allow|Mic:/.test(st.textContent)) st.textContent = fin ? 'Done. Check the text, then continue.' : ''; MIC.r = null; MIC.btn = null; };
   MIC.r = r; MIC.btn = b; b.classList.add('pri'); b.textContent = '⏹ Stop'; if (st) st.textContent = 'Listening… speak now.'; r.start(); });
-$('#pasteF').onchange = e => { pasteAdd(e.target.files); e.target.value = ''; };
-['dragenter', 'dragover'].forEach(ev => $('#pasteBox').addEventListener(ev, e => { e.preventDefault(); $('#pasteDrop').style.borderColor = '#0f8b8d'; $('#pasteDrop').style.background = '#eef8f8'; }));
-['dragleave', 'drop'].forEach(ev => $('#pasteBox').addEventListener(ev, e => { e.preventDefault(); $('#pasteDrop').style.borderColor = '#b8c4cc'; $('#pasteDrop').style.background = ''; }));
-$('#pasteBox').addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) pasteAdd(e.dataTransfer.files); });
-$('#pasteBtn').addEventListener('dragover', e => e.preventDefault());
-$('#pasteBtn').addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) pasteAdd(e.dataTransfer.files); });
-$('#pasteT').addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); pasteAdd(fs); } });
-$('#pasteGo').onclick = async () => { micStop();
-  const typed = $('#pasteT').value, hasFiles = PASTE.imgs.length > 0; if (!typed.trim() && !hasFiles) { toast('Paste text or add a file first.'); return; }
-  if (hasFiles && !AI.on) { toast('Reading files needs the AI, which is not connected.'); return; }
-  const t = [typed, PASTE.text].filter(x => x && x.trim()).join('\n\n'); const b = $('#pasteGo'); b.disabled = true;
-  const o = t.trim() ? readLead(t) : {}, notes = [];
-  if (AI.on) { b.textContent = hasFiles ? 'Reading the file…' : 'Reading…';
-    try { const a = await run('aiExtract', KEY, t, $('#company').value, PASTE.imgs);
-      const map = { fullName: 'Full Name', phone: 'Phone', email: 'Email', address: 'Property Address', cityStateZip: 'City, State, ZIP', additionalSigner: 'Additional Signer', contractDate: 'Contract Date' };
-      for (const x in map) if (a[x]) o[map[x]] = a[x];
-      if (a.contractAmount && !S.info['Contract Amount']) o['Contract Amount'] = fmtMoney(+a.contractAmount);
-      if (a.scope && String(a.scope).trim() && !S.info['Project Description']) o['Project Description'] = String(a.scope).trim();
-      if (/id card/i.test(a.sourceKind || '')) notes.push('The address was read from an ID card. Make sure it is the address of the job.');
-      if (a.companyMentioned && $('#company').value && !a.companyMentioned.toLowerCase().includes($('#company').value.toLowerCase().split(' ')[0])) notes.push(`The material mentions "${a.companyMentioned}", but you are sending as ${$('#company').value}. The sender was not changed.`);
-      if (a.uncertain && a.uncertain.length) notes.push('Please double-check: ' + a.uncertain.join(', ') + '.');
-    } catch (e) { notes.push((hasFiles ? 'The file could not be read by the AI. ' : 'AI was not available, so the built-in reader was used. ') + e.message); } }
-  const n = fillInfo(o); b.disabled = false; b.textContent = 'Fill in the details';
+/** Lead card / email / ID only (no job described, no video): fill the customer details and stop — no scope is written. Returns true when handled. */
+async function cookLeadOnly(text, imgs) {
+  const a = await run('aiExtract', KEY, text, $('#company').value, imgs);
+  const kind = String(a.sourceKind || '').toLowerCase();
+  if (/contract|estimate/.test(kind) || a.contractAmount) return false;   // a real contract → the full Cook
+  const o = text.trim() ? readLead(text) : {}, notes = [];
+  const map = { fullName: 'Full Name', phone: 'Phone', email: 'Email', address: 'Property Address', cityStateZip: 'City, State, ZIP', additionalSigner: 'Additional Signer', contractDate: 'Contract Date' };
+  for (const x in map) if (a[x]) o[map[x]] = a[x];
+  if (a.scope && String(a.scope).trim() && !S.info['Project Description']) o['Project Description'] = String(a.scope).trim();
+  if (/id card/.test(kind)) notes.push('The address was read from an ID card. Make sure it is the address of the job.');
+  if (a.companyMentioned && $('#company').value && !a.companyMentioned.toLowerCase().includes($('#company').value.toLowerCase().split(' ')[0])) notes.push(`The material mentions "${a.companyMentioned}", but you are sending as ${$('#company').value}. The sender was not changed.`);
+  if (a.uncertain && a.uncertain.length) notes.push('Please double-check: ' + a.uncertain.join(', ') + '.');
+  const n = fillInfo(o); if (!n) return false;   // nothing found → let the full Cook try
   const miss = ['Full Name', 'Email', 'Property Address'].filter(k => !S.info[k]);
-  toast(n ? `Filled ${n} detail${n === 1 ? '' : 's'}.` + (miss.length ? ' Still missing: ' + miss.join(', ') + '.' : '') : 'No details found.');
   if (notes.length) { $('#calcWarn').hidden = false; $('#calcWarn').innerHTML = notes.map(x => '⚠️ ' + esc(x)).join('<br>'); }
-  if (n) { $('#pasteBox').hidden = true; PASTE.imgs = []; PASTE.text = ''; PASTE.names = []; $('#pasteThumbs').innerHTML = ''; }
-};
+  $('#cookM').classList.remove('show');
+  toast(`Customer details filled in (${n}). No contract or job was found, so no scope was written.` + (miss.length ? ' Still missing: ' + miss.join(', ') + '.' : ''));
+  return true;
+}
 const F = id => S.fields.find(f => f.id == id);
 $('#vNew').addEventListener('click', e => {
   if (e.target.closest('[data-edit]')) { const f = F(e.target.closest('.f').dataset.id); if (S.sel !== f.id) { S.sel = f.id; renderFields(); } return; }
@@ -2463,7 +2440,10 @@ async function cookGo(decisions) {
     const base = { company, docType, text, images: CK.imgs || [], names: CK.names || [], instructions: $('#ckIns').value, site };
     const v2 = (localStorage.getItem('cookEngine') || 'v2') === 'v2' && (site.media.length || String(site.notes || '').trim());
     let r;
-    if (!v2) r = await run('cookRun', KEY, Object.assign({ decisions: decisions || null }, base));
+    if (!v2) { const full = run('cookRun', KEY, Object.assign({ decisions: decisions || null }, base)); full.catch(() => { });
+      // no video: it may be only a lead card / email / ID. That quick check runs WHILE the full Cook already works, so a real contract loses no time.
+      if (!decisions) { let lead = false; try { lead = await cookLeadOnly(text, CK.imgs || []); } catch (e) { } if (lead) { ckTimer(false); b.disabled = false; return; } }
+      r = await full; }
     else {
       // 1. understand the whole project (contract + video + photos + notes) before writing anything
       let u = decisions && CK.x && CK.site ? { x: CK.x, site: CK.site, ms: {} } : null;
@@ -2484,6 +2464,7 @@ async function cookGo(decisions) {
   ckTimer(false); b.disabled = false;
 }
 $('#ckGo').onclick = () => cookGo();
+$('#ckText').addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); const dt = new DataTransfer(); fs.forEach(f => dt.items.add(f)); const i = $('#ckFiles'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); } });
 const ckClean = v => String(v == null ? '' : v).replace(/\s*\((?:hand|unclear|uncertain|illegible|maybe|possibly|not sure|unverified|partially|check|written)[^)]*\)?/gi, '').replace(/\s*\?+$/, '').trim();
 const ckDescClean = t => String(t || '').split('\n').filter(l => !/^\s*(?:[-•*]\s*)?(?:add (?:a|an|the) |confirm |verify |check |please |ask |note:|todo|tbd|recommend|consider |make sure )/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 /** The documents to prepare: saved packages and single templates, with the best one picked from what the original says. */
