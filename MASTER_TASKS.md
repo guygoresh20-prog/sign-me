@@ -45,6 +45,7 @@
 | R-425 | S25 §14 | Backend source safe: Code.gs versioned outside the public repo (local backups v42–v50); public repo holds only built pages | DONE | — | — | — |
 | R-426 | S25 §5 | Phones: very large videos decoded in pieces (AudioDecoder) — iPhone Safari support to verify on a real iPhone | UNTESTED | medAudioStream | — | Guy's iPhone test (R-370) |
 | R-428 | S25 §10 | Writer spells out the standard steps instead of "per the company's standard scope"; no contradictory wording ("existing new") | DONE (v51) | cookWrite_ rule 14 | S5 re-run 4/4, S1 9/9 | — |
+| R-429 | Guy | Video loading too slow / did not finish | PARTLY DONE: 2.5× faster live; failure cause unknown | medProcess | live 10-min: 70 s | Guy: device + message on screen |
 | R-427 | S25 §4 | Native video model comparison (Gemini video+audio vs. our pipeline) on the real set | BLOCKED | — | — | R-409, R-410 |
 
 ## P0 — AI VIDEO COMPREHENSION (S24) — understand meaning, not just words
@@ -260,6 +261,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-10 — Video loading speed (Guy: "too slow, did not finish"). Measured live, 10-min video on a fast PC: 172 s → 70 s (sound + pictures in parallel, speech on the graphics card ~1.2 s per 30 s of sound, frames read at 16×). 20-min video in the harness 155 s → 75 s. Cause of Guy's failed attempt still unknown — need device + message (R-429).
 - 2026-12-09 — v51: writer spells out standard steps (R-428 DONE, S5 4/4, S1 9/9).
 - 2026-12-09 — Live benchmark on v50 (whole-video sheets): v2 7/7 scenarios, 45/45 strict checks, 83–224 s. Open writing weakness: vague "per company standard" lines (S5) → next fix (R-428).
 - 2026-12-09 — S25 registered. Backend v50 + site: overview sheets (whole video, every ~2.7 s), server transcription (Gemini, waiting for key), send check no longer asks the employee to confirm the AI; decisions saved in history. Found: the live deployment had been on version 48, not 49 — fixed, v50 live and verified (asrStatus). Tests t34 15/15, t35, t36, t33 36/36, t31 0 problems, t29, t28 pass.
