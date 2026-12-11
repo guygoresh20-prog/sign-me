@@ -765,18 +765,52 @@ const GS = (() => {
     }
     return { bytes: await doc.save(), fields: keep, pages: doc.getPageCount(), overflow };
   }
+  /** S28: content on a layer the original turns OFF (e.g. a design layer with a white box over the logo) is removed before pages are copied,
+   *  because a joined file loses the original's layer settings and every viewer would then SHOW it. Returns how many hidden blocks were removed. */
+  function dropHiddenLayers(doc) {
+    const { PDFName, PDFArray, PDFDict, PDFRef, decodePDFRawStream, PDFRawStream } = PDFLib, ctx = doc.context, N = n => PDFName.of(n);
+    const ocp = doc.catalog.lookupMaybe(N('OCProperties'), PDFDict); if (!ocp) return 0;
+    const D = ocp.lookupMaybe(N('D'), PDFDict); if (!D) return 0;
+    const refs = a => { const arr = a instanceof PDFArray ? a : null; const out = []; if (arr) for (let i = 0; i < arr.size(); i++) out.push(String(arr.get(i))); return out; };
+    const all = refs(ocp.lookupMaybe(N('OCGs'), PDFArray)), on = refs(D.lookupMaybe(N('ON'), PDFArray)), offL = refs(D.lookupMaybe(N('OFF'), PDFArray));
+    const base = String(D.get(N('BaseState')) || '/ON');
+    const off = new Set(base === '/OFF' ? all.filter(r => on.indexOf(r) < 0) : offL); if (!off.size) return 0;
+    let removed = 0;
+    for (const pg of doc.getPages()) {
+      const res = pg.node.Resources(), props = res && res.lookupMaybe(N('Properties'), PDFDict); if (!props) continue;
+      const hidden = new Set(); for (const [k, v] of props.entries()) if (off.has(String(v))) hidden.add(k.asString());
+      if (!hidden.size) continue;
+      const c = pg.node.get(N('Contents')), list = c instanceof PDFArray ? [...Array(c.size()).keys()].map(i => c.get(i)) : [c];
+      const parts = list.map(r => { const st = ctx.lookup(r); return st instanceof PDFRawStream ? new TextDecoder('latin1').decode(decodePDFRawStream(st).decode()) : st && st.getContentsString ? st.getContentsString() : ''; });
+      let txt = parts.join('\n'), out = '', i = 0, changed = false;
+      const re = /\/OC\s*(\/[^\s/<>\[\]()]+)\s*BDC/g; let m;
+      while ((m = re.exec(txt))) { if (!hidden.has(m[1])) continue;
+        // find the matching EMC (marked content can nest)
+        const tok = /(?:^|\s)(BDC|BMC|EMC)(?=\s|$)/g; tok.lastIndex = m.index + m[0].length; let depth = 1, t, end = -1;
+        while ((t = tok.exec(txt))) { if (t[1] === 'EMC') { if (--depth === 0) { end = t.index + t[0].length; break; } } else depth++; }
+        if (end < 0) break;
+        out += txt.slice(i, m.index) + '\n'; i = end; re.lastIndex = end; removed++; changed = true; }
+      if (!changed) continue;
+      out += txt.slice(i);
+      const bytes = new Uint8Array(out.length); for (let k = 0; k < out.length; k++) bytes[k] = out.charCodeAt(k) & 255;
+      pg.node.set(N('Contents'), ctx.register(ctx.flateStream(bytes)));
+    }
+    return removed;
+  }
+  /** One document: same layer clean-up, so every viewer and printer shows exactly what the original shows. */
+  async function cleanLayers(bytes) { const doc = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true }), n = dropHiddenLayers(doc); return n ? { bytes: await doc.save(), removed: n } : { bytes, removed: 0 }; }
   /** Joins several PDFs into one and moves each document's fields to its new page numbers. */
   async function mergePdfs(parts) {
     const { PDFDocument } = PDFLib, out = await PDFDocument.create(), fields = [], index = [];
     let offset = 0, id = 1;
     for (const part of parts) {
-      const src = await PDFDocument.load(part.bytes, { ignoreEncryption: true }), copied = await out.copyPages(src, src.getPageIndices());
+      const src = await PDFDocument.load(part.bytes, { ignoreEncryption: true }); part.hiddenRemoved = dropHiddenLayers(src); const copied = await out.copyPages(src, src.getPageIndices());
       copied.forEach(pg => out.addPage(pg));
       (part.fields || []).forEach(f => fields.push({ ...f, id: id++, page: f.page + offset }));
       index.push({ name: part.name, start: offset, pages: copied.length });
       offset += copied.length;
     }
-    return { bytes: await out.save(), fields, index, pages: offset };
+    return { bytes: await out.save(), fields, index, pages: offset, hiddenRemoved: parts.reduce((a, p) => a + (p.hiddenRemoved || 0), 0) };
   }
   async function buildSigned(bytes, d) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
@@ -827,7 +861,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, layout, textHtml, detectLines, clean };
+  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, layout, textHtml, detectLines, clean };
 })();
 </script>
 
@@ -839,7 +873,7 @@ let KEY = (qs.get('k') || '').trim();
 try { localStorage.removeItem('signme_k'); if (KEY) sessionStorage.setItem('signme_k', KEY); else KEY = sessionStorage.getItem('signme_k') || ''; } catch (e) { }
 if (qs.get('k')) history.replaceState(null, '', location.pathname);
 let ME = '', OWNER = false, PROF = {};
-const { $, $$, COLORS, LABEL, SIZE, esc, toast, run: run0, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, textHtml, detectLines } = GS;
+const { $, $$, COLORS, LABEL, SIZE, esc, toast, run: run0, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, cleanLayers, textHtml, detectLines } = GS;
 /** Server call. Anything that changes templates or packages marks the saved template list as out of date. */
 const run = (fn, ...a) => { if (/^(tpl|pkg)/.test(fn) && !/^tpl(List|Get|Thumbs)$/.test(fn) && typeof TPL !== 'undefined') { TPL.fresh = 0; TPL.at = 0;   // the cached copy of a changed template must not be used
     if (/^tpl(Update|Delete)$/.test(fn) && typeof a[1] === 'string') PDFC.put('map', 'm:' + a[1], null); }
@@ -1587,6 +1621,7 @@ $('#vNew').addEventListener('pointerdown', e => {
 /* send */
 $('#sendBtn').onclick = async () => {
   if (!S.bytes) { toast('Open a PDF first'); return; }
+  if (S.integrityP) { const iv = await S.integrityP, bad = (iv || []).filter(x => !x.soft); if (bad.length) { toast('Cannot send: part of the original (logo, company details or text) is missing on ' + bad.map(x => x.doc + ' page ' + x.page).join(', ') + '. Re-open the template; if it repeats, the template file must be replaced.'); return; } }
   S.sel = null; renderFields();
   const rv = S.fields.find(f => f.review); if (rv) { toast('Choose who signs the red field (Signer assignment required).'); $(`.f[data-id="${rv.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   // the company side is signed now (saved signature) or left blank: then the representative is not emailed
@@ -2075,6 +2110,29 @@ $('#selSave').onclick = async () => { if (!TPL.picked.length) { toast('Pick save
   const n = (prompt('Package name (e.g. Completion Package)') || '').trim(); if (!n) return;
   try { TPL.pkgs = await run('pkgSave', KEY, TPL.co, n, TPL.picked); renderTpls(); toast(`Saved "${n}". Next time, one click selects all ${TPL.picked.length} documents.`); } catch (err) { toast(err.message); } };
 $('#fromLib').onclick = () => { if (COS.includes($('#company').value)) { TPL.co = $('#company').value; TPL.picked = []; } view('tpl'); };
+/** S28 integrity check: every page of the prepared document is drawn next to its ORIGINAL (as the original file shows itself) and compared.
+ *  Ink that is in the original but missing in the prepared page (outside the fields) = something got covered or removed → sending is blocked. */
+async function integrityCheck(parts, m) {
+  const out = []; if (!window.pdfjsLib) { if (window.__pdfjsReady) await window.__pdfjsReady; }
+  const draw = async (pdf, i, s) => { const pg = await pdf.getPage(i + 1), vp = pg.getViewport({ scale: s }), c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); const cx = c.getContext('2d', { willReadFrequently: true }); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: cx, viewport: vp }).promise; return { d: cx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; };
+  try {
+    const merged = await pdfjsLib.getDocument({ data: m.bytes.slice() }).promise; let off = 0;
+    for (const p of parts) {
+      const src = await pdfjsLib.getDocument({ data: p.bytes.slice() }).promise;
+      for (let i = 0; i < src.numPages; i++) {
+        const a = await draw(src, i, 0.5), b = await draw(merged, off + i, 0.5); if (a.w !== b.w || a.h !== b.h) { out.push({ doc: p.name, page: i + 1, why: 'page size changed' }); continue; }
+        const flds = (p.fields || []).filter(f => f.page === i).map(f => [f.x * a.w - 2, f.y * a.h - 2, (f.x + f.w) * a.w + 2, (f.y + f.h) * a.h + 2]);
+        let lost = 0, minX = 1e9, minY = 1e9, maxX = 0, maxY = 0;
+        for (let y = 0; y < a.h; y += 1) for (let x = 0; x < a.w; x += 1) { const k = (y * a.w + x) * 4, la = a.d[k] + a.d[k + 1] + a.d[k + 2], lb = b.d[k] + b.d[k + 1] + b.d[k + 2];
+          if (la < 450 && lb > 735 && !flds.some(r => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3])) { lost++; if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y; } }
+        if (lost > 120) out.push({ doc: p.name, page: i + 1, lost, where: [minX / a.w, minY / a.h, maxX / a.w, maxY / a.h].map(v => Math.round(v * 100)) });
+      }
+      off += src.numPages;
+    }
+  } catch (e) { out.push({ why: 'check could not run: ' + e.message, soft: true }); }
+  S.integrity = out; if (out.some(x => !x.soft)) toast('⚠️ Part of the original document is not visible in the prepared version (' + out.filter(x => !x.soft).map(x => x.doc + ' p.' + x.page).join(', ') + '). Sending is blocked until this is fixed.');
+  return out;
+}
 /** Opens one or more templates in the editor; several become one package. */
 async function useTpls(ids, edit, extra) {
   toast(ids.length > 1 ? 'Joining ' + ids.length + ' documents…' : 'Opening template…');
@@ -2086,7 +2144,8 @@ async function useTpls(ids, edit, extra) {
     // documents that were never set up get their fields placed automatically, each on its own
     if (parts.length > 1 || !edit) await Promise.all(parts.filter(p => !p.fields || !p.fields.length).map(async p => { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }));
     const keepInfo = S.info, keepS = S.signers[0]; reset(); S.info = keepInfo; if (keepS && (keepS.name || keepS.email)) S.signers[0] = keepS; renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
-    const m = parts.length > 1 ? await mergePdfs(parts) : { bytes: parts[0].bytes, fields: parts[0].fields, index: null };
+    const m = parts.length > 1 ? await mergePdfs(parts) : await cleanLayers(parts[0].bytes).then(c => ({ bytes: c.bytes, fields: parts[0].fields, index: null, hiddenRemoved: c.removed }));
+    S.integrityP = integrityCheck(parts, m);   // compares every page with its original, in the background; Send waits for it
     $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
     view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
     if (edit) { S.editTpl = ids[0]; $('#saveTplBtn').textContent = 'Save template'; toast(S.fields.length ? 'The fields are in place. Check them, adjust anything if needed, then press Save template — next time it is ready to send.' : 'Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
