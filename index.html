@@ -1745,7 +1745,7 @@ const SMS = { ready: false, other: (t, co) => (COS || []).find(c => c !== co && 
 function smsHref(phone, body) { const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); return 'sms:' + encodeURIComponent(SV.e164(phone) || phone) + (ios ? '&' : '?') + 'body=' + encodeURIComponent(body); }
 
 /** One summary before sending. Resolves true only when the employee confirms. */
-function sendCheck(co, keepS, fin) {
+async function sendCheck(co, keepS, fin) {
   const ci = COINFO[co] || {}, reply = ci.email || '';
   if (!reply) { toast('No client email is set for ' + co + '. Add it in Team → Company profile.'); return Promise.resolve(false); }
   const docs = (S.parts && S.parts.length ? S.parts.map(p => p.name) : [$('#title').value.trim() || S.name]);
@@ -1756,6 +1756,7 @@ function sendCheck(co, keepS, fin) {
   const rv = S.fields.filter(f => f.review).length; if (rv) warn.push(rv + ' field(s) still need a signer.');
   // Section 13: the employee is never asked to confirm that the AI is right. Only genuinely critical open points (a contract-vs-job-site difference,
   // or a CRITICAL finding of the independent check) need one decision each — any answer is accepted, including "the AI misunderstood".
+  if (typeof CK !== 'undefined' && CK.checking && CK.checkP) { toast('Waiting for the independent check to finish…'); await CK.checkP; }
   const gate = [], info = [];
   if (typeof CK !== 'undefined' && CK.done) {
     (CK.scopeOpen || []).forEach(t => gate.push({ k: 'Difference job site vs. contract: ' + t }));
@@ -2473,7 +2474,7 @@ async function medGem(m, f) {
   m.gem = { uri: file.uri, name: file.name, mime: file.mime || f.type, model: a.model, mode: a.mode, analysis: a.analysis, ms: Math.round(performance.now() - t1), up: m.gup }; m.gst = 'done'; medShow();
 }
 async function medProcess(m) {
-  const f = m.file; m.st = 'work'; medShow();
+  const f = m.file; m.st = 'work'; medShow(); const tM = performance.now();
   try {
     const done = await PDFC.get('map', m.fp + ':done'); if (done) { Object.assign(m, done, { st: 'done', resumed: true }); medShow(); return; }
     if (m.video) {
@@ -2498,6 +2499,7 @@ async function medProcess(m) {
     }
     m.st = 'done'; if (!m.speechFailed) PDFC.put('map', m.fp + ':done', { gem: m.gem || null, oai: m.oai || null, oaiModel: m.oaiModel || '', dur: m.dur, lang: m.lang || '', srvAsr: !!m.srvAsr, segs: m.segs, frames: m.frames, sheets: m.sheets || [], cov: m.cov || null, note: m.note || '' });
   } catch (e) { m.st = 'err'; m.err = e.message; }
+  m.ms = Math.round(performance.now() - tM); if (typeof CK !== 'undefined') CK.mediaMs = Math.max(CK.mediaMs || 0, m.ms);
   medShow(); if (typeof CK !== 'undefined' && CK.waiting && !MED.list.some(x => x.st === 'work' || x.st === 'wait')) { CK.waiting = false; $('#ckGo').click(); }
 }
 let medBusy = false;
@@ -2544,7 +2546,7 @@ $('#ckFiles').onchange = async e => {
         const vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
         await pg.render({ canvasContext: cx, viewport: vp }).promise; CK.imgs.push(await toJpeg(c, 1600, true)); } }
     else if (/^image\//.test(f.type)) { CK.total++; if (CK.imgs.length < CK_MAX) { const im = await createImageBitmap(f); CK.imgs.push(await toJpeg(im, 1600, true)); } } }
-  const skipped = CK.total - CK.imgs.length; const rd = $('#ckReading'); if (rd) rd.remove();
+  const skipped = CK.total - CK.imgs.length; const rd = $('#ckReading'); if (rd) rd.remove(); ckPreRead();
   $('#ckThumbs').innerHTML = CK.imgs.map(d => `<img src="${d}" style="height:70px;border:1px solid #ddd;border-radius:4px">`).join('') +
     (skipped > 0 ? `<div class="warnbox" style="width:100%;margin-top:6px">⚠️ This upload has ${CK.total} pages. Pages ${CK_MAX + 1}–${CK.total} will <b>not</b> be read as pictures${CK.pdfText ? ' (their typed text is still read)' : ''}. Upload them separately if they hold handwriting.</div>` : '');
 };
@@ -2562,6 +2564,23 @@ async function medCloser(rw) {
 }
 $('#ckClr').onclick = e => { e.preventDefault(); MED.list.forEach(m => { if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); }); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); };
 $('#ckMed').onclick = e => { const i = e.target.dataset.medx; if (i == null) return; const m = MED.list[+i]; m.cancel = true; if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); MED.list.splice(+i, 1); medShow(); };
+/** Independent check after the draft is shown: proven problems are fixed in the draft (if the employee has not edited it yet), the rest is shown. */
+function ckCheckRun() {
+  const base = CK.checkBase, t0 = performance.now(), draft = ($('#ckDesc') || {}).value; CK.checkBase = null; CK.checking = true; ckVerifyBox('⏳ Independent check against the video and the contract is running… (you can review meanwhile; sending waits for it)');
+  CK.checkP = run('cookCheck', KEY, base).then(r => { CK.checking = false; if (CK.stages) CK.stages.check = Math.round(performance.now() - t0);
+    const ta = $('#ckDesc'), untouched = ta && ta.value === draft; let applied = 0;
+    if (r.text && untouched) { ta.value = ckDescClean(r.text); if (CK.w) CK.w.text = r.text; applied = r.verify.fixed.length; } else if (r.text) r.verify.open = r.verify.fixed.map(i => ({ severity: 'major', problem: i.problem, fix: i.fix })).concat(r.verify.open), r.verify.fixed = [];
+    if (CK.w) CK.w.verify = r.verify; if (window.__COOKLAST) { __COOKLAST.verify = r.verify; __COOKLAST.text = ta ? ta.value : __COOKLAST.text; __COOKLAST.stages = CK.stages; }
+    ckVerifyBox(null, r.verify); if (applied) toast('Independent check done: ' + applied + ' correction' + (applied > 1 ? 's' : '') + ' applied to the scope.'); return r.verify; })
+    .catch(e => { CK.checking = false; const v = { checked: 0, fixed: [], open: [], error: e.message }; if (CK.w) CK.w.verify = v; ckVerifyBox(null, v); return v; });
+}
+function ckVerifyBox(msg, V) { let b = $('#ckVer'); const host = $('#ckOut'); if (!host) return; if (!b) { b = document.createElement('div'); b.id = 'ckVer'; const d = $('#ckDesc'); (d ? d.parentNode : host).insertBefore(b, d ? d.nextSibling : null); }
+  if (msg) { b.innerHTML = `<div class="okbox" style="margin:6px 0">${esc(msg)}</div>`; return; }
+  b.innerHTML = siteHtml.verifyHtml ? siteHtml.verifyHtml(V) : `<div class="${V.open.length ? 'warnbox' : 'okbox'}" style="margin:6px 0">🔎 <b>Independent check</b>${V.engine ? ' (' + esc(V.engine) + ')' : ''}: ${V.checked || 0} lines checked${V.fixed.length ? ' · <b>' + V.fixed.length + ' corrected</b>' : ''}${V.open.length ? ' · <b>' + V.open.length + ' need your decision</b>' : ' · no open problems'}${V.error ? ' (could not finish: ' + esc(V.error) + ')' : ''}${V.open.map(i => `<div class="siteF ask" style="margin-top:4px"><b>${esc(i.problem)}</b>${i.fix ? '<br>Suggested fix: ' + esc(i.fix) : ''}</div>`).join('')}</div>`; }
+/** S30: the contract is read on the server as soon as it is here — in parallel with the video analysis (the same reading is reused by Cook). */
+function ckPreRead() { clearTimeout(CK.preT); CK.preT = setTimeout(() => { const text = [$('#ckText').value, CK.pdfText || ''].filter(s => s.trim()).join('\n');
+  if (!(CK.imgs || []).length && text.trim().length < 40) return; const t0 = performance.now();
+  CK.preP = run('cookPreRead', KEY, { company: $('#company').value, docType: $('#ckDoc').value, text, images: CK.imgs || [], names: CK.names || [] }).then(r => { CK.preMs = Math.round(performance.now() - t0); return r; }).catch(() => null); }, 1200); }
 async function cookGo(decisions) {
   const text = [$('#ckText').value, CK.pdfText || ''].filter(s => s.trim()).join('\n'), company = decisions ? CK.company : $('#company').value, docType = decisions ? CK.docType : $('#ckDoc').value;
   const busy = MED.list.filter(m => m.st === 'work' || m.st === 'wait');
@@ -2581,23 +2600,28 @@ async function cookGo(decisions) {
     else {
       // 1. understand the whole project (contract + video + photos + notes) before writing anything
       let u = decisions && CK.x && CK.site ? { x: CK.x, site: CK.site, ms: {} } : null;
-      if (!u) { CK.stage = 'Understanding the project: what is shown, said, agreed and excluded…'; u = await run('cookUnderstand', KEY, base);
+      const st = CK.stages = { media: CK.mediaMs || 0 }; let tq = performance.now(); const lap = k => { const n = performance.now(); st[k] = Math.round(n - tq); tq = n; };
+      if (CK.preP) { CK.stage = 'Finishing the contract reading…'; await CK.preP; lap('contractWait'); }
+      if (!u) { CK.stage = 'Understanding the project: what is shown, said, agreed and excluded…'; u = await run('cookUnderstand', KEY, base); lap('understand'); st.read = u.ms && u.ms.read;
         // 2. a closer look at the moments it was unsure about (full-resolution pictures from the employee's own video)
         if (u.site && (u.site.rewatch || []).length) { const extra = await medCloser(u.site.rewatch);
-          if (extra.length) { CK.stage = 'Taking a closer look at ' + u.site.rewatch.map(w => w.from).join(', ') + '…'; const u2 = await run('cookUnderstand', KEY, Object.assign({}, base, { extra, draft: u.site })); if (u2.site) { u2.site.evidence = u.site.evidence; u2.site.closer = extra.length; u = Object.assign(u2, { use2: u2.use, use: u.use, ms: Object.assign({}, u.ms, { understand2: u2.ms.understand }) }); } } } }
+          if (extra.length) { CK.stage = 'Taking a closer look at ' + u.site.rewatch.map(w => w.from).join(', ') + '…'; const u2 = await run('cookUnderstand', KEY, Object.assign({}, base, { extra, draft: u.site })); lap('closer'); if (u2.site) { u2.site.evidence = u.site.evidence; u2.site.closer = extra.length; u = Object.assign(u2, { use2: u2.use, use: u.use, ms: Object.assign({}, u.ms, { understand2: u2.ms.understand }) }); } } } }
       // 3. write, 4. independent check against the original evidence, 5. corrections
-      CK.stage = 'Writing the scope, then checking it independently against the video and the contract…';
-      const c = await run('cookCompose', KEY, Object.assign({ x: u.x, siteResult: u.site, decisions: decisions || null }, base));
+      CK.stage = 'Writing the scope…';
+      const c = await run('cookCompose', KEY, Object.assign({ x: u.x, siteResult: u.site, decisions: decisions || null, verify: false }, base)); lap('write');
+      c.w.verify = null; CK.checkBase = Object.assign({ x: u.x, siteResult: u.site, decisions: decisions || null, text: c.w.text }, base);
       const use = {}; [u.use, u.use2, c.use].forEach(o => Object.keys(o || {}).forEach(m => { const a = use[m] = use[m] || { in: 0, out: 0, calls: 0 }; a.in += o[m].in; a.out += o[m].out; a.calls += o[m].calls; }));
       r = { x: u.x, site: u.site, w: c.w, ms: Object.assign({}, u.ms, c.ms), use };
     }
     if (tl) await tl; CK.models = [...new Set([].concat(Object.keys(r.use || {}), MED.list.map(m => m.gem && m.gem.model + ' (' + m.gem.mode + ' video)'), MED.list.map(m => m.oaiModel && m.oaiModel + ' (transcription)'), r.w && r.w.verify && r.w.verify.engine ? [r.w.verify.engine + ' (independent check)'] : []).filter(Boolean))]; CK.ms = r.ms; CK.site = r.site; CK.x = r.x; CK.dec = decisions || {}; CK.stage = ''; cookShow(r.x, r.w, company, docType);
-    window.__COOKLAST = { engine: v2 ? 'v2' : 'v1', ms: r.ms, use: r.use || null, text: r.w && r.w.text, verify: r.w && r.w.verify, site: r.site && { findings: r.site.findings, conflicts: r.site.conflicts, unclear: r.site.unclear, seen: r.site.seen, ledger: r.site.model && r.site.model.ledger } };   // for the quality benchmark
+    if (v2 && CK.checkBase) ckCheckRun();   // the draft is on screen; the independent check runs now (sending waits for it)
+    window.__COOKLAST = { stages: CK.stages || null, engine: v2 ? 'v2' : 'v1', ms: r.ms, use: r.use || null, text: r.w && r.w.text, verify: r.w && r.w.verify, site: r.site && { findings: r.site.findings, conflicts: r.site.conflicts, unclear: r.site.unclear, seen: r.site.seen, ledger: r.site.model && r.site.model.ledger } };   // for the quality benchmark
     if (!$('#cookM').classList.contains('show')) toast('The contract is prepared — open Cook to review it.');
   } catch (err) { toast(err.message); }
   ckTimer(false); b.disabled = false;
 }
 $('#ckGo').onclick = () => cookGo();
+$('#ckText').addEventListener('input', () => ckPreRead()); $('#ckDoc').addEventListener('change', () => ckPreRead());
 $('#ckText').addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); const dt = new DataTransfer(); fs.forEach(f => dt.items.add(f)); const i = $('#ckFiles'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); } });
 const ckClean = v => String(v == null ? '' : v).replace(/\s*\((?:hand|unclear|uncertain|illegible|maybe|possibly|not sure|unverified|partially|check|written)[^)]*\)?/gi, '').replace(/\s*\?+$/, '').trim();
 const ckDescClean = t => String(t || '').split('\n').filter(l => !/^\s*(?:[-•*]\s*)?(?:add (?:a|an|the) |confirm |verify |check |please |ask |note:|todo|tbd|recommend|consider |make sure )/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();

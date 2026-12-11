@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v52 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
+**Current version:** backend Apps Script deployment v53 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -33,6 +33,17 @@
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0 — VIDEO PROCESSING TOO SLOW (S30): 90-second video took ~7 minutes
+| ID | Src | Requirement | Status | Where | Test | Needs |
+|---|---|---|---|---|---|---|
+| R-470 | S30 | Measured cause (server log, 2026-12-10 17:39–17:45): 3 long Claude Opus calls in a row — 145 s (contract reading + understanding), 72 s (full second reading for a closer look), ~100 s (write → check → fix); browser video analysis before that. Not frozen, no retries. | DONE (diagnosis) | executions log | — | — |
+| R-471 | S30 | Contract read while the video is still being analysed (pre-read, cached, reused) | DONE (v53 + site) | cookPreRead, ckPreRead | t41 1 | — |
+| R-472 | S30 | Closer look = focused patch of the unclear moments (small answer) instead of a full second reading | DONE | cookUnderstand_ (draft) | t41 2,5 | — |
+| R-473 | S30 | Concise understanding output (output length is the main time cost) | DONE | UNDERSTAND_TASK step 8 | — | measure live |
+| R-474 | S30 | Draft shown right after writing; independent check + fix run after it; sending waits for the check; employee edits are never overwritten | DONE | cookCheck, ckCheckRun, sendCheck | t41 3 | — |
+| R-475 | S30 | Every stage timed (media, contract wait, understand, closer look, write, check) and kept with the result | DONE | CK.stages, AI_TIMES | t41 4 | — |
+| R-476 | S30 | Targets 30 s→<15 s, 90 s→<30 s, 5 min→<60 s, 10 min→<120 s | OPEN | — | — | Opus at its default effort cannot write+understand in 30 s; the realistic path to these targets is Gemini (fast native video) for understanding — needs GEMINI key |
 
 ## P0 — PRODUCTION FEEDBACK (S28) + MISSING LOGO IN EXECUTED CONTRACT (S29)
 | ID | Src | Requirement | Status | Where | Test | Needs |
@@ -299,6 +310,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-10 — S30 P0 speed: diagnosis from the live log, v53 + site: contract pre-read, focused closer look, concise understanding, draft before check, stage timings. t41 6/6, t29/t34/t37/t38 pass.
 - 2026-12-10 — S28/S29 registered. P0 missing-logo root cause found and fixed live (hidden template layer exposed by joining); integrity check blocks sending if original content is missing; 40 templates audited.
 - 2026-12-10 — S27 editor: only the active field shows controls, smart toolbar position, phone dock, Clean View. t39 11/11 on 390/820/1300 px; t29, t31 (0 problems), t32, t34, t13 pass.
 - 2026-12-10 — S26 registered and built: multi-engine pipeline (Gemini video agentic + OpenAI gpt-transcribe + Claude + Gemini verification), engine per role, model record per analysis, cost table. Backend v52. Waiting for GEMINI + OPENAI keys and real videos for the A–D benchmark.
