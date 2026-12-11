@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v51 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
+**Current version:** backend Apps Script deployment v52 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -33,6 +33,18 @@
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0 — MULTI-ENGINE VIDEO INTELLIGENCE (S26) — supplements S24/S25
+| ID | Src | Requirement | Status | Where | Test | Needs |
+|---|---|---|---|---|---|---|
+| R-440 | S26 §13 | Engine per role, changeable in Script properties; model record per analysis in document history | DONE (code) | aiEngines, gemPick_, adminCreate | t38 | — |
+| R-441 | S26 §2,3 | Original video to Gemini (direct from browser, relay fallback), Gemini 4 Argon, agentic mode (static/hybrid selectable) | BUILT | vidUpload*, vidAnalyze, medGem | t38 11/11, t38b | GEMINI key, Argon access |
+| R-442 | S26 §4 | Independent OpenAI transcription (gpt-transcribe; gpt-4o-transcribe deprecated 2027-02-26), real piece times | BUILT | asrOpenAI | t38 | OPENAI key |
+| R-443 | S26 §5 | Cross-engine reconciliation in Claude (compare, never trust one, ask with both versions) | DONE (code) | UNDERSTAND_TASK step 0, siteBundle_ | t38 | real-video proof |
+| R-444 | S26 §8 | Independent verification by Gemini against the original video; Claude check if Gemini fails | BUILT | cookVerify_ | t38 | keys |
+| R-445 | S26 §15 | Cost per 1/5/10/20/30 min + monthly 100/500/1000 (estimates) | DONE (estimate) | AI_ENGINES.md | — | measure with keys |
+| R-446 | S26 §14 | Benchmark A/B/C/D on the same real videos incl. unseen | BLOCKED | — | — | keys + real videos (R-409) |
+| R-447 | S26 §12 | Phone only uploads/reviews; analysis on servers | DONE when keys are in | medGem, asrOpenAI | t38 | keys |
 
 ## P0 — PROFESSIONAL-GRADE VIDEO INTELLIGENCE OVERHAUL (S25) — continues S24
 | ID | Src | Requirement | Status | Where | Test | Needs |
@@ -257,11 +269,13 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-201 | Approve KB master scope sheets | approval gate is your rule |
 | R-202 | Gmail "Send mail as" for each company address + allow Gmail permission | so the From address is the company, not the storage account (R-001) |
 | R-204 | Approve the Cloudflare migration (PERFORMANCE_OVERHAUL_2026-12-07.md), create the Cloudflare account and add a payment method | measured: the remaining slowness is Apps Script + Drive; targets cannot be met on them |
+| R-448 | OpenAI API key (OPENAI_API_KEY) → AI_ENGINES.md | only Guy may paste keys; unlocks independent transcription |
 | R-410 | Gemini API key → SETUP_SERVER_AI.md (5 min, ≈$5–10/month) | only Guy may paste keys; unlocks server transcription + native-video comparison |
 | R-409 | 5–10 real job-site videos + the correct scope for each (from an estimator) | acceptance must be on real videos, not synthetic |
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-10 — S26 registered and built: multi-engine pipeline (Gemini video agentic + OpenAI gpt-transcribe + Claude + Gemini verification), engine per role, model record per analysis, cost table. Backend v52. Waiting for GEMINI + OPENAI keys and real videos for the A–D benchmark.
 - 2026-12-10 — Guy approved: "Paste a lead card" button removed; Cook is the single entry. Cook takes contract, video, photos, text, lead card, email or ID; with no video, a quick lead check runs in parallel with the full Cook: lead / email / ID only → customer details filled, no scope written; a contract → the full Cook with no added time. Mic + screenshot paste moved into Cook. t37 8/8; t13, t29, t31 (0 problems), t32, t34 pass.
 - 2026-12-10 — Video loading speed (Guy: "too slow, did not finish"). Measured live, 10-min video on a fast PC: 172 s → 70 s (sound + pictures in parallel, speech on the graphics card ~1.2 s per 30 s of sound, frames read at 16×). 20-min video in the harness 155 s → 75 s. Cause of Guy's failed attempt still unknown — need device + message (R-429).
 - 2026-12-09 — v51: writer spells out standard steps (R-428 DONE, S5 4/4, S1 9/9).

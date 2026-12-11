@@ -1566,7 +1566,7 @@ $('#sendBtn').onclick = async () => {
       const { PDFDocument } = PDFLib, one = await PDFDocument.create(), jpg = await one.embedJpg(await (await fetch(cv.toDataURL('image/jpeg', 0.88))).arrayBuffer()), pgx = one.addPage([v1.width, v1.height]); pgx.drawImage(jpg, { x: 0, y: 0, width: v1.width, height: v1.height });
       first = bytesToB64(await one.save()); pd.destroy(); } catch (e) { first = ''; }
     let sha = ''; try { sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', prep.bytes))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { }   // fingerprint here (fast); the server re-checks it right after
-    const r = await run('adminCreate', KEY, { reviewNotes: (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
+    const r = await run('adminCreate', KEY, { aiModels: (typeof CK !== 'undefined' && CK.models) || [], reviewNotes: (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont })), signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
     SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
@@ -2247,13 +2247,14 @@ function medCuts(pcm, sr, target) {   // piece boundaries at the quietest 0.2 s 
     for (let c = at - 4 * sr; c <= at + 4 * sr; c += win) { let e = 0; for (let i = c; i < c + win; i += 4) e += pcm[i] * pcm[i]; if (e < bestE) { bestE = e; best = c; } }
     cuts.push(Math.round(best)); at = best + target * sr; }
   cuts.push(pcm.length); return cuts; }
-async function medAudioServer(m, pcm, sr) {
-  const cuts = medCuts(pcm, sr, 60), jobs = [], out = []; let done = 0; m.asr = { pieces: cuts.length - 1, ms: 0, model: '' };
+async function medAudioServer(m, pcm, sr, fn) {
+  fn = fn || 'siteTranscribe'; const tag = fn === 'asrOpenAI' ? 'o' : 'g';
+  const cuts = medCuts(pcm, sr, fn === 'asrOpenAI' ? 30 : 60), jobs = [], out = []; let done = 0; m.asr = { pieces: cuts.length - 1, ms: 0, model: '', fn };
   for (let i = 0; i < cuts.length - 1; i++) jobs.push(i);
-  const one = async i => { const k = 'g' + i; if (m.segCache[k]) { out[i] = m.segCache[k]; done++; return; }
+  const one = async i => { const k = tag + i; if (m.segCache[k]) { out[i] = m.segCache[k]; done++; return; }
     const a = cuts[i], b = cuts[i + 1], part = pcm.subarray(a, b); let rms = 0; for (let j = 0; j < part.length; j += 8) rms += part[j] * part[j]; rms = Math.sqrt(rms / Math.max(1, part.length / 8));
     if (rms < 0.002) { out[i] = []; done++; return; }   // silence: nothing to send
-    const t0 = performance.now(), r = await run('siteTranscribe', KEY, { wav: medWav(part, sr), t0: a / sr, dur: (b - a) / sr });
+    const t0 = performance.now(), r = await run(fn, KEY, { wav: medWav(part, sr), t0: a / sr, dur: (b - a) / sr });
     m.asr.ms += performance.now() - t0; m.asr.model = r.model; out[i] = r.segs; m.segCache[k] = r.segs; PDFC.put('map', m.fp, { segs: m.segCache }); done++; m.pa = done / jobs.length; medShow(); };
   const t0 = performance.now(), q = jobs.slice();
   await Promise.all([0, 1, 2, 3, 4].map(async () => { let i; while ((i = q.shift()) != null) { if (m.cancel) throw new Error('Stopped.'); await one(i); } }));
@@ -2267,8 +2268,11 @@ async function medAudio(m, f) {
     else { const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 16000, 16000), buf = await ac.decodeAudioData(await f.arrayBuffer()); pcm = buf.getChannelData(0); sr = buf.sampleRate; }
   } catch (e) { if (/Stopped/.test(e.message)) throw e; m.note = m.video ? 'no sound track could be read, so only the pictures are used' : ''; if (!m.video) throw new Error('This recording cannot be read here. Use MP3, M4A or WAV.'); return []; }
   const cache = (await PDFC.get('map', m.fp)) || {}; m.segCache = cache.segs || {};
+  if (MED.oai && localStorage.getItem('asrLocal') !== '1') {   // OpenAI: independent server transcription (Gemini hears the sound separately with the video)
+    try { const sg = await medAudioServer(m, pcm, sr, 'asrOpenAI'); m.oai = sg; m.oaiModel = m.asr.model; return sg; } catch (e) { if (/Stopped/.test(e.message)) throw e; m.note = 'OpenAI transcription failed (' + e.message.slice(0, 80) + ')'; medShow(); }
+  }
   if (MED.srv && localStorage.getItem('asrLocal') !== '1') {   // server-side speech recognition (accurate, multilingual, same on every phone)
-    try { return await medAudioServer(m, pcm, sr); } catch (e) { if (/Stopped/.test(e.message)) throw e; m.note = 'server transcription failed (' + e.message.slice(0, 80) + '), using this computer instead'; medShow(); }
+    try { return await medAudioServer(m, pcm, sr); } catch (e) { if (/Stopped/.test(e.message)) throw e; m.note = (m.note ? m.note + '; ' : '') + 'server transcription failed (' + e.message.slice(0, 80) + '), using this computer instead'; medShow(); }
   }
   const win = 30 * sr, segs = [], n = Math.ceil(pcm.length / win);
   for (let i = 0; i < n; i++) {
@@ -2340,6 +2344,24 @@ async function medPointing(m, v, max) {
   }
   m.frames.sort((a, b) => a.t - b.t);
 }
+/** S26: the ORIGINAL video goes to Google (straight from the browser when allowed, else 8 MB pieces through the server), then Gemini watches and listens to all of it. */
+async function medGem(m, f) {
+  m.gst = 'uploading'; m.gp = 0; medShow();
+  const st = await run('vidUploadStart', KEY, { size: f.size, mime: f.type || 'video/mp4', name: f.name }); let file = null; const t0 = performance.now();
+  if (st.direct) { try { const r = await fetch(st.direct, { method: 'POST', headers: { 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' }, body: f });
+      if (r.ok) { const j = await r.json(); file = j.file && { name: j.file.name, uri: j.file.uri, state: j.file.state, mime: j.file.mimeType }; } } catch (e) { file = null; } }
+  if (!file) { const CH = st.chunk || 8388608;   // relay: the browser blocked the direct send
+    for (let off = 0; off < f.size; off += CH) { if (m.cancel) throw new Error('Stopped.'); const last = off + CH >= f.size, buf = new Uint8Array(await f.slice(off, Math.min(f.size, off + CH)).arrayBuffer());
+      let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      const r = await run('vidUploadChunk', KEY, { token: st.token, offset: off, data: btoa(bin), last }); m.gp = Math.min(1, (off + CH) / f.size); medShow(); if (last) file = r.file; } }
+  if (!file || !file.uri) throw new Error('the video could not be sent to the video engine');
+  m.gup = Math.round(performance.now() - t0); m.gst = 'processing'; medShow();
+  for (let i = 0; i < 120 && file.state !== 'ACTIVE'; i++) { if (m.cancel) throw new Error('Stopped.'); await new Promise(r => setTimeout(r, 2500)); const s2 = await run('vidFileState', KEY, file.name); file.state = s2.state; if (s2.state === 'FAILED') throw new Error('Google could not process this video'); }
+  m.gst = 'watching'; medShow(); const t1 = performance.now();
+  const ctx = [$('#ckText') ? $('#ckText').value : '', (typeof CK !== 'undefined' && CK.pdfText) || '', $('#ckIns') ? $('#ckIns').value : ''].filter(Boolean).join('\n');
+  const a = await run('vidAnalyze', KEY, { uri: file.uri, mime: file.mime || f.type || 'video/mp4', context: ctx });
+  m.gem = { uri: file.uri, name: file.name, mime: file.mime || f.type, model: a.model, mode: a.mode, analysis: a.analysis, ms: Math.round(performance.now() - t1), up: m.gup }; m.gst = 'done'; medShow();
+}
 async function medProcess(m) {
   const f = m.file; m.st = 'work'; medShow();
   try {
@@ -2353,8 +2375,10 @@ async function medProcess(m) {
       if (!v.videoWidth) throw new Error('The pictures of this video cannot be decoded on this computer (often HEVC). On iPhone choose “Most Compatible”, or send it as MP4.');
       const vids = MED.list.filter(x => x.video && x.st !== 'err').length || 1, cap = Math.max(8, Math.floor(MED_LIMIT.frames / vids));
       // sound and pictures are read AT THE SAME TIME (was one after the other)
+      const gem = MED.vid ? medGem(m, f).catch(e => { if (/Stopped/.test(e.message)) throw e; m.gst = 'err'; m.note = (m.note ? m.note + '; ' : '') + 'Gemini video engine: ' + e.message.slice(0, 100); }) : null;
       const [segs, frames] = await Promise.all([medAudio(m, f), medFrames(m, v, Math.max(6, cap - 6), Math.floor(MED_LIMIT.tiles / vids))]);
       m.segs = segs; m.frames = frames;
+      if (gem) { m.pf = 1; m.pa = 1; await gem; }   // the video engine runs alongside; its result is waited for before Cook
       await medPointing(m, v, 6);   // the moments the speaker says "this / here": full pictures added afterwards
       v.removeAttribute('src'); v.load();
     } else {
@@ -2362,7 +2386,7 @@ async function medProcess(m) {
       m.dur = a.duration; if (m.dur > MED_LIMIT.minutes * 60) throw new Error(`This recording is ${mmss(m.dur)} long. The limit is ${MED_LIMIT.minutes} minutes; recordings are never cut — split it.`);
       m.segs = await medAudio(m, f); m.frames = [];
     }
-    m.st = 'done'; if (!m.speechFailed) PDFC.put('map', m.fp + ':done', { dur: m.dur, lang: m.lang || '', srvAsr: !!m.srvAsr, segs: m.segs, frames: m.frames, sheets: m.sheets || [], cov: m.cov || null, note: m.note || '' });
+    m.st = 'done'; if (!m.speechFailed) PDFC.put('map', m.fp + ':done', { gem: m.gem || null, oai: m.oai || null, oaiModel: m.oaiModel || '', dur: m.dur, lang: m.lang || '', srvAsr: !!m.srvAsr, segs: m.segs, frames: m.frames, sheets: m.sheets || [], cov: m.cov || null, note: m.note || '' });
   } catch (e) { m.st = 'err'; m.err = e.message; }
   medShow(); if (typeof CK !== 'undefined' && CK.waiting && !MED.list.some(x => x.st === 'work' || x.st === 'wait')) { CK.waiting = false; $('#ckGo').click(); }
 }
@@ -2378,14 +2402,14 @@ function medPct(m) { return m.st === 'done' ? 100 : Math.round(100 * (m.video ? 
 function medShow() {
   const box = $('#ckMed'); if (!box) return;
   box.innerHTML = MED.list.map((m, i) => `<div class="medRow${m.st === 'err' ? ' bad' : ''}"><span>${m.video ? '🎥' : '🎙'}</span><b>${esc(m.name)}</b><span class="muted">${m.dur ? mmss(m.dur) : ''}</span>
-    <span class="grow">${m.st === 'err' ? '⚠️ ' + esc(m.err) : m.st === 'done' ? `✓ ${m.segs.length ? m.segs.length + ' spoken parts' + (m.srvAsr ? ' (server transcription' + (m.lang ? ', ' + esc(m.lang) : '') + ')' : '') : 'no speech'}${m.video ? ' · ' + m.frames.length + ' key pictures' + (m.cov ? ' · whole video seen, a moment every ' + m.cov.every + ' s' : '') : ''}${m.resumed ? ' (already analyzed)' : ''}${m.note ? ' · ' + esc(m.note) : ''}`
-      : m.st === 'wait' ? 'waiting…' : m.dl != null ? `Downloading the speech model to this computer (first time only) ${m.dl}%` : `${MED.srv ? 'Analyzing (speech on the server)' : 'Analyzing on this computer'}… ${medPct(m)}%`}</span>
+    <span class="grow">${m.st === 'err' ? '⚠️ ' + esc(m.err) : m.st === 'done' ? `✓ ${m.gem ? 'watched by ' + esc(m.gem.model) + ' · ' : ''}${m.segs.length ? m.segs.length + ' spoken parts' + (m.oai ? ' (OpenAI ' + esc(m.oaiModel || '') + ')' : m.srvAsr ? ' (server transcription' + (m.lang ? ', ' + esc(m.lang) : '') + ')' : '') : 'no speech'}${m.video ? ' · ' + m.frames.length + ' key pictures' + (m.cov ? ' · whole video seen, a moment every ' + m.cov.every + ' s' : '') : ''}${m.resumed ? ' (already analyzed)' : ''}${m.note ? ' · ' + esc(m.note) : ''}`
+      : m.st === 'wait' ? 'waiting…' : m.dl != null ? `Downloading the speech model to this computer (first time only) ${m.dl}%` : `${m.gst === 'uploading' ? 'Sending the original video to the video engine… ' + Math.round((m.gp || 0) * 100) + '% · ' : m.gst === 'processing' ? 'Video engine is preparing the video… · ' : m.gst === 'watching' ? 'Gemini is watching and listening to the whole video… · ' : ''}${MED.oai ? 'speech: OpenAI' : MED.srv ? 'speech on the server' : 'on this computer'} ${medPct(m)}%`}</span>
     ${m.st !== 'done' && m.st !== 'err' ? `<span class="medBar"><i style="width:${medPct(m)}%"></i></span>` : ''}<button class="btn sm" data-medx="${i}">Remove</button></div>`).join('');
   const busy = MED.list.filter(m => m.st === 'work' || m.st === 'wait'), chip = $('#medChip');
   if (chip) { chip.hidden = !busy.length; if (busy.length) chip.textContent = '🎥 Video analysis ' + Math.round(busy.reduce((a, m) => a + medPct(m), 0) / busy.length) + '%'; }
 }
 function medPayload() {
-  return MED.list.filter(m => m.st === 'done').map(m => ({ name: m.name, video: m.video, dur: Math.round(m.dur || 0), segs: m.segs.map(s => [Math.round(s[0] * 10) / 10, Math.round(s[1] * 10) / 10, s[2]]), lang: m.lang || '', frames: m.frames.map(f => ({ t: f.t, why: f.why, img: f.img })), sheets: (m.sheets || []).map(x => ({ from: x.from, to: x.to, n: x.n, img: x.img })), cov: m.cov || null }));
+  return MED.list.filter(m => m.st === 'done').map(m => ({ gem: m.gem ? { uri: m.gem.uri, mime: m.gem.mime, model: m.gem.model, mode: m.gem.mode, analysis: m.gem.analysis } : null, oai: m.oai || null, oaiModel: m.oaiModel || '', name: m.name, video: m.video, dur: Math.round(m.dur || 0), segs: m.segs.map(s => [Math.round(s[0] * 10) / 10, Math.round(s[1] * 10) / 10, s[2]]), lang: m.lang || '', frames: m.frames.map(f => ({ t: f.t, why: f.why, img: f.img })), sheets: (m.sheets || []).map(x => ({ from: x.from, to: x.to, n: x.n, img: x.img })), cov: m.cov || null }));
 }
 /** Opens the employee's own video at the moment a point was made (internal only). */
 function medJump(file, t) {
@@ -2426,8 +2450,8 @@ async function medCloser(rw) {
       for (let i = 0; i < n && out.length < 16; i++) { const t = n === 1 ? a : a + (b - a) * i / (n - 1); try { await medSeek(v, t); const s2 = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * s2); c.height = Math.round(v.videoHeight * s2); cx.drawImage(v, 0, 0, c.width, c.height); out.push({ file: 1, t: Math.round(t * 10) / 10, img: c.toDataURL('image/jpeg', 0.85) }); } catch (e) { } } }
   } catch (e) { } v.removeAttribute('src'); v.load(); return out;
 }
-$('#ckClr').onclick = e => { e.preventDefault(); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); };
-$('#ckMed').onclick = e => { const i = e.target.dataset.medx; if (i == null) return; const m = MED.list[+i]; m.cancel = true; MED.list.splice(+i, 1); medShow(); };
+$('#ckClr').onclick = e => { e.preventDefault(); MED.list.forEach(m => { if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); }); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); };
+$('#ckMed').onclick = e => { const i = e.target.dataset.medx; if (i == null) return; const m = MED.list[+i]; m.cancel = true; if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); MED.list.splice(+i, 1); medShow(); };
 async function cookGo(decisions) {
   const text = [$('#ckText').value, CK.pdfText || ''].filter(s => s.trim()).join('\n'), company = decisions ? CK.company : $('#company').value, docType = decisions ? CK.docType : $('#ckDoc').value;
   const busy = MED.list.filter(m => m.st === 'work' || m.st === 'wait');
@@ -2457,7 +2481,7 @@ async function cookGo(decisions) {
       const use = {}; [u.use, u.use2, c.use].forEach(o => Object.keys(o || {}).forEach(m => { const a = use[m] = use[m] || { in: 0, out: 0, calls: 0 }; a.in += o[m].in; a.out += o[m].out; a.calls += o[m].calls; }));
       r = { x: u.x, site: u.site, w: c.w, ms: Object.assign({}, u.ms, c.ms), use };
     }
-    if (tl) await tl; CK.ms = r.ms; CK.site = r.site; CK.x = r.x; CK.dec = decisions || {}; CK.stage = ''; cookShow(r.x, r.w, company, docType);
+    if (tl) await tl; CK.models = [...new Set([].concat(Object.keys(r.use || {}), MED.list.map(m => m.gem && m.gem.model + ' (' + m.gem.mode + ' video)'), MED.list.map(m => m.oaiModel && m.oaiModel + ' (transcription)'), r.w && r.w.verify && r.w.verify.engine ? [r.w.verify.engine + ' (independent check)'] : []).filter(Boolean))]; CK.ms = r.ms; CK.site = r.site; CK.x = r.x; CK.dec = decisions || {}; CK.stage = ''; cookShow(r.x, r.w, company, docType);
     window.__COOKLAST = { engine: v2 ? 'v2' : 'v1', ms: r.ms, use: r.use || null, text: r.w && r.w.text, verify: r.w && r.w.verify, site: r.site && { findings: r.site.findings, conflicts: r.site.conflicts, unclear: r.site.unclear, seen: r.site.seen, ledger: r.site.model && r.site.model.ledger } };   // for the quality benchmark
     if (!$('#cookM').classList.contains('show')) toast('The contract is prepared — open Cook to review it.');
   } catch (err) { toast(err.message); }
@@ -2845,7 +2869,7 @@ if (!KEY) showLogin();
 else {
   /* Opening the app: show what we had a moment ago at once, then refresh it from the server in ONE call. */
   const applyBoot = b => {
-    ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on); SMS.ready = !!b.sms; MED.srv = !!b.asr;
+    ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on); SMS.ready = !!b.sms; MED.srv = !!b.asr; MED.vid = !!b.vid; MED.oai = !!b.oai;
     $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected';
     $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
     $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; $('#actTab').hidden = !OWNER;
