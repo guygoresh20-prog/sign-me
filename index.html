@@ -217,8 +217,8 @@ body.cleanview #vNew .ov .f{border-color:transparent!important;background:transp
 body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview #vNew .ov .f .ph,body.cleanview #vNew .fx,body.cleanview #vNew .ov .f::after{display:none!important}
 #cleanBtn.on{background:var(--acc);border-color:var(--acc);color:#fff}
 @media (pointer:coarse){ #vNew .ov .f:not(.sel){border-width:1.5px} }
-#vNew .ov .f{container-type:size}
-#vNew .ov .f:not(.sel) .ph{font-size:min(10px,58cqh);line-height:1}
+/* NOTE: never make .f a size container — field text is sized in page units (cqw of the page); a container on .f shrinks it (S31 regression) */
+#vNew .ov .f:not(.sel) .ph{font-size:9px;line-height:1}
 @media (max-width:900px){
   #vNew .ov .f.sel .tab.dock{position:fixed;left:8px;right:8px;top:auto;bottom:calc(var(--dockb,0px) + 8px);margin:0;border-radius:12px;padding:8px 10px;font-size:14px;z-index:46;box-shadow:0 6px 20px rgba(0,0,0,.22);gap:8px}
   #vNew .ov .f.sel .tab.dock select{max-width:none;flex:1;min-height:40px;font-size:14px}
@@ -1210,6 +1210,10 @@ async function loadDoc(buf, name, fields, parts) {
   $$('#vNew .page').forEach(p => p.remove()); const host = $('#pages'); host.innerHTML = '<div class="loading">Rendering pages…</div>';
   try { S.pages = await renderPdf(buf, $('#vNew')); host.innerHTML = ''; }
   catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }
+  try { await labelKeys(); } catch (e) { }   // S31: unkeyed blanks get their key from the printed label next to them
+  // S31: long text follows the printed lines — pages whose description box has no saved lines are drawn now and the lines measured
+  const noLn = S.fields.filter(f => f.type === 'para' && !f.lg && !(f.ls && f.ls.length) && !f.nl);
+  for (const pn of [...new Set(noLn.map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn); noLn.filter(f => f.page === pn).forEach(autoLines); } catch (e) { } }
   Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); });
   coDefault(); coFill(); renderSigners();
   renderInfo(); renderFields();
@@ -1411,9 +1415,33 @@ async function autoDetect(bytes, onPage) {
   return out;
 }
 /** Long text: finds the printed lines under the box and sits the text on them (unless turned off for this box). */
+/** S31 — deterministic field mapping: an unkeyed text blank takes its key from the printed words right before / after it
+ *  (same row of the page). Only listed labels map; anything else stays as it is. */
+const LABEL_AFTER = [[/^\s*months?\b/i, 'Finance Months'], [/^\s*%?\s*apr\b/i, 'APR'], [/^\s*monthly\s+payment/i, 'Monthly Payment'], [/^\s*(representative|sales\s*(person|man|rep))/i, 'Salesperson Name']];
+const LABEL_BEFORE = [[/(finance|financing|loan)\s+company\s*:?\s*\$?\s*$|lender\s*:?\s*$/i, 'Finance Company'], [/amount\s+financed\s*:?\s*\$?\s*$/i, 'Amount Financed'],
+  [/(state\s+)?registration\s*(no\.?|number|#)?\s*:?\s*$/i, 'Salesperson Registration'], [/advised\s+by\s*$|sales\s*(person|man|rep(resentative)?)('?s)?\s*(name)?\s*:?\s*$/i, 'Salesperson Name'],
+  [/monthly\s+payment\s*:?\s*\$?\s*$/i, 'Monthly Payment'], [/\bapr\s*:?\s*$|annual\s+percentage\s+rate\s*:?\s*$/i, 'APR'], [/(term|months)\s*(\(months\))?\s*:?\s*$/i, 'Finance Months']];
+function labelOf(before, after) { for (const [re, k] of LABEL_AFTER) if (re.test(after)) return k; for (const [re, k] of LABEL_BEFORE) if (re.test(before)) return k; return ''; }
+async function labelKeys() {
+  const pdf = $('#vNew').__pdf; if (!pdf) return 0; const todo = S.fields.filter(f => f.type === 'text' && !f.key); if (!todo.length) return 0; let n = 0;
+  const pages = [...new Set(todo.map(f => f.page))];
+  for (const pn of pages) { const pg = await pdf.getPage(pn + 1), vp = pg.getViewport({ scale: 1 }), W = vp.width, H = vp.height, tc = await pg.getTextContent(), rows = [];
+    for (const it of tc.items) { if (!it.str) continue; const y = H - it.transform[5], fs = Math.hypot(it.transform[2], it.transform[3]) || 10; let r = rows.find(r => Math.abs(r.y - y) < Math.max(2.5, fs * 0.35)); if (!r) rows.push(r = { y, items: [] }); r.items.push({ x: it.transform[4], w: it.width, s: it.str, fs }); }
+    rows.forEach(r => { r.items.sort((a, b) => a.x - b.x); let t = '', xs = [], end = null;
+      for (const it of r.items) { const cw = it.s.length ? it.w / it.s.length : it.fs * 0.5; if (end !== null && it.x - end > cw * 1.5) { t += ' '; xs.push(end); } for (let i = 0; i < it.s.length; i++) { t += it.s[i]; xs.push(it.x + cw * i); } end = it.x + it.w; }
+      r.t = t; r.xs = xs; });
+    for (const f of todo.filter(f => f.page === pn)) { const x0 = f.x * W, x1 = (f.x + f.w) * W, top = f.y * H, bot = (f.y + f.h) * H;
+      const r = rows.filter(r => r.y >= top - 2 && r.y <= bot + 8).sort((a, b) => Math.abs(a.y - bot) - Math.abs(b.y - bot))[0]; if (!r) continue;
+      // the blank (run of underscores) under the field
+      const runs = []; r.t.replace(/_{3,}/g, (m, i) => { runs.push({ a: i, b: i + m.length, xa: r.xs[i], xb: r.xs[i + m.length - 1] }); return m; });
+      const ov = q => Math.max(0, Math.min(x1, q.xb) - Math.max(x0, q.xa)); const blank = runs.filter(q => ov(q) > 0).sort((a, b) => ov(b) - ov(a))[0]; if (!blank) continue;
+      const bi = runs.indexOf(blank), before = r.t.slice(bi > 0 ? runs[bi - 1].b : 0, blank.a), after = r.t.slice(blank.b, bi < runs.length - 1 ? runs[bi + 1].a : r.t.length);
+      const k = labelOf(before, after); if (k) { f.key = k; f.lbl = true; n++; } } }
+  return n;
+}
 function autoLines(f) { if (!f || f.type !== 'para' || f.nl) return; const pg = S.pages[f.page]; if (!pg) return; const r = detectLines(f, pg);
   if (r && r.count >= 2) { f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; } else { f.lg = 0; f.fb = 0; f.ls = null; } }
-const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Project Description', 'Rent Amount', 'Security Deposit', 'Lease Start', 'Lease End', 'Company Name', 'Company Representative', 'Representative Title', 'Company License', 'Company Address', 'Company Phone', 'Company Email'];
+const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Project Description', 'Rent Amount', 'Security Deposit', 'Lease Start', 'Lease End', 'Salesperson Name', 'Salesperson Registration', 'Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment', 'Company Name', 'Company Representative', 'Representative Title', 'Company License', 'Company Address', 'Company Phone', 'Company Email'];
 const isTxt = f => f.type === 'text' || f.type === 'para';
 function renderFields() {
   S.pages.forEach(pg => pg.ov.innerHTML = '');
@@ -1765,6 +1793,15 @@ async function sendCheck(co, keepS, fin) {
     vo.filter(i => i && i.severity === 'major').forEach(i => info.push('Scope check: ' + i.problem));
   }
   if (info.length) warn.push(...info);
+  // S31 pre-send quality check of the filled-in documents: empty data the documents print, text that does not fit, amounts that disagree
+  const partOf = f => { const p = (S.parts || []).find(q => f.page >= q.start && f.page < q.start + q.pages); return p ? p.name : 'page ' + (f.page + 1); };
+  const REQ = ['Full Name', 'Property Address', 'Contract Amount', 'Salesperson Name', 'Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment'];
+  const QOPT = [['', 'Choose…'], ['fill', 'Go back and fill it in'], ['empty', 'Send with it empty on purpose']];
+  const emp = {}; S.fields.filter(f => f.type === 'text' && f.key && REQ.includes(f.key) && !String(f.value || S.info[f.key] || '').trim()).forEach(f => { (emp[f.key] = emp[f.key] || new Set()).add(partOf(f)); });
+  Object.keys(emp).forEach(k => gate.push({ k: 'Empty: ' + k + ' (' + [...emp[k]].join(', ') + ')', opts: QOPT, back: true }));
+  S.fields.filter(f => f._over).forEach(f => warn.push('Text does not fit its box' + (f.key ? ' (' + f.key + ')' : '') + ' on ' + partOf(f) + ' — it would print too small or cut. Shorten it or enlarge the box.'));
+  const num = v => { const n = parseFloat(String(v || '').replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : n; }, af = num(S.info['Amount Financed']), ca = num(S.info['Contract Amount']);
+  if (af !== null && ca !== null && af > ca + 0.005) warn.push('Amount Financed (' + S.info['Amount Financed'] + ') is more than the Contract Amount (' + S.info['Contract Amount'] + '). Check both.');
   const GOPT = [['', 'Choose…'], ['contract', 'Keep the contract wording'], ['edited', 'I changed the scope myself'], ['ai', 'Not an issue — the AI misread it']];
   const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
@@ -1772,10 +1809,10 @@ async function sendCheck(co, keepS, fin) {
     row('Documents', docs.map(esc).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
     row('Company side', coMode) + row('Subject', esc($('#subj').value || '(automatic)')) +
     (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '') +
-    (gate.length ? `<div class="warnbox" style="margin-top:8px" id="chkGate"><b>Open points — one decision each (any answer is fine; the AI can be wrong):</b>${gate.map((g, i) => `<div style="margin-top:8px">${esc(g.k)}<select class="inp" data-gate="${i}" style="margin-top:4px;width:100%">${GOPT.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`).join('')}</div>` : '');
+    (gate.length ? `<div class="warnbox" style="margin-top:8px" id="chkGate"><b>Open points — one decision each (any answer is fine; the AI can be wrong):</b>${gate.map((g, i) => `<div style="margin-top:8px">${esc(g.k)}<select class="inp" data-gate="${i}" style="margin-top:4px;width:100%">${(g.opts || GOPT).map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`).join('')}</div>` : '');
   $('#chkB').insertAdjacentHTML('beforeend', SV.html(keepS, co, docs)); SV.wire();
   $('#chkM').classList.add('show');
-  return new Promise(res => { $('#chkGo').onclick = () => { if (gate.length) { const sel = [...document.querySelectorAll('#chkGate [data-gate]')], open = sel.filter(x => !x.value); if (open.length) { toast('Choose an answer for each open point (any answer is fine).'); open[0].scrollIntoView({ block: 'center' }); open[0].focus(); return; } CK.sendDecisions = sel.map((x, i) => ({ point: gate[i].k, answer: x.value, at: new Date().toISOString() })); } if (!SV.take(keepS)) return; $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { SV.take(keepS, true); $('#chkM').classList.remove('show'); res(false); }; });
+  return new Promise(res => { $('#chkGo').onclick = () => { if (gate.length) { const sel = [...document.querySelectorAll('#chkGate [data-gate]')], open = sel.filter(x => !x.value); if (open.length) { toast('Choose an answer for each open point (any answer is fine).'); open[0].scrollIntoView({ block: 'center' }); open[0].focus(); return; } const back = sel.find(x => x.value === 'fill'); if (back) { $('#chkM').classList.remove('show'); toast('Fill in: ' + gate[sel.indexOf(back)].k.replace(/^Empty: /, '') + ' — in Customer information, then press Send again.'); if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' }); res(false); return; } CK.sendDecisions = sel.map((x, i) => ({ point: gate[i].k, answer: x.value, at: new Date().toISOString() })); } if (!SV.take(keepS)) return; $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { SV.take(keepS, true); $('#chkM').classList.remove('show'); res(false); }; });
 }
 
 
@@ -2643,6 +2680,21 @@ function ckChoices(company, docType, x) {
   }
   return { opts, rec: rec ? opts.indexOf(rec) : -1, why };
 }
+const ADF_REF = 'Please see attached Additional Description Form';
+/** S31: with an Additional Description Form in the package, the full scope is written ONLY on the ADF; every other description box refers to it (no duplicates). */
+function adfRefer() { const ad = (S.parts || []).filter(q => /additional\s*description|description\s*form|\bADF\b/i.test(q.name)); if (!ad.length) return false;
+  const onAdf = f => ad.some(q => f.page >= q.start && f.page < q.start + q.pages), pd = S.fields.filter(f => f.key === 'Project Description');
+  if (!pd.some(onAdf)) return false;
+  pd.filter(f => !onAdf(f)).forEach(f => { f.key = ''; f.value = ADF_REF; f.adfRef = true; }); renderFields(); return true; }
+const FIN_KEYS = ['Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment'];
+/** Financing exactly as the original states it: the AI's separate readings first, then the "finance" text it copied. Never computed. */
+function finOf(x) { const t = String(x.finance || ''), money = v => v == null || v === '' || isNaN(+v) ? '' : fmtMoney(+v);
+  const g = re => { const m = t.match(re); return m ? m[1].trim() : ''; };
+  return { company: ckClean(x.financeCompany) || g(/(?:[Ff]inanc\w*\s+(?:[Cc]ompany|through|by|with)|[Ll]ender)\s*[:\-]?\s*([A-Z][\w&.' ]{1,40}?)(?=\s*[,;(]|\s+\d|\s*$)/),
+    amount: money(x.amountFinanced) || g(/amount\s+financed\s*[:\-]?\s*(\$?\s*[\d,]+(?:\.\d\d)?)/i),
+    months: String(x.financeMonths || '').trim() || g(/(\d{1,3})\s*(?:months?|mos?\.?)\b/i),
+    apr: String(x.apr || '').trim() || g(/(\d{1,2}(?:\.\d+)?\s*%)\s*(?:apr)?/i),
+    monthly: money(x.monthlyPayment) || g(/(\$?\s*[\d,]+(?:\.\d\d)?)\s*(?:\/\s*mo(?:nth)?|per\s+month|a\s+month|monthly)/i) || g(/monthly\s+payment\s*(?:of)?\s*[:\-]?\s*(\$?\s*[\d,]+(?:\.\d\d)?)/i) }; }
 const CK_FIELDS = ['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer'];
 const CK_UMAP = { price: 'Contract Amount', downPayment: 'Down Payment', finance: 'Finance Charge', contractDate: 'Contract Date', startDate: 'Start Date', completionDate: 'Completion Date' };
 function cookShow(x, w, company, docType) {
@@ -2650,7 +2702,13 @@ function cookShow(x, w, company, docType) {
   CK.x = x; CK.w = w; CK.company = company; CK.docType = docType;
   const c = x.customer, money = v => v == null || v === '' ? '' : fmtMoney(+v), unc = {}, itemUnc = [];
   (x.uncertain || []).forEach(u => { const k = CK_UMAP[u.field] || u.field; if (/^item \d+/i.test(k)) itemUnc.push(u); else unc[k] = u; });
-  const vals = Object.assign({}, c, { 'Contract Amount': money(x.price), 'Down Payment': money(x.downPayment), 'Finance Charge': ckClean(x.finance), 'Contract Date': ckClean(x.contractDate), 'Start Date': ckClean(x.startDate), 'Completion Date': ckClean(x.completionDate) });
+  const fin = finOf(x);
+  const vals = Object.assign({}, c, { 'Contract Amount': money(x.price), 'Down Payment': money(x.downPayment), 'Finance Charge': ckClean(x.finance), 'Contract Date': ckClean(x.contractDate), 'Start Date': ckClean(x.startDate), 'Completion Date': ckClean(x.completionDate),
+    'Salesperson Name': ckClean(x.salesperson), 'Salesperson Registration': ckClean(x.salespersonReg), 'Finance Company': fin.company, 'Amount Financed': fin.amount, 'Finance Months': fin.months, 'APR': fin.apr, 'Monthly Payment': fin.monthly });
+  // S31: the actual salesperson of the deal (never the employee who is logged in); financing only from what the original says — nothing is calculated
+  const showFin = x.financed === true || FIN_KEYS.some(k => vals[k]);
+  if (!vals['Salesperson Name'] && !unc['Salesperson Name']) unc['Salesperson Name'] = { missing: true };
+  if (x.financed === true) FIN_KEYS.forEach(k => { if (!String(vals[k] || '').trim() && !unc[k]) unc[k] = { missing: true }; });
   // missing key values are pointed out the same way (fill them in, or confirm they stay empty)
   (/change order/i.test(docType) ? ['Full Name', 'Property Address'] : ['Full Name', 'Property Address', 'City, State, ZIP', 'Contract Amount']).forEach(k => { if (!String(vals[k] || '').trim() && !unc[k]) unc[k] = { missing: true }; });
   // AI readings are suggestions: the employee keeps, swaps, edits or clears them — nothing here is required to continue
@@ -2674,6 +2732,8 @@ function cookShow(x, w, company, docType) {
     ${(CK.imgs || []).length ? `<details class="ckD"><summary>Show the original (${CK.imgs.length} page${CK.imgs.length > 1 ? 's' : ''})</summary><div class="ckOrig">${CK.imgs.map(d => `<img src="${d}">`).join('')}</div></details>` : ''}
     <h3>Customer</h3><div class="info">${CK_FIELDS.map(fld).join('')}</div>
     <h3>Price, payments and dates</h3><div class="info">${['Contract Amount', 'Down Payment', 'Finance Charge', 'Contract Date', 'Start Date', 'Completion Date'].map(fld).join('')}</div>
+    <h3>Salesperson</h3><div class="info">${['Salesperson Name', 'Salesperson Registration'].map(fld).join('')}</div>
+    ${showFin ? `<h3>Financing</h3><div class="info">${FIN_KEYS.map(fld).join('')}</div>` : ''}
     <h3>Scope of work <span class="muted" style="font-weight:400;font-size:13px">— printed on the contract as you see it; edit freely</span></h3>
     ${itemUnc.map((u, i) => `<div class="ckU ckNote" data-uw="item${i}" style="display:block;margin-bottom:4px">AI suggestion for ${esc(u.field)}: read as “${esc(u.value || '')}”${(u.alternatives || []).length ? ' — could be ' + esc(u.alternatives.join(' / ')) : ''}. Edit the scope below if needed. <button type="button" class="src" data-keep="item${i}">✓ OK</button></div>`).join('')}
     ${Object.keys(unc).length + itemUnc.length > 1 ? '<div style="margin:4px 0"><button type="button" class="btn sm" id="ckKeepAll">Keep all AI readings as they are</button> <span class="muted" style="font-size:12px">Highlighted values are suggestions — you can continue without answering them.</span></div>' : ''}
@@ -2776,10 +2836,11 @@ $('#ckOut').addEventListener('click', async e => {
   let note = '';
   const over = () => S.fields.filter(f => f.key === 'Project Description' && f._over);
   if (!S.fields.some(f => f.key === 'Project Description')) note = 'These documents have no description box. Add a Long text box where the scope belongs.';
+  else if (adfRefer()) note = over().length ? 'The scope is on the Additional Description Form, but it does not fit there either. Shorten it or enlarge the box.' : 'The full scope is on the Additional Description Form; the contract says "' + ADF_REF + '".';
   else if (over().length) {
     const adf = TPL.list.filter(t => t.company === company && /additional description/i.test(t.name) && t.fields > 0).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
     if (adf && !ids.includes(adf.id)) { await useTpls(ids.concat(adf.id)); Object.assign(S.info, info); fillInfo(info); }
-    const small = over(); if (small.length && S.fields.filter(f => f.key === 'Project Description').length > small.length) { small.forEach(f => { f.key = ''; f.value = 'See the attached Additional Description Form (ADF).'; }); renderFields(); note = 'The scope is long, so it is on the Additional Description Form and the contract says "See the attached ADF".'; }
+    const small = over(); if (small.length && S.fields.filter(f => f.key === 'Project Description').length > small.length) { small.forEach(f => { f.key = ''; f.value = ADF_REF; f.adfRef = true; }); renderFields(); note = 'The scope is long, so it is on the Additional Description Form and the contract says "' + ADF_REF + '".'; }
     else if (small.length) note = 'The scope does not fit its box. Shorten it or add an Additional Description Form.';
   }
   CK.done = { ids, note };

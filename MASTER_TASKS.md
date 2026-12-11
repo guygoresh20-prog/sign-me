@@ -5,7 +5,7 @@
 **Status key:** `NOT STARTED` · `PARTIAL` · `BROKEN` · `UNTESTED` (built, not verified) · `DONE` (built + tested + deployed) · `BLOCKED` (needs Guy / outside dependency).
 **Priority key:** P0 critical (security, stability, speed, document/financial accuracy, signature authorization, company identity) · P1 core workflows · P2 intelligence/automation · P3 usability · P4 final verification · P5 training video.
 
-**Current version:** backend Apps Script deployment v53 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
+**Current version:** backend Apps Script deployment v54 · frontend: "S25: whole-video coverage, server transcription, employee decisions" (GitHub Pages) · file updated 2026-12-08 PT.
 
 ## Sources recovered
 | Src | File / message | Date |
@@ -33,6 +33,20 @@
 | **Missing** | **"V15 Master Development Instructions"** is referenced by S10 but no V15 file is in this workspace. If it was a separate message, please resend it. | — |
 
 ---
+
+## P0 — DOCUMENT POPULATION AND FORMATTING (S31, 2026-12-10, four screenshots)
+| ID | Src | Requirement | Status | Where | Test | Needs Guy |
+|---|---|---|---|---|---|---|
+| R-480 | S31 §2,3 | Root cause of tiny text + text struck through by printed lines (HIC, ADF, Finance name): MY S27 editor change made every field a CSS size container, so text size AND row positions were measured against the field instead of the page (rows drift onto the lines). Removed. The signed PDF was never affected (it draws in PDF points). | DONE (site) | Admin.html CSS | t39 #0 (390/820/1300), t42 7–8 | — |
+| R-481 | S31 §1 | ADF in the package → the full scope only on the ADF; every other description box says "Please see attached Additional Description Form" (no duplicate). Without an ADF: overflow → ADF added automatically, or flagged. | DONE (site) | adfRefer, Prepare | t42 3 | — |
+| R-482 | S31 §2 | Long-text boxes without saved line positions: the page is drawn and the printed lines measured on load; every row sits on its line. | DONE (site) | loadDoc → autoLines | t42 6–7 | — |
+| R-483 | S31 §4 | New keys Finance Company, Amount Financed, Finance Months, APR, Monthly Payment. AI reads them only as written (Amount Financed never calculated); fallback parse of the written terms; Review screen "Financing" section; missing ones flagged when financed. | DONE (v54 + site) | cookRead_ schema, finOf, cookShow | t42 2,4 | — |
+| R-484 | S31 §5 | Salesperson Name / Registration from the original/lead (never the logged-in employee); Review screen "Salesperson"; flagged when missing. | DONE (v54 + site) | cookRead_, cookShow | t42 5 | — |
+| R-485 | S31 §7 | Deterministic mapping: unkeyed blanks get their key from the printed label before/after them (Finance Company:, Amount Financed:, __ Months, __ APR, __ Monthly Payment, advised by __ representative/salesperson, Registration No.). Verified against the live Prestige Finance Ack + Senior templates' layout. | DONE (site) | labelKeys | t42 1 | — |
+| R-486 | S31 §9 | Pre-send check: empty required data (customer, price, salesperson, financing) → one decision each (fill in / send empty on purpose); text that does not fit; Amount Financed > Contract Amount. Integrity (logo) check from S29 still blocks. | DONE (site) | sendCheck | t42 9 | — |
+| R-487 | S31 §6 | One transaction record: S.info is the single source; every field with the same key is synced (syncKey); new keys join it. Full "protected manual value" model = not built yet. | PARTIAL | S.info/syncKey | — | — |
+| R-488 | S31 §11 | Six-page regression with fictional data (HIC, ADF, Finance Ack, Senior, Notice, Arbitration) — after screenshots; t29 full flow incl. final signed PDF passes. Live real-device test of the full package with Guy's templates still to do. | PARTIAL | t42, t29 | t42 10/10 | real-device check |
+| R-489 | S31 §10 | No slowdown: label mapping uses the PDF text already loaded; line measuring only for pages whose long-text box has no saved lines. | DONE | — | — | — |
 
 ## P0 — VIDEO PROCESSING TOO SLOW (S30): 90-second video took ~7 minutes
 | ID | Src | Requirement | Status | Where | Test | Needs |
@@ -311,6 +325,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-10 — S31: tiny/struck-through editor text was my S27 CSS regression (fixed); ADF reference rule; printed-line measuring; finance + salesperson keys with label mapping (v54); pre-send QC. t42 10/10, t39 12/12, t29, t31 (0 problems), t34, t37, t40, t41, t13 pass.
 - 2026-12-10 — S30 live measurement: draft 68–91 s, everything done 97–132 s on short videos (S5 224 s → 132 s). Targets not reached: each Claude Opus step takes 15–40 s and three are needed before the draft.
 - 2026-12-10 — S30 P0 speed: diagnosis from the live log, v53 + site: contract pre-read, focused closer look, concise understanding, draft before check, stage timings. t41 6/6, t29/t34/t37/t38 pass.
 - 2026-12-10 — S28/S29 registered. P0 missing-logo root cause found and fixed live (hidden template layer exposed by joining); integrity check blocks sending if original content is missing; 40 templates audited.
