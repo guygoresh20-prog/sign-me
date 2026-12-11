@@ -3,10 +3,13 @@
 ## State
 - Backend: Apps Script deployment **v54** (S31: finance + salesperson fields in contract reading, cache key CK2_).
 - Frontend: GitHub Pages commit "S31: page-unit field text…" (2026-12-10).
-- Sources live in this repo: `src/` (Code.gs, Admin.html, Common.html, Sign.html, build_site.py). The site files `index.html` and `sign.html` at the repo root are BUILT from `src/`. Never edit them directly.
-- Tests live in `tests/` (Playwright harness that runs the real backend code in the browser with mocks).
+- **Sources and tests are NOT in this repo.** Publishing them to this PUBLIC repo was blocked on 2026-12-10 as a sensitive-information risk, and that is correct. Until Guy provides a PRIVATE repo, the copies are:
+  (1) the cloud workspace of the 2026-12-10 session (`/home/claude/gosign` = sources, `/home/claude/h2` = 43 test suites; kept up to about 30 days and visible only to that session);
+  (2) the live Apps Script project (Code.gs + its HTML files);
+  (3) the built `index.html` / `sign.html` here, which contain Admin.html + Common.html / Sign.html inline.
+- A new session can rebuild the frontend sources from the built `index.html` (the inline `<script>`/`<style>` blocks) and Code.gs from the Apps Script editor. The test harness would have to be rewritten. => Needs Guy: a private GitHub repo (for example `sign-me-src`), with Claude given push access through the GitHub connector.
 
-## Rebuild a working copy (new session)
+## Rebuild a working copy (new session — once src/ and tests/ are in a private repo)
 ```
 git clone https://github.com/guygoresh20-prog/sign-me /tmp/sm
 mkdir -p /home/claude/gosign /home/claude/site /home/claude/h2
@@ -27,7 +30,7 @@ Chrome is at `/usr/bin/google-chrome`; Playwright for Python must be installed.
   3. Verify by cloning the repo and comparing the files with `cmp`. The `gh`/git push token is not valid.
   4. Do NOT upload `site/sw.js`. The repo's sw.js (signme-v31) is newer.
 - **Backend:**
-  1. Apps Script editor URL: `https://script.google.com/u/1/home/projects/1RqeXB9Ag5CnG9ptLd2eOGVlRGXYUVTte4QSPJvxyFOxaSSAhduBxAV6Q/edit` (Google account u/1).
+  1. Apps Script editor: script.google.com, signed in as Guy's second Google account (u/1), project "Sign Me".
   2. Inject a file input, upload Code.gs, then run `monaco.editor.getModels().find(m=>/function adminCreate/.test(m.getValue())).setValue(text)`.
   3. Click "Save project to Drive" through dispatched mouse events.
   4. Deploy → Manage deployments → Edit → Version menu "New version" → description → Deploy. Read back "Version N".
@@ -58,4 +61,4 @@ Chrome is at `/usr/bin/google-chrome`; Playwright for Python must be installed.
 9. **Employee Quick Reference doc** (claude.ai artifact b7f0b71f…) is out of date: the "Paste a lead card" button was removed, and drafts now exist. Update it when Guy wants.
 
 ## Scheduled tasks
-- See MASTER_TASKS "Automation" for what is configured. A nightly regression run clones this repo and runs `tests/`.
+- None configured yet. The nightly regression run needs `tests/` in a repo the scheduled session can clone (see above).
