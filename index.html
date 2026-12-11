@@ -212,7 +212,7 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
 #vNew .ov .f .tab.side-l{bottom:auto;top:-1.5px;left:auto;right:100%;margin-right:4px;border-radius:4px}
 #vNew .ov .f .tab.rgt{left:auto;right:-1.5px}
 #vNew .ov .f.rev{border:1.5px solid #c53030}
-#vNew .ov .f.rev:not(.sel)::after,#vNew .ov .f.over:not(.sel)::after{content:'!';position:absolute;top:-7px;right:-7px;width:14px;height:14px;border-radius:50%;background:#c53030;color:#fff;font:700 10px/14px Inter,system-ui,sans-serif;text-align:center;pointer-events:none}
+#vNew .ov .f.rev:not(.sel)::after,#vNew .ov .f.over:not(.sel)::after,#vNew .ov .f.small:not(.sel)::after{content:'!';position:absolute;top:-7px;right:-7px;width:14px;height:14px;border-radius:50%;background:#c53030;color:#fff;font:700 10px/14px Inter,system-ui,sans-serif;text-align:center;pointer-events:none}
 body.cleanview #vNew .ov .f{border-color:transparent!important;background:transparent!important;box-shadow:none!important}
 body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview #vNew .ov .f .ph,body.cleanview #vNew .fx,body.cleanview #vNew .ov .f::after{display:none!important}
 #cleanBtn.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -603,7 +603,7 @@ const GS = (() => {
     }
     return out;
   }
-  const PAD = 2, MIN = 8;
+  const PAD = 2, MIN = 8, READABLE = 7;   // READABLE: smallest auto size that is not flagged (CASE-001)
   /**
    * Lays text into a box (all in PDF points).
    * opts: multi (bool), fs (fixed size, 0 = auto), lg/fb/ls (printed writing lines), cont (may continue on a new page),
@@ -618,7 +618,8 @@ const GS = (() => {
     if (!opts.multi) {
       let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
       if (!opts.fs) while (size > 6 && measure(t, size) > w - pad * 2) size -= 0.25;
-      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5 };
+      // CASE-001: shrinking to fit is allowed down to 6 pt, but anything auto-sized below the readable floor (7 pt) is reported as `small`
+      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE };
     }
     // printed writing lines: every text baseline sits just above its own line, clear of descenders
     const clear = sz => Math.max(2, sz * 0.24 + 1.2);
@@ -1450,8 +1451,9 @@ function renderFields() {
     d.className = 'f'; d.dataset.id = f.id; d.style.setProperty('--c', s.color); place(d, f);
     let body, warn = '';
     if (isTxt(f)) {
-      const t = textHtml(f, pg, f.value); f._over = t.L.overflow && !f.cont;
+      const t = textHtml(f, pg, f.value); f._over = t.L.overflow && !f.cont; f._small = !f._over && !!t.L.small ? Math.floor(t.L.size * 10) / 10 : 0;
       if (f._over) { d.classList.add('over'); warn = ' · does not fit'; }
+      else if (f._small) { d.classList.add('small'); warn = ' · printed at ' + f._small + ' pt — too small to read'; }   // CASE-001: never silently tiny
       const tip = f.key ? f.key : f.type === 'para' ? 'Paste or type the text' : 'Signer fills in, or type to fill now';
       body = (f.value ? t.html : `<div class="ph empty">${esc(tip)}</div>`) + `<div class="sh" data-edit style="background:transparent"></div>`;
     } else if (coSide(f) && S.co && S.co.mode !== 'esign') { const r = coRep();
@@ -1500,7 +1502,7 @@ function editBox(f, d, pg) {
     <select data-o="pg" aria-label="Space between paragraphs">${[['', 'Paragraph gap: auto'], ['0', 'No gap'], ['0.5', 'Half line'], ['1', 'Full line']].map(([v, t]) => `<option value="${v}" ${String(f.pg ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <select data-o="al" aria-label="Alignment">${[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, t]) => `<option value="${v}" ${(f.al || 'left') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <select data-o="pad" aria-label="Inner margin">${[['', 'Margin: 2 pt'], ['0', 'Margin: none'], ['4', 'Margin: 4 pt'], ['8', 'Margin: 8 pt']].map(([v, t]) => `<option value="${v}" ${String(f.pad ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
-    ${f._over ? '<span class="warn">Text does not fit</span>' : ''}${f.type === 'para' && MOB.phone() ? '<button class="btn sm" data-o="full">⤢ Full screen</button>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
+    ${f._over ? '<span class="warn">Text does not fit</span>' : ''}${!f._over && f._small ? '<span class="warn">Printed at ' + f._small + ' pt — too small</span>' : ''}${f.type === 'para' && MOB.phone() ? '<button class="btn sm" data-o="full">⤢ Full screen</button>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
   d.parentNode.append(bar);
   if (getComputedStyle(bar).position !== 'fixed') { const below = overlapCount(bar, d.parentNode, d);
     Object.assign(bar.style, { top: '', bottom: ((1 - f.y) * 100) + '%', marginTop: '0', marginBottom: '8px' }); const above = overlapCount(bar, d.parentNode, d);
@@ -1705,7 +1707,7 @@ $('#sentLinks').addEventListener('click', async e => { const c = e.target.datase
 
 /* ---------- Undo / Redo: every change to the fields is a step (add, move, resize, delete, text, signer) ---------- */
 const HIST = { list: [], at: -1, busy: false, doc: null };
-const histKey = () => JSON.stringify(S.fields.map(({ _over, ...f }) => f));
+const histKey = () => JSON.stringify(S.fields.map(({ _over, _small, ...f }) => f));
 function histSnap() {
   if (HIST.busy || !S.bytes) return;
   if (HIST.doc !== S.bytes) { HIST.doc = S.bytes; HIST.list = []; HIST.at = -1; }   // a new document starts a new history
@@ -1799,6 +1801,7 @@ async function sendCheck(co, keepS, fin) {
   const QOPT = [['', 'Choose…'], ['fill', 'Go back and fill it in'], ['empty', 'Send with it empty on purpose']];
   const emp = {}; S.fields.filter(f => f.type === 'text' && f.key && REQ.includes(f.key) && !String(f.value || S.info[f.key] || '').trim()).forEach(f => { (emp[f.key] = emp[f.key] || new Set()).add(partOf(f)); });
   Object.keys(emp).forEach(k => gate.push({ k: 'Empty: ' + k + ' (' + [...emp[k]].join(', ') + ')', opts: QOPT, back: true }));
+  S.fields.filter(f => f._small).forEach(f => warn.push('Text printed at ' + f._small + ' pt (too small to read)' + (f.key ? ' in ' + f.key : '') + ' on ' + partOf(f) + ' — enlarge the box or shorten the text.'));
   S.fields.filter(f => f._over).forEach(f => warn.push('Text does not fit its box' + (f.key ? ' (' + f.key + ')' : '') + ' on ' + partOf(f) + ' — it would print too small or cut. Shorten it or enlarge the box.'));
   const num = v => { const n = parseFloat(String(v || '').replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : n; }, af = num(S.info['Amount Financed']), ca = num(S.info['Contract Amount']);
   if (af !== null && ca !== null && af > ca + 0.005) warn.push('Amount Financed (' + S.info['Amount Financed'] + ') is more than the Contract Amount (' + S.info['Contract Amount'] + '). Check both.');
@@ -1921,7 +1924,7 @@ const DRAFT = { t: 0 };
 async function draftSave(quiet) { ACT.ev('draft');
   if (!S.bytes) { if (!quiet) toast('Open a document first.'); return; }
   S.draftId = S.draftId || 'draft:' + Date.now().toString(36);
-  const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
+  const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, _small, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
   await PDFC.put('map', S.draftId, d); if (!quiet) toast('Draft saved on this computer. Find it under Documents → Drafts.');
 }
 function draftSoon() { if (!S.bytes) return; clearTimeout(DRAFT.t); DRAFT.t = setTimeout(() => draftSave(true), 4000); }
