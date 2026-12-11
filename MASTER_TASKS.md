@@ -34,6 +34,19 @@
 
 ---
 
+## P0 — PRODUCTION FEEDBACK (S28) + MISSING LOGO IN EXECUTED CONTRACT (S29)
+| ID | Src | Requirement | Status | Where | Test | Needs |
+|---|---|---|---|---|---|---|
+| R-460 | S29 | Missing logo + contractor block on HIC page 1 (GS-261210-6F69F). ROOT CAUSE: the template has a hidden design layer ("Layer 2", OFF in the original) with a white box over the logo; joining documents into a package dropped the layer settings, so the box became visible. FIX: hidden-layer content removed before joining (single documents too) | DONE (live) | Common dropHiddenLayers / cleanLayers / mergePdfs | t40 7/7; live check on the real HIC + ADF templates: white box gone, logo kept | — |
+| R-461 | S29 §4 | Integrity check: every prepared page compared with its original; ink missing outside fields → sending blocked with page + reason | DONE (live) | Admin integrityCheck, sendBtn | t40 3–5 | — |
+| R-462 | S29 §3 | Audit of all templates (40: Prestige 19, Target 14, Goresh 7): 7 Prestige templates have hidden layers (HIC, HIC 65+, Full Contract ×2, HIC FULL 2, Notice of Cancellation, Arbitration); stored files intact; all now safe when joined | DONE | live audit | — | — |
+| R-463 | S29 §5 | Signed GS-261210-6F69F is NOT modified (fingerprint kept). Correction = send the (now fixed) package again for new signatures, referencing the original | OPEN | — | — | Guy decides; Claude never sends to customers |
+| R-464 | S28 §1 | Mercedes: Change Order / HIC print-send-email formatting errors | BLOCKED | — | — | the screenshots (not received) |
+| R-465 | S28 §2 | Company countersignature after the customer (statuses Awaiting Customer / Awaiting Company / Partially Signed / Fully Executed; "Sign on behalf of company" from Documents) | OPEN | — | — | which mode the employee used (company e-sign link works: GS-261210-6F69F was countersigned that way) |
+| R-466 | S28 §3, S29 §6 | SMS "Text messages are not set up yet": Twilio account + number + A2P 10DLC registration missing (code path verified in harness) | BLOCKED | SMS_GUIDE.md | t33 36/36 (simulated) | Guy: Twilio setup + real-phone test |
+| R-467 | S28 §4 | Read-only locked text (employee / signer / locked), enforced on the server, lock icon, AI never overwrites | OPEN | — | — | — |
+| R-468 | S28 §5 | Editor: only active field highlighted, Clean View | DONE (S27) | — | t39 | — |
+
 ## P0 — DOCUMENT EDITOR: ONLY THE ACTIVE FIELD (S27, employee feedback)
 | ID | Src | Requirement | Status | Where | Test | Needs |
 |---|---|---|---|---|---|---|
@@ -286,6 +299,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-10 — S28/S29 registered. P0 missing-logo root cause found and fixed live (hidden template layer exposed by joining); integrity check blocks sending if original content is missing; 40 templates audited.
 - 2026-12-10 — S27 editor: only the active field shows controls, smart toolbar position, phone dock, Clean View. t39 11/11 on 390/820/1300 px; t29, t31 (0 problems), t32, t34, t13 pass.
 - 2026-12-10 — S26 registered and built: multi-engine pipeline (Gemini video agentic + OpenAI gpt-transcribe + Claude + Gemini verification), engine per role, model record per analysis, cost table. Backend v52. Waiting for GEMINI + OPENAI keys and real videos for the A–D benchmark.
 - 2026-12-10 — Guy approved: "Paste a lead card" button removed; Cook is the single entry. Cook takes contract, video, photos, text, lead card, email or ID; with no video, a quick lead check runs in parallel with the full Cook: lead / email / ID only → customer details filled, no scope written; a contract → the full Cook with no added time. Mic + screenshot paste moved into Cook. t37 8/8; t13, t29, t31 (0 problems), t32, t34 pass.
