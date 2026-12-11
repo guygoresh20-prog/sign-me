@@ -217,7 +217,7 @@ const GS = (() => {
     }
     return out;
   }
-  const PAD = 2, MIN = 8;
+  const PAD = 2, MIN = 8, READABLE = 7;   // READABLE: smallest auto size that is not flagged (CASE-001)
   /**
    * Lays text into a box (all in PDF points).
    * opts: multi (bool), fs (fixed size, 0 = auto), lg/fb/ls (printed writing lines), cont (may continue on a new page),
@@ -232,7 +232,8 @@ const GS = (() => {
     if (!opts.multi) {
       let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
       if (!opts.fs) while (size > 6 && measure(t, size) > w - pad * 2) size -= 0.25;
-      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5 };
+      // CASE-001: shrinking to fit is allowed down to 6 pt, but anything auto-sized below the readable floor (7 pt) is reported as `small`
+      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE };
     }
     // printed writing lines: every text baseline sits just above its own line, clear of descenders
     const clear = sz => Math.max(2, sz * 0.24 + 1.2);
