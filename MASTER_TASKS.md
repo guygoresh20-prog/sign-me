@@ -34,6 +34,17 @@
 
 ---
 
+## P0 — DOCUMENT EDITOR: ONLY THE ACTIVE FIELD (S27, employee feedback)
+| ID | Src | Requirement | Status | Where | Test | Needs |
+|---|---|---|---|---|---|---|
+| R-450 | S27 §1 | Unselected fields: transparent, thin outline, real text visible; no toolbar / signer list / delete / resize handle | DONE | Admin CSS #vNew .f | t39 1,2 | — |
+| R-451 | S27 §1 | Selected field: highlight + type + signer + delete + resize; another field or outside click clears it at once | DONE | selField | t39 3,5,6 | — |
+| R-452 | S27 §2 | Toolbar goes where it covers the fewest fields (above / below / right / left); text settings bar likewise; phone: controls dock at the bottom, off the document | DONE | tabPlace, editBox | t39 4,10 (desktop ≤1 neighbour in the 18-pt schedule rows) | — |
+| R-453 | S27 §3 | Same for every field type (text, long text, signature, initials, name, date, checkbox, sign+name+date, read-only, auto, AI) | DONE | renderFields | t39 | — |
+| R-454 | S27 §4 | Clean View toggle (desktop button + phone menu), instant, no PDF reload | DONE | #cleanBtn | t39 7,8 | — |
+| R-455 | S27 §6 | Selecting = class change only (no server call, no re-render for non-text fields); overlays never in PDFs | DONE | selField | t39 9, t29 PDF | — |
+| R-456 | S27 §7 | Schedule of Progress Payments reproduced (9 dense rows), before/after desktop + phone | DONE | Editor_before_after.png | t39 at 390 / 820 / 1300 px: 11/11 each | Guy: check on his phone |
+
 ## P0 — MULTI-ENGINE VIDEO INTELLIGENCE (S26) — supplements S24/S25
 | ID | Src | Requirement | Status | Where | Test | Needs |
 |---|---|---|---|---|---|---|
@@ -275,6 +286,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-10 — S27 editor: only the active field shows controls, smart toolbar position, phone dock, Clean View. t39 11/11 on 390/820/1300 px; t29, t31 (0 problems), t32, t34, t13 pass.
 - 2026-12-10 — S26 registered and built: multi-engine pipeline (Gemini video agentic + OpenAI gpt-transcribe + Claude + Gemini verification), engine per role, model record per analysis, cost table. Backend v52. Waiting for GEMINI + OPENAI keys and real videos for the A–D benchmark.
 - 2026-12-10 — Guy approved: "Paste a lead card" button removed; Cook is the single entry. Cook takes contract, video, photos, text, lead card, email or ID; with no video, a quick lead check runs in parallel with the full Cook: lead / email / ID only → customer details filled, no scope written; a contract → the full Cook with no added time. Mic + screenshot paste moved into Cook. t37 8/8; t13, t29, t31 (0 problems), t32, t34 pass.
 - 2026-12-10 — Video loading speed (Guy: "too slow, did not finish"). Measured live, 10-min video on a fast PC: 172 s → 70 s (sound + pictures in parallel, speech on the graphics card ~1.2 s per 30 s of sound, frames read at 16×). 20-min video in the harness 155 s → 75 s. Cause of Guy's failed attempt still unknown — need device + message (R-429).

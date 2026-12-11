@@ -196,6 +196,34 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
 .led{font-size:13px;margin:6px 0;line-height:1.4}.lk{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;background:#eef1f2;font-weight:600}.lk-agreement,.lk-keep-existing{background:#e3f5ea;color:#127a3e}.lk-exclusion{background:#fde8e8;color:#b42318}.lk-correction,.lk-change{background:#fff1d6;color:#8a5a00}.lk-conditional,.lk-recommendation,.lk-proposal,.lk-question{background:#eef0ff;color:#3b3f99}
 .okbox{background:#e8f6ee;border:1px solid #bfe3cc;border-radius:10px;padding:10px 12px;font-size:14px}.qopts{margin-top:6px}
 #medPlay{position:fixed;right:16px;bottom:16px;width:min(520px,94vw);background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:10px;z-index:200}
+/* S27 — clean field editing: the document stays the focus; only the ACTIVE field shows its controls */
+#vNew .ov .f{background:transparent;border:1px solid color-mix(in srgb,var(--c) 42%,transparent);transition:border-color .08s}
+#vNew .ov .f:hover{border-color:var(--c)}
+#vNew .ov .f:not(.sel) .tab,#vNew .ov .f:not(.sel) .rs{display:none}
+#vNew .ov .f:not(.sel) .ph{font-size:10px;font-weight:500;opacity:.6}
+#vNew .ov .f:not(.sel) .ph[data-tick]{opacity:1}
+#vNew .ov .f.sel{background:color-mix(in srgb,var(--c) 12%,transparent);border:1.5px solid var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent);z-index:4}
+#vNew .ov .f.sel .tab{z-index:6}
+#vNew .ov .f .tab select{max-width:112px}
+#vNew .ov .f.sel input,#vNew .ov .f.sel textarea{background:#fff}
+#vNew .ov .f.sel:has(input) .ln,#vNew .ov .f.sel:has(input) .val,#vNew .ov .f.sel:has(textarea) .ln,#vNew .ov .f.sel:has(input) .ph,#vNew .ov .f.sel:has(textarea) .ph{visibility:hidden}
+#vNew .ov .f .tab.below{bottom:auto;top:100%;border-radius:0 0 4px 4px}
+#vNew .ov .f .tab.side-r{bottom:auto;top:-1.5px;left:100%;margin-left:4px;border-radius:4px}
+#vNew .ov .f .tab.side-l{bottom:auto;top:-1.5px;left:auto;right:100%;margin-right:4px;border-radius:4px}
+#vNew .ov .f .tab.rgt{left:auto;right:-1.5px}
+#vNew .ov .f.rev{border:1.5px solid #c53030}
+#vNew .ov .f.rev:not(.sel)::after,#vNew .ov .f.over:not(.sel)::after{content:'!';position:absolute;top:-7px;right:-7px;width:14px;height:14px;border-radius:50%;background:#c53030;color:#fff;font:700 10px/14px Inter,system-ui,sans-serif;text-align:center;pointer-events:none}
+body.cleanview #vNew .ov .f{border-color:transparent!important;background:transparent!important;box-shadow:none!important}
+body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview #vNew .ov .f .ph,body.cleanview #vNew .fx,body.cleanview #vNew .ov .f::after{display:none!important}
+#cleanBtn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+@media (pointer:coarse){ #vNew .ov .f:not(.sel){border-width:1.5px} }
+#vNew .ov .f{container-type:size}
+#vNew .ov .f:not(.sel) .ph{font-size:min(10px,58cqh);line-height:1}
+@media (max-width:900px){
+  #vNew .ov .f.sel .tab.dock{position:fixed;left:8px;right:8px;top:auto;bottom:calc(var(--dockb,0px) + 8px);margin:0;border-radius:12px;padding:8px 10px;font-size:14px;z-index:46;box-shadow:0 6px 20px rgba(0,0,0,.22);gap:8px}
+  #vNew .ov .f.sel .tab.dock select{max-width:none;flex:1;min-height:40px;font-size:14px}
+  #vNew .ov .f.sel .tab.dock button{width:40px;height:40px;font-size:18px;line-height:40px}
+}
 </style>
 <div class="inst" id="inst" hidden><div>
   <img src="icon-192.png" alt="">
@@ -220,7 +248,7 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
     </div>
     <div class="grow"></div>
     <button class="btn aibtn" id="aiBtn" title="Tell the AI what you need in plain words">✨ AI Assistant</button><button class="btn" id="autoBtn" title="Find blanks like Name, Address, Signature and place the fields">Auto-place fields</button><button class="btn" id="saveTplBtn">Save as template</button>
-    <button class="btn" id="draftSaveBtn" title="Keep this unfinished document on this computer">Save draft</button><button class="btn" id="pvBtn" title="See the final document, print it or download the PDF — no email needed">Preview / Print</button>
+    <button class="btn" id="draftSaveBtn" title="Keep this unfinished document on this computer">Save draft</button><button class="btn" id="cleanBtn" title="Hide all field boxes to read the document (nothing is reloaded)" aria-pressed="false">👁 Clean view</button><button class="btn" id="pvBtn" title="See the final document, print it or download the PDF — no email needed">Preview / Print</button>
     <button class="btn pri" id="sendBtn">Send for signature</button>
   </div>
   <div id="mbar" aria-label="Document tools"><button class="btn" id="mbAdd"><span class="l1">＋ Add field</span><span class="l2">＋ Field</span></button><button class="btn aibtn" id="mbAi" aria-label="AI tools">✨</button><button class="btn" id="mbUndo" aria-label="Undo" disabled>↶</button><button class="btn" id="mbRedo" aria-label="Redo" disabled>↷</button><button class="btn" id="mbMore" aria-label="Document actions">⋯</button><button class="btn pri" id="mbSend">Send</button></div>
@@ -1056,7 +1084,7 @@ const MOB = (() => {
     sheet('Add a field', TOOLS.map(([t, ic, n, sub]) => ({ ic, t: n, sub, go: () => { $(`#tools [data-t="${t}"]`).click(); if (S.tool) toast('Tap the page where it goes. Tap ' + n + ' at the top to stop.'); } })), $('#bar .who'));
   };
   $('#mbAi').onclick = () => sheet('AI tools', [{ ic: '✨', t: 'AI Assistant', sub: 'Say what you need in plain words', go: () => $('#aiBtn').click() }, { ic: '⌖', t: 'Auto-place fields', sub: 'Find the blanks and place the fields', go: () => $('#autoBtn').click() }]);
-  $('#mbMore').onclick = () => sheet('Document', [{ ic: '👁', t: 'Preview / Print', sub: 'Every page, print, download the PDF', go: () => $('#pvBtn').click() }, { ic: '💾', t: 'Save draft', sub: 'Keep it on this device', go: () => $('#draftSaveBtn').click() },
+  $('#mbMore').onclick = () => sheet('Document', [{ ic: '🧹', t: document.body.classList.contains('cleanview') ? 'Back to editing' : 'Clean view', sub: 'Hide or show all field boxes', go: () => $('#cleanBtn').click() }, { ic: '👁', t: 'Preview / Print', sub: 'Every page, print, download the PDF', go: () => $('#pvBtn').click() }, { ic: '💾', t: 'Save draft', sub: 'Keep it on this device', go: () => $('#draftSaveBtn').click() },
     { ic: '📁', t: $('#saveTplBtn').textContent, go: () => $('#saveTplBtn').click() }, { ic: '↶', t: 'Undo', disabled: $('#undoBtn').disabled, go: () => $('#undoBtn').click() }, { ic: '↷', t: 'Redo', disabled: $('#redoBtn').disabled, go: () => $('#redoBtn').click() },
     { ic: '📄', t: 'Document, signers and message', sub: 'Open the sections above the pages', go: () => { panels(false); $('#infoP').scrollIntoView({ behavior: 'smooth' }); } }]);
   $('#mbUndo').onclick = () => $('#undoBtn').click(); $('#mbRedo').onclick = () => $('#redoBtn').click();
@@ -1158,7 +1186,7 @@ async function loadDoc(buf, name, fields, parts) {
 function setTool(t) { S.tool = t; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.page').forEach(p => p.classList.toggle('placing', !!t)); if (typeof MOB !== 'undefined') MOB.sync(); }
 $('#tools').onclick = e => { const t = e.target.dataset.t; if (!t) return; if (!S.bytes) { toast('Open a PDF first'); return; } setTool(S.tool === t ? null : t); };
 $('#vNew').addEventListener('click', e => {
-  const ov = e.target.closest('.ov'); if (ov && !S.tool && e.target === ov && S.sel) { S.sel = null; renderFields(); return; }
+  const ov = e.target.closest('.ov'); if (ov && !S.tool && e.target === ov && S.sel) { if (S._pdF) { S._pdF = false; return; } S.sel = null; renderFields(); return; }   // a click that STARTED on a field (re-drawn meanwhile) is not an outside click
   if (!ov || !S.tool || e.target !== ov) return;
   const p = +ov.parentNode.dataset.p, pg = S.pages[p], r = ov.getBoundingClientRect();
   const px = (e.clientX - r.left) / r.width * pg.w, py = (e.clientY - r.top) / r.height * pg.h;
@@ -1370,15 +1398,32 @@ function renderFields() {
     } else if (f.type === 'chk') body = `<div class="ph" data-tick title="Click to tick now, or leave empty for the signer" style="cursor:pointer;font-weight:700;justify-content:center;border:1.5px solid #333;background:#fff">${f.value === 'X' ? '✓' : ''}</div>`;
     else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
     const lbl = isTxt(f) && f.key ? f.key : LABEL[f.type];
-    if (f.review) d.classList.add('rev');
+    if (f.review) d.classList.add('rev'); if (S.sel === f.id) d.classList.add('sel');
     const opts = S.signers.map((x, i) => `<option value="${i}" ${i === f.signer && !f.review ? 'selected' : ''}>${esc(sName(i))}</option>`).join('');
     d.innerHTML = `<div class="tab" data-drag>${esc(lbl)} · <select data-sg aria-label="Who fills this">${f.review ? '<option selected>Signer assignment required</option>' : ''}${opts}</select>${warn}<button data-x aria-label="Remove field">×</button></div>${body}<div class="rs" data-rs></div>`;
     pg.ov.append(d);
     if (S.sel === f.id && isTxt(f)) editBox(f, d, pg);
   }
+  const sd = S.sel != null && document.querySelector(`#vNew .f[data-id="${S.sel}"]`); if (sd) tabPlace(sd);
   if (typeof draftSoon === 'function') draftSoon();
   if (typeof histSnap === 'function') histSnap();
 }
+/** S27: the selected field's toolbar goes where it covers the fewest other fields (above, below, right, left), never off the page. */
+function overlapCount(el, root, skip) { const r = el.getBoundingClientRect(), pr = root.getBoundingClientRect();
+  let n = (r.top < pr.top || r.bottom > pr.bottom || r.left < pr.left || r.right > pr.right) ? 50 : 0;
+  root.querySelectorAll('.f').forEach(o => { if (o === skip) return; const q = o.getBoundingClientRect(); if (!(q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom)) n++; }); return n; }
+function tabPlace(d) { const t = d.querySelector('.tab'); if (!t || getComputedStyle(t).display === 'none') return; const ov = d.parentNode;
+  if (typeof MOB !== 'undefined' && MOB.phone()) {   // phone: the field's controls dock at the bottom of the screen — nothing on the document is covered
+    t.className = 'tab dock'; const fx = ov.querySelector('.fx'), bn = document.getElementById('bnav');
+    const h = fx && getComputedStyle(fx).position === 'fixed' ? fx.offsetHeight : bn && getComputedStyle(bn).display !== 'none' ? bn.offsetHeight : 0;
+    document.documentElement.style.setProperty('--dockb', h + 'px'); return; }
+  let best = null; for (const c of ['', 'below', 'side-r', 'side-l', 'rgt', 'below rgt']) { t.className = 'tab' + (c ? ' ' + c : ''); const n = overlapCount(t, ov, d); if (!best || n < best.n) best = { c, n }; if (!n) break; }
+  t.className = 'tab' + (best.c ? ' ' + best.c : ''); }
+/** Selecting a field is instant: only CSS classes change (text fields open their edit box). */
+function selField(id) { const prev = S.sel; if (prev === id) return; const pf = prev != null && F(prev), nf = id != null && F(id); S.sel = id;
+  if ((pf && isTxt(pf)) || (nf && isTxt(nf))) { renderFields(); return; }
+  document.querySelectorAll('#vNew .f.sel').forEach(x => x.classList.remove('sel'));
+  const d = id != null && document.querySelector(`#vNew .f[data-id="${id}"]`); if (d) { d.classList.add('sel'); tabPlace(d); } }
 /** Text editing box + small settings bar for the selected text field. */
 function editBox(f, d, pg) {
   const ta = document.createElement(f.type === 'para' ? 'textarea' : 'input'); ta.value = f.value || ''; ta.placeholder = f.type === 'para' ? 'Paste or type the full text here' : 'Type to fill now, or leave empty for the signer';
@@ -1395,6 +1440,9 @@ function editBox(f, d, pg) {
     <select data-o="pad" aria-label="Inner margin">${[['', 'Margin: 2 pt'], ['0', 'Margin: none'], ['4', 'Margin: 4 pt'], ['8', 'Margin: 8 pt']].map(([v, t]) => `<option value="${v}" ${String(f.pad ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     ${f._over ? '<span class="warn">Text does not fit</span>' : ''}${f.type === 'para' && MOB.phone() ? '<button class="btn sm" data-o="full">⤢ Full screen</button>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
   d.parentNode.append(bar);
+  if (getComputedStyle(bar).position !== 'fixed') { const below = overlapCount(bar, d.parentNode, d);
+    Object.assign(bar.style, { top: '', bottom: ((1 - f.y) * 100) + '%', marginTop: '0', marginBottom: '8px' }); const above = overlapCount(bar, d.parentNode, d);
+    if (below <= above) Object.assign(bar.style, { bottom: '', top: ((f.y + f.h) * 100) + '%', marginTop: '8px', marginBottom: '0' }); }
   bar.addEventListener('pointerdown', e => e.stopPropagation());
   bar.onchange = e => { const o = e.target.dataset.o;
     if (o === 'fs') f.fs = +e.target.value;
@@ -1522,6 +1570,9 @@ const F = id => S.fields.find(f => f.id == id);
 $('#vNew').addEventListener('click', e => {
   if (e.target.closest('[data-edit]')) { const f = F(e.target.closest('.f').dataset.id); if (S.sel !== f.id) { S.sel = f.id; renderFields(); } return; }
   if (!e.target.closest('[data-x]')) return; const f = F(e.target.closest('.f').dataset.id); S.fields = S.fields.filter(x => x !== f); if (S.sel === f.id) S.sel = null; renderFields(); renderInfo(); });
+$('#vNew').addEventListener('pointerdown', e => { const d = e.target.closest('.ov .f'); S._pdF = !!d; if (d && !S.tool && !e.target.closest('.tab,[data-rs]')) selField(+d.dataset.id); });
+document.addEventListener('pointerdown', e => { if (S.sel == null || !S.bytes) return; if (e.target.closest('#vNew .f, .fx, .mask, #mbar, .sheet, .msheet, #toast, select, option')) return; selField(null); }, true);
+$('#cleanBtn').onclick = () => { const on = document.body.classList.toggle('cleanview'); $('#cleanBtn').classList.toggle('on', on); $('#cleanBtn').setAttribute('aria-pressed', on); $('#cleanBtn').textContent = on ? '✏️ Back to editing' : '👁 Clean view'; if (on && S.sel != null) selField(null); };
 $('#vNew').addEventListener('pointerdown', e => {
   const hd = e.target.closest('[data-drag],[data-rs]'); if (!hd || e.target.closest('[data-x]') || e.target.closest('[data-sg]')) return;
   const d = hd.closest('.f'), f = F(d.dataset.id), r = d.parentNode.getBoundingClientRect(), rs = hd.hasAttribute('data-rs'), sx = e.clientX, sy = e.clientY, o = { ...f };
