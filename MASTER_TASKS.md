@@ -43,6 +43,7 @@
 | R-473 | S30 | Concise understanding output (output length is the main time cost) | DONE | UNDERSTAND_TASK step 8 | — | measure live |
 | R-474 | S30 | Draft shown right after writing; independent check + fix run after it; sending waits for the check; employee edits are never overwritten | DONE | cookCheck, ckCheckRun, sendCheck | t41 3 | — |
 | R-475 | S30 | Every stage timed (media, contract wait, understand, closer look, write, check) and kept with the result | DONE | CK.stages, AI_TIMES | t41 4 | — |
+| R-477 | S30 | Measured live (v53, synthetic 18–25 s videos, media cached): S1 draft 68 s / all done 97 s (was 83 s); S5 draft 91 s / 132 s (was 224 s); S7 draft 84 s / 122 s (was 120 s). Stages: contract read 3 s (pre-read), understand 33–41 s, closer look 15–22 s, write 21–31 s, check+fix 29–41 s (after the draft). Quality kept (S5 underlayment + gutters protected; fixes applied). | DONE (measured) | — | live | — |
 | R-476 | S30 | Targets 30 s→<15 s, 90 s→<30 s, 5 min→<60 s, 10 min→<120 s | OPEN | — | — | Opus at its default effort cannot write+understand in 30 s; the realistic path to these targets is Gemini (fast native video) for understanding — needs GEMINI key |
 
 ## P0 — PRODUCTION FEEDBACK (S28) + MISSING LOGO IN EXECUTED CONTRACT (S29)
@@ -310,6 +311,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-10 — S30 live measurement: draft 68–91 s, everything done 97–132 s on short videos (S5 224 s → 132 s). Targets not reached: each Claude Opus step takes 15–40 s and three are needed before the draft.
 - 2026-12-10 — S30 P0 speed: diagnosis from the live log, v53 + site: contract pre-read, focused closer look, concise understanding, draft before check, stage timings. t41 6/6, t29/t34/t37/t38 pass.
 - 2026-12-10 — S28/S29 registered. P0 missing-logo root cause found and fixed live (hidden template layer exposed by joining); integrity check blocks sending if original content is missing; 40 templates audited.
 - 2026-12-10 — S27 editor: only the active field shows controls, smart toolbar position, phone dock, Clean View. t39 11/11 on 390/820/1300 px; t29, t31 (0 problems), t32, t34, t13 pass.
