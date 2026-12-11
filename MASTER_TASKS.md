@@ -34,6 +34,28 @@
 
 ---
 
+## PERMANENT ENGINEERING STANDARD (S32–S45, 2026-12-10) — see CLAUDE.md §4–6 and docs/agents/
+Guy's 13 directives (autonomous real-world testing, massive testing, package recognition, 24/7 operation, visual self-inspection, autonomous intelligence core, cognitive core, high-performance engine, continuous evolution, multi-agent court, virtual company, self-optimizing engineering) are consolidated into CLAUDE.md, with role files in docs/agents. Every substantive requirement is kept below.
+| ID | Src | Requirement | Status | Where | Test | Needs Guy |
+|---|---|---|---|---|---|---|
+| R-490 | S32 | Run the real patio-room case (lead card + handwritten agreement + video + screenshots) through the live app with sanitized data, end to end on desktop and mobile; independent reference understanding of the video; classify each miss by source; send the test package + signed PDF to the internal test address | BLOCKED | docs/agents/production-employee.md | — | The materials did not arrive with the message (text files only); internal test email address |
+| R-491 | S33/S35 | Massive meaningful testing: adversarial cases, parallel where safe; every defect becomes a regression test; quality gates before deploy | PARTIAL (43 harness suites; gate is manual) | tests/ | — | — |
+| R-492 | S34 | Automatic document recognition → company templates → required documents added from confirmed facts (finance, 65+, credit card, ADF, change order) → de-duplicated, ordered package; per-company configurable rules | NOT STARTED (ckChoices recommendations exist) | docs/agents/package-builder.md | — | Confirm each company's rules (which documents are required when) |
+| R-493 | S36/S37 | Real-time visual self-inspection of the rendered PDF + safe auto-correction (baseline, size, overflow→ADF) + re-render to verify, bounded; independent multimodal inspector | PARTIAL (integrity check, pre-send QC, line measuring) | docs/agents/document-qa.md | t40, t42 | — |
+| R-494 | S35/S37/S41 | Scheduled cloud tasks: nightly regression run on this repo + morning report | DONE (configured 2026-12-10; see Automation) | scheduled task | — | — |
+| R-495 | S35/S41 | 15-minute live health checks | BLOCKED | — | — | Not possible from the cloud: the network allowlist blocks script.google.com / github.io and the minimum interval is ~1 h. Needs either allowed domains (Settings → Capabilities) or the desktop app |
+| R-496 | S35 | In-app employee feedback button with technical context | NOT STARTED — conflicts with S39/S43 "no new user-facing features"; needs Guy's decision | — | — | Decision |
+| R-497 | S37/S39/S43 | Learn from employee corrections: log what employees change after the AI (fields moved, sizes, documents added, scope edits) without personal data; find recurring patterns; promote only verified fixes | NOT STARTED | — | — | — |
+| R-498 | S39 | Golden dataset (verified real cases, sanitized; separate train/eval), baseline measurements, automated evals (Promptfoo-style), KB hybrid retrieval, structured product relationships, confidence calibration, shadow testing. DSPy/Langfuse/Promptfoo only with measured benefit | NOT STARTED | docs/agents/video-ai.md | — | Verified real examples |
+| R-499 | S38 | High-performance engine: benchmark Gemini 4 Argon/Neon, gpt-transcribe, TwelveLabs Pegasus; parallel critical path; direct cloud upload; cost table 30 s–30 min; targets 90 s video 10–25 s, full flow 20–45 s | PARTIAL (S26/S30 pipeline, timings) | AI_ENGINES.md | t41 | GEMINI_API_KEY, OPENAI_API_KEY; any paid infrastructure |
+| R-500 | S42/S43 | Independent review ("court") for important changes; case history in MASTER_TASKS | DONE (as a process) | docs/agents/court.md | — | — |
+| R-501 | S40/S41 | Persistent memory and checkpoint so any new session resumes: CLAUDE.md, CHECKPOINT.md, MASTER_TASKS.md, src/ and tests/ in the repo | DONE (2026-12-10) | repo | clone check | — |
+| R-502 | S45 | Optimize the engineering process itself: deterministic scripts, parallel safe tests, model routing, measure tests/hour and time-to-fix | PARTIAL | CLAUDE.md §6 | — | — |
+
+### Automation
+- Nightly (02:4x PT) scheduled task "Sign Me nightly regression": clones the repo, rebuilds, runs the harness suites, and reports pass/fail and any new defect. It never deploys and never touches the live app or customers.
+- A 15-minute or hourly live health check is not configured (R-495).
+
 ## P0 — DOCUMENT POPULATION AND FORMATTING (S31, 2026-12-10, four screenshots)
 | ID | Src | Requirement | Status | Where | Test | Needs Guy |
 |---|---|---|---|---|---|---|
@@ -325,6 +347,7 @@ Guy: "תשבור את השיאים של עצמך ב100%" — every speed record 
 | R-203 | Resend "V15" instructions if they existed separately | not found |
 
 ## Change log
+- 2026-12-10 — S32–S45 consolidated: CLAUDE.md, CHECKPOINT.md, docs/agents/*, src/ and tests/ committed to the repo; nightly regression scheduled task configured.
 - 2026-12-10 — S31: tiny/struck-through editor text was my S27 CSS regression (fixed); ADF reference rule; printed-line measuring; finance + salesperson keys with label mapping (v54); pre-send QC. t42 10/10, t39 12/12, t29, t31 (0 problems), t34, t37, t40, t41, t13 pass.
 - 2026-12-10 — S30 live measurement: draft 68–91 s, everything done 97–132 s on short videos (S5 224 s → 132 s). Targets not reached: each Claude Opus step takes 15–40 s and three are needed before the draft.
 - 2026-12-10 — S30 P0 speed: diagnosis from the live log, v53 + site: contract pre-read, focused closer look, concise understanding, draft before check, stage timings. t41 6/6, t29/t34/t37/t38 pass.
