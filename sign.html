@@ -492,7 +492,8 @@ const card = html => { main.innerHTML = `<div class="card">${html}</div>`; };
 
 async function start() {
   try {
-    const o = await run('signerOpen', TOKEN, UA);
+    const [o] = await Promise.all([run('signerOpen', TOKEN, UA), progKey()]);
+    if (o.state !== 'ready') clearProg();   // signed, cancelled or expired: nothing to keep on this device
     $('#co').textContent = o.company;
     if (o.logo) { const im = document.createElement('img'); im.src = o.logo; im.alt = ''; im.style.cssText = 'height:40px;max-width:160px;object-fit:contain;border-radius:4px'; const b = document.querySelector('.brand'); b.querySelector('i').replaceWith(im); }
     const msg = {
@@ -522,9 +523,9 @@ async function start() {
 let PDFBYTES = null, FULL = null;
 async function openDoc(pre) {
   if (!pre) card('<p>Opening document…</p>');
-  D = pre || await run('signerLoad', TOKEN, sess);
+  D = pre || await withSess('signerLoad'); loadProg();
   if (D.partial) {   // page 1 shows now; the whole document arrives in parallel and replaces it (same file, same quality)
-    FULL = run('signerLoad', TOKEN, sess); PDFBYTES = null;
+    FULL = withSess('signerLoad'); PDFBYTES = null;
     const firstBytes = b64ToBytes(D.first); D.first = null;
     main.innerHTML = `<div class="banner">Hi ${esc(D.name)} — tap each <b>Sign here</b> and <b>Initial</b> box, fill any text boxes, then press <b>Finish</b>.</div>`;
     pages = await renderPdf(firstBytes, main); render(); $('#finishBtn').hidden = true;
@@ -545,6 +546,25 @@ async function openDoc(pre) {
   const first = $('.f.mine'); if (first) first.scrollIntoView({ block: 'center' });
 }
 const mine = () => D.fields.filter(f => f.signer === D.me);
+/* Signing progress is kept on this device until the signature is confirmed (P0 2026-12-11): a reload, a second tab,
+   an expired session or a dropped connection never makes the signer start over. Cleared after a confirmed submit. */
+let PKEY = null;   // keyed by a hash of the link, never the link itself
+const progKey = async () => { if (PKEY) return PKEY; try { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sm|' + TOKEN)); PKEY = 'sm_p_' + [...new Uint8Array(h)].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { PKEY = null; } return PKEY; };
+function saveProg() { try { if (!D || !PKEY) return; const m = mine(); localStorage.setItem(PKEY, JSON.stringify({ t: Date.now(), sig, ini, sigMethod, iniMethod,
+  done: m.filter(f => f.done).map(f => f.id), values: Object.fromEntries(m.filter(f => !f.pre && (f.type === 'text' || f.type === 'para' || f.type === 'chk')).map(f => [f.id, f.value || ''])) })); } catch (e) { } }
+function loadProg() { try { if (!PKEY) return; const p = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (!p || Date.now() - p.t > 14 * 864e5) { localStorage.removeItem(PKEY); return; }
+  sig = p.sig || sig; ini = p.ini || ini; sigMethod = p.sigMethod || sigMethod; iniMethod = p.iniMethod || iniMethod;
+  mine().forEach(f => { if (p.done.indexOf(f.id) >= 0 && ((f.type === 'sig' && sig) || (f.type === 'ini' && ini))) f.done = true; if (p.values && f.id in p.values && !f.pre) f.value = p.values[f.id]; });
+  if (p.done.length) toast('Welcome back — your progress was kept'); } catch (e) { } }
+const clearProg = () => { try { if (PKEY) localStorage.removeItem(PKEY); } catch (e) { } };
+/** A call that says the session expired: get a new ticket without losing anything on the page, then repeat the call once. */
+async function withSess(fn, ...args) {
+  try { return await run(fn, TOKEN, sess, ...args); }
+  catch (e) { if (!/session expired/i.test(e.message)) throw e;
+    const o = await run('signerOpen', TOKEN, UA); if (o.sess) { sess = o.sess; return await run(fn, TOKEN, sess, ...args); }
+    if (o.state !== 'ready') { clearProg(); start(); throw new Error('This document was already signed or is no longer open for signing.'); }
+    saveProg(); start(); throw new Error('For your security, please confirm the code again. Your signatures on this page are kept.'); }
+}
 function render() {
   pages.forEach(p => p.ov.innerHTML = '');
   const color = COLORS[D.me % COLORS.length];
@@ -569,7 +589,7 @@ function render() {
     pg.ov.append(d);
   }
   const need = mine().filter(f => f.type === 'sig' || f.type === 'ini'), done = need.filter(f => f.done).length;
-  $('#prog').textContent = `${done} of ${need.length} signed`;
+  $('#prog').textContent = `${done} of ${need.length} signed`; saveProg();
   guide(need, done);
 }
 /** Bottom bar on phones: "Sign here (2 of 3)" -> jumps to the next place and opens it; "Finish" when all are done. */
@@ -583,7 +603,7 @@ function guide(need, done) {
   else { b.textContent = '✓ Finish'; $('#gTxt').textContent = 'All ' + need.length + ' done'; b.onclick = () => $('#finishBtn').click(); }
   b.disabled = $('#finishBtn').hidden && !nx;   // the full document is still loading: Finish waits for it
 }
-main.addEventListener('input', e => { const d = e.target.closest('.f'); if (d && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) { const f = D.fields.find(x => x.id == d.dataset.id); f.value = e.target.value; } });
+main.addEventListener('input', e => { const d = e.target.closest('.f'); if (d && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) { const f = D.fields.find(x => x.id == d.dataset.id); f.value = e.target.value; saveProg(); } });
 main.addEventListener('click', async e => {
   const tk = e.target.closest('[data-tick]'); if (tk) { const f = D.fields.find(x => x.id == tk.closest('.f').dataset.id); if (f && f.signer === D.me) { f.value = f.value === 'X' ? '' : 'X'; render(); } return; }
   if (!e.target.closest('[data-sign]')) return;
@@ -616,10 +636,10 @@ $('#finGo').onclick = async () => {
   const payload = { consent: true, sig: mine().some(f => f.type === 'sig') ? sig : null, ini: mine().some(f => f.type === 'ini') ? ini : null, sigMethod, iniMethod, values };
   let r = null, err = null;
   for (let tries = 0; tries < 3 && !r; tries++) {   // a dropped connection is retried with the same submission
-    try { r = await run('signerSubmit', TOKEN, sess, payload, UA); } catch (e) { err = e; if (!/connection|answer/i.test(e.message)) break; await new Promise(z => setTimeout(z, 1500 * (tries + 1))); }
+    try { r = await withSess('signerSubmit', payload, UA); } catch (e) { err = e; if (!/connection|answer/i.test(e.message)) break; await new Promise(z => setTimeout(z, 1500 * (tries + 1))); }
   }
   if (!r) { toast(err ? err.message : 'Could not submit. Try again.'); b.disabled = false; b.textContent = 'Sign document'; SUBMITTING = false; return; }
-  $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = ''; document.body.classList.remove('signing');
+  clearProg(); $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = ''; document.body.classList.remove('signing');
   // what is true right now: this signature is saved. Whether everyone has signed is the server's answer, not a guess.
   card(`<h1>✓ Signature received</h1><p>Your signature on <b>${esc(D.title)}</b> was saved ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>` +
     (r.allDone ? `<p>All required signatures are complete.</p><p id="finSt" class="muted">Preparing your completed copy…</p>` : `<p>Once everyone has signed, the completed document will be emailed to you. You can close this page.</p>`));
