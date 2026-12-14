@@ -603,7 +603,7 @@ const GS = (() => {
     }
     return out;
   }
-  const PAD = 2, MIN = 8, READABLE = 7;   // READABLE: smallest auto size that is not flagged (CASE-001)
+  const PAD = 2, MIN = 8, READABLE = 7, TARGET = 10;   // READABLE: below this = too small (CASE-001). TARGET: Guy 2026-12-10, internal 10-pt readability target for filled text (pending legal review, CA-003)
   /**
    * Lays text into a box (all in PDF points).
    * opts: multi (bool), fs (fixed size, 0 = auto), lg/fb/ls (printed writing lines), cont (may continue on a new page),
@@ -619,13 +619,15 @@ const GS = (() => {
       let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
       if (!opts.fs) while (size > 6 && measure(t, size) > w - pad * 2) size -= 0.25;
       // CASE-001: shrinking to fit is allowed down to 6 pt, but anything auto-sized below the readable floor (7 pt) is reported as `small`
-      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE };
+      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE, below: !!t && size < TARGET - 0.01 };
     }
     // printed writing lines: every text baseline sits just above its own line, clear of descenders
     const clear = sz => Math.max(2, sz * 0.24 + 1.2);
     let ls = null;
     if (!opts.free) { if (opts.ls && opts.ls.length) ls = opts.ls.filter(v => v > 0 && v <= h + 1); else if (opts.lg) { ls = []; const first = (opts.fb || opts.lg * 0.85 - 3) + 3; for (let y = first; y <= h + 1; y += opts.lg) ls.push(y); } }
     if (ls && !ls.length) ls = null;
+    const skip = Math.max(0, Math.min(3, +opts.skip || 0));   // CASE-006: a short reference ("SEE ADF") goes on the 2nd writing line, clear of the form's printed text on the 1st
+    if (ls && skip && ls.length > skip) ls = ls.slice(skip);
     const sp = +opts.sp > 0 ? +opts.sp : 1.28, pgap = opts.pg != null && opts.pg !== '' ? Math.max(0, Math.min(2, +opts.pg)) : (ls ? 0 : 1);
     const wrap = sz => {   // blank lines between paragraphs follow the paragraph-gap setting
       const raw = wrapAll(text, sz, w - pad * 2, measure), out = []; out.hang = {}; let blank = 0;
@@ -637,7 +639,7 @@ const GS = (() => {
     const place = (sz) => {   // y of every line; returns how many fit
       const lines = wrap(sz), ys = []; let fits = 0;
       if (ls) { lines.forEach((ln, i) => ys.push(i < ls.length ? ls[i] - clear(sz) : Infinity)); fits = Math.min(lines.length, ls.length); }
-      else { const lh = sz * sp; let y = pad + sz * 0.8; lines.forEach(ln => { if (ln.startsWith('\u0001')) { ys.push(y); y += lh * +ln.slice(1); return; } ys.push(y); y += lh; });
+      else { const lh = sz * sp; let y = pad + sz * 0.8 + (skip && h >= (skip + 1) * lh + pad ? skip * lh : 0); lines.forEach(ln => { if (ln.startsWith('\u0001')) { ys.push(y); y += lh * +ln.slice(1); return; } ys.push(y); y += lh; });
         fits = ys.filter(y => y + sz * 0.25 <= h + 0.5).length; }
       return { lines, ys, fits };
     };
@@ -654,12 +656,12 @@ const GS = (() => {
     });
     while (over.length && !over[over.length - 1]) over.pop();
     const lh = ls ? (ls.length > 1 ? ls[1] - ls[0] : size * sp) : size * sp;
-    return { size, lh, rows, over, overflow: over.length > 0 };
+    return { size, lh, rows, over, overflow: over.length > 0, below: rows.length > 0 && size < TARGET - 0.01 };
   }
   let _cx = null;
   /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
   const measureCanvas = (t, size) => { _cx = _cx || document.createElement('canvas').getContext('2d'); _cx.font = size + 'px Helvetica, Arial, sans-serif'; return _cx.measureText(t).width; };
-  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont, sp: +f.sp || 0, pg: f.pg, al: f.al || 'left', pad: f.pad, free: !!f.free });
+  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont, sp: +f.sp || 0, pg: f.pg, al: f.al || 'left', pad: f.pad, free: !!f.free, skip: +f.skip || 0 });
   /** Draws a field's text as HTML lines inside its box, positioned exactly as in the PDF. */
   function textHtml(f, pg, value) {
     const L = layout(value, f.w * pg.w, f.h * pg.h, optsOf(f), measureCanvas), k = 100 / pg.w;
@@ -679,6 +681,18 @@ const GS = (() => {
     return { lg: +lg.toFixed(2), fb: +(mids[0] - 3).toFixed(2), ls: mids.map(v => +v.toFixed(2)), count: mids.length };
   }
 
+  /** Guy's sample 2 (2026-12-13): a writing line whose text band already carries printed words (a caption such as "(Property Owner's Name)")
+   *  is not written on. Returns the box's writing lines (points, from the box top) without those; null when the page is not drawn. */
+  function inkFreeLines(f, pg, ls) {
+    const c = pg && pg.el && pg.el.querySelector('canvas'); if (!c || !c.width || !ls || ls.length < 2) return null;
+    const sx = c.width / pg.w, x0 = Math.round(f.x * pg.w * sx), x1 = Math.round((f.x + f.w) * pg.w * sx), W = x1 - x0; if (W < 20) return null;
+    const gaps = ls.slice(1).map((v, i) => v - ls[i]).sort((a, b) => a - b), lg = gaps[Math.floor(gaps.length / 2)]; if (!(lg > 6)) return null;
+    const g = c.getContext('2d'), top = f.y * pg.h;
+    return ls.filter(v => { const y0 = Math.round((top + v - lg * 0.72) * sx), y1 = Math.round((top + v - 2.2) * sx); if (y1 - y0 < 3 || y0 < 0) return true;
+      const d = g.getImageData(x0, y0, W, y1 - y0).data; let ink = 0, n = 0;
+      for (let y = 0; y < y1 - y0; y++) { let row = 0; for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] < 400) row++; } if (row > W * 0.55) continue; ink += row; n += W; }   // ruled lines themselves don't count
+      return !n || ink / n < 0.004; });
+  }
   /* ---- signature pad ---- */
   const cv = $('#cv'), cx = cv.getContext('2d');
   let mode = 'draw', inked = false, last = null, cur = null;
@@ -701,7 +715,7 @@ const GS = (() => {
     const c = document.createElement('canvas'); c.width = 1800; c.height = 260; const g = c.getContext('2d');
     g.font = '600 120px "Dancing Script",cursive'; g.fillStyle = '#1a2b6d'; g.textBaseline = 'middle'; g.fillText(text, 20, 130); return trim(c);
   }
-  const initials = n => n.trim().split(/\s+/).map(w => w[0] || '').join('').toUpperCase().slice(0, 3);
+  const initials = n => (n.replace(/\([^)]*\)/g, ' ').match(/\p{L}[\p{L}'’-]*/gu) || []).map(w => w[0]).join('').toUpperCase().slice(0, 3);   // "Morgan Rep (test)" → MR, not "MR("
   /** Opens the adopt modal. Resolves {img, method} or null if cancelled. */
   function adopt({ name, kind }) {
     $('#adT').textContent = kind === 'ini' ? 'Adopt your initials' : 'Adopt your signature';
@@ -733,6 +747,21 @@ const GS = (() => {
     const L = layout(value, w, h, optsOf(f), measurePdf(font));
     L.rows.forEach(r => { if (r.t) pg.drawText(r.t, { x: bx + r.x, y: top - r.y, size: L.size, font, color }); });
     return L;
+  }
+  /**
+   * T-008: how text a SIGNER typed will print in the signed PDF, measured with the same pdf-lib Helvetica and the same layout() as buildSigned.
+   * items: [{f, value, W, H}] (W/H = fallback page size in points); bytes: the PDF being signed (its own page sizes are used). Returns [{id, size, small, overflow}] for every non-empty value.
+   * Used at signing time so a signer's text is never cut off (long text) or overprinted outside its box (single line), and is flagged when tiny.
+   */
+  let _fitFont = null, _fitDoc = null;
+  async function fitSigned(items, bytes) {
+    if (!_fitFont) { const d = await PDFLib.PDFDocument.create(); _fitFont = await d.embedFont(PDFLib.StandardFonts.Helvetica); }
+    // page sizes exactly as buildSigned sees them (pdf-lib getSize, not the pdf.js viewport, which follows /Rotate and the CropBox)
+    if (bytes && (!_fitDoc || _fitDoc.src !== bytes)) _fitDoc = { src: bytes, sizes: (await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true })).getPages().map(p => p.getSize()) };
+    const m = measurePdf(_fitFont);
+    return items.filter(x => String(x.value || '').trim()).map(({ f, value, W, H }) => { const sz = _fitDoc && bytes && _fitDoc.sizes[f.page];
+      const L = layout(value, f.w * (sz ? sz.width : W), f.h * (sz ? sz.height : H), optsOf(f), m);
+      return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow }; });
   }
   /**
    * Burns the text the sender typed into the PDF before sending, so the signer sees exactly the final text and cannot change it.
@@ -824,8 +853,10 @@ const GS = (() => {
       const { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, s = d.signers[f.signer];
       if (f.type === 'sig' || f.type === 'ini') {
         const src = f.type === 'sig' ? s.sig : s.ini; if (!src) continue;
-        const im = await emb(src), k = Math.min(w / im.width, h / im.height);
-        pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k });
+        // Guy's marks (CASE-006 B/F): initials the size of the whole box covered the printed text. Initials are handwriting size (≤ 15 pt tall),
+        // signatures ≤ 30 pt, and both sit on the box's bottom line like a pen would — never blown up to fill a tall box.
+        const im = await emb(src), cap = f.type === 'ini' ? 15 : 30, k = Math.min(w / im.width, h / im.height, cap / im.height), ih = im.height * k;
+        pg.drawImage(im, { x, y: h > ih + 4 ? y + 1.5 : y + (h - ih) / 2, width: im.width * k, height: ih });
       } else if (f.type === 'chk') { if (f.value === 'X') drawTick(pg, f); }
       else if (f.value) drawField(pg, f, f.value, hv, ink);
     }
@@ -862,7 +893,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, layout, textHtml, detectLines, clean };
+  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
 })();
 </script>
 
@@ -874,7 +905,7 @@ let KEY = (qs.get('k') || '').trim();
 try { localStorage.removeItem('signme_k'); if (KEY) sessionStorage.setItem('signme_k', KEY); else KEY = sessionStorage.getItem('signme_k') || ''; } catch (e) { }
 if (qs.get('k')) history.replaceState(null, '', location.pathname);
 let ME = '', OWNER = false, PROF = {};
-const { $, $$, COLORS, LABEL, SIZE, esc, toast, run: run0, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, cleanLayers, textHtml, detectLines } = GS;
+const { $, $$, COLORS, LABEL, SIZE, esc, toast, run: run0, b64ToBytes, bytesToB64, fontPx, place, renderPdf, buildSigned, preparePdf, mergePdfs, cleanLayers, textHtml, detectLines, inkFreeLines } = GS;
 /** Server call. Anything that changes templates or packages marks the saved template list as out of date. */
 const run = (fn, ...a) => { if (/^(tpl|pkg)/.test(fn) && !/^tpl(List|Get|Thumbs)$/.test(fn) && typeof TPL !== 'undefined') { TPL.fresh = 0; TPL.at = 0;   // the cached copy of a changed template must not be used
     if (/^tpl(Update|Delete)$/.test(fn) && typeof a[1] === 'string') PDFC.put('map', 'm:' + a[1], null); }
@@ -1201,7 +1232,85 @@ $('#file').onchange = async e => {
   await loadDoc(new Uint8Array(await f.arrayBuffer()), f.name, [], null);
 };
 /** Puts a PDF (and optional saved fields) into the editor. */
+/* ---------- T-003 rendered-page inspection of filled text, with ONE safe automatic correction ----------
+   Reads the original template ink from the page canvas (our text is a separate layer) and checks every filled single-line value:
+   - a printed line running THROUGH the letters, or the letters sitting ON the line → moved up so the baseline sits just above that line (max 6 pt), then re-checked (undone if it did not help or landed on printed ink);
+   - printed wording under the value → flagged, never moved automatically. Nothing about the text or the contract changes. */
+async function inspectFields(fix) {
+  const res = { checked: 0, fixed: [], covers: [], struck: [], skipped: 0 }, byPage = {};
+  S.fields.filter(f => ((f.type === 'text' && String(f.value || '').trim()) || f.type === 'date') && !f.free).forEach(f => (byPage[f.page] = byPage[f.page] || []).push(f));   // Guy (sample 6): the signing date is checked too, with a date as wide as the real one
+  const cv = document.createElement('canvas').getContext('2d');
+  for (const pn of Object.keys(byPage)) {
+    try { if (S.pages.draw) await S.pages.draw(+pn); } catch (e) { }
+    const pg = S.pages[+pn], c = pg && pg.el.querySelector('canvas'); if (!c || !c.width) { res.skipped = (res.skipped || 0) + byPage[pn].length; continue; }   // never claim a page was inspected when it was not
+    const sx = c.width / pg.w, ctx = c.getContext('2d', { willReadFrequently: true });
+    const geo = f => { const L = textHtml(f, pg, f.type === 'date' ? '12/31/2026' : f.value).L, r = L.rows[0]; if (!r || L.rows.length !== 1) return null;   // single-row values only; long text follows its own printed-line engine cv.font = L.size + 'px Helvetica, Arial, sans-serif';
+      const x0 = f.x * pg.w + r.x, w = Math.min(cv.measureText(r.t).width, f.w * pg.w), base = f.y * pg.h + r.y; return { x0, x1: x0 + w, base, top: base - L.size * 0.72, size: L.size }; };
+    const scan = g => {   // dark rows (printed lines) and other dark ink inside the text box, in points
+      const X0 = Math.max(0, Math.floor(g.x0 * sx)), X1 = Math.min(c.width, Math.ceil(g.x1 * sx)), Y0 = Math.max(0, Math.floor((g.top - 2) * sx)), Y1 = Math.min(c.height, Math.ceil((g.base + 3) * sx));
+      if (X1 - X0 < 4 || Y1 - Y0 < 2) return { lines: [], ink: 0 };
+      const d = ctx.getImageData(X0, Y0, X1 - X0, Y1 - Y0).data, W = X1 - X0, lines = []; let ink = 0, area = 0;
+      for (let y = 0; y < Y1 - Y0; y++) { let dark = 0; for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] < 400) dark++; }
+        const yp = (Y0 + y) / sx; if (dark > W * 0.7) lines.push(yp); else if (yp >= g.top && yp <= g.base) { ink += dark; area += W; } }
+      return { lines, ink: area ? ink / area : 0 }; };
+    for (const f of byPage[pn]) {
+      let g = geo(f); if (!g) continue; res.checked++;
+      const through = sc0 => sc0.lines.find(y => y > g.top + 0.5 && y < g.base + 1.6);
+      let sc = scan(g), hit = through(sc);
+      if (hit !== undefined) {
+        // only a line in the LOWER part of the letters is this value's own writing line; a line near the top belongs to the row above → flag, never move
+        const own = hit >= g.base - g.size * 0.4;
+        const lineTop = Math.min(...sc.lines.filter(y => Math.abs(y - hit) < 2)), shift = g.base - (lineTop - Math.max(2, g.size * 0.24 + 1.2));   // same descender clearance the long-text engine uses
+        if (fix && (own || f.type === 'date') && shift > 0 && shift <= (own ? Math.max(6, g.size * 0.9) : g.size * 1.6) && f.y * pg.h - shift >= 0) {   /* t45: a line at the top of a VALUE belongs to the row above → never moved; only a signing date may move up onto its own short line */   // sample 6: a date box placed under its own short line (over the "(Date)" caption) moves up onto it; the check below undoes any move that hits print   // sample 4: schedule rows needed 7.5 pt; the check right below still undoes any move that does not help
+          const oldY = f.y, ink0 = sc.ink; f.y -= shift / pg.h; g = geo(f); sc = scan(g);
+          if (through(sc) !== undefined || sc.ink > ink0 + 0.02) { f.y = oldY; g = geo(f); sc = scan(g); res.struck.push(f); }   // verify; undo when it did not help or moved onto printed ink
+          else res.fixed.push({ f, pt: +shift.toFixed(1) });
+        } else res.struck.push(f);
+      }
+      else if (fix && f.type === 'date' && sc.ink > 0.01) {   // sample 6 (company date): the box hangs below its own short line, over the "(Date)" caption → up onto the line
+        const up = scan({ x0: g.x0, x1: g.x1, top: g.top - g.size * 1.3, base: g.top - 0.5 }), L = up.lines.length ? Math.max(...up.lines) : null;
+        if (L !== null) { const shift = g.base - (L - Math.max(2, g.size * 0.24 + 1.2)), oldY = f.y, ink0 = sc.ink;
+          if (shift > 0 && shift <= g.size * 1.8 && f.y * pg.h - shift >= 0) { f.y -= shift / pg.h; g = geo(f); sc = scan(g);
+            if (through(sc) !== undefined || sc.ink > ink0) { f.y = oldY; g = geo(f); sc = scan(g); } else res.fixed.push({ f, pt: +shift.toFixed(1) }); } } }
+      if (sc.ink > 0.06) res.covers.push(f);
+    }
+  }
+  if (res.fixed.length) renderFields();
+  S.inspect = res; return res;
+}
+/* ---------- T-002 learning capture: what the employee changed after Sign Me prepared the document ----------
+   Only numbers and template / field-key names are recorded — never customer names, values, scope text or the employee's identity. */
+const LEARN = {
+  snap() { S._base = { parts: (S.parts || []).map(p => p.name), fields: S.fields.map(f => ({ id: f.id, page: f.page, type: f.type, key: f.key || '', x: f.x, y: f.y, w: f.w, h: f.h, fs: +f.fs || 0 })) }; },
+  // only names of the company's own templates are ever recorded; uploaded file names (which can contain customer names) never are
+  tname(n) { return n && TPL.list.some(t => t.name === n) ? String(n).slice(0, 80) : 'uploaded document'; },
+  kname(k) { return !k ? '' : (KEYS.includes(k) ? k : '(custom)'); },
+  part(f) { const p = (S.parts || []).find(q => f.page >= q.start && f.page < q.start + q.pages); return p ? LEARN.tname(p.name) : 'uploaded document'; },
+  ratio(a, b) {   // share of the AI text the employee changed (0 = untouched, 1 = fully rewritten), word level
+    const A = String(a || '').toLowerCase().match(/[a-z0-9$.,%]+/g) || [], B = String(b || '').toLowerCase().match(/[a-z0-9$.,%]+/g) || [];
+    if (!A.length && !B.length) return 0; const x = A.slice(0, 700), y = B.slice(0, 700); let prev = new Array(y.length + 1).fill(0);
+    for (let i = 1; i <= x.length; i++) { const cur = [0]; for (let j = 1; j <= y.length; j++) cur[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]); prev = cur; }
+    return +(1 - 2 * prev[y.length] / (x.length + y.length)).toFixed(3); },
+  summary() {
+    const b = S._base; if (!b) return null; const old = {}; b.fields.forEach(f => old[f.id] = f); const per = {}, P = n => per[n] = per[n] || { moved: 0, dy: [], dx: [], resized: 0, fs: [], keys: [], added: {}, deleted: {}, small: 0, over: 0, fields: 0 };
+    S.fields.forEach(f => { const t = P(LEARN.part(f)), pg = S.pages[f.page] || { w: 612, h: 792 }, o = old[f.id]; t.fields++;
+      if (f._small) t.small++; if (f._over) t.over++;
+      if (!o) { t.added[f.type] = (t.added[f.type] || 0) + 1; return; }
+      const dx = (f.x - o.x) * pg.w, dy = (f.y - o.y) * pg.h, dw = (f.w - o.w) * pg.w, dh = (f.h - o.h) * pg.h;
+      if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) { t.moved++; t.dy.push(+dy.toFixed(1)); t.dx.push(+dx.toFixed(1)); }
+      if (Math.abs(dw) > 1.5 || Math.abs(dh) > 1.5) t.resized++;
+      if ((+f.fs || 0) !== o.fs) t.fs.push([o.fs, +f.fs || 0]);
+      if ((f.key || '') !== o.key) t.keys.push([LEARN.kname(o.key), LEARN.kname(f.key || '')]); });
+    const now = {}; S.fields.forEach(f => now[f.id] = 1); b.fields.forEach(o => { if (!now[o.id]) { const t = P(LEARN.part(o)); t.deleted[o.type] = (t.deleted[o.type] || 0) + 1; } });
+    const out = { v: 1, flow: CK.done ? 'cook' : (S.parts && S.parts.length ? 'templates' : 'upload'), docs: (S.parts || []).map(p => LEARN.tname(p.name)), per };
+    if (CK.done && CK.w) { const adfTxt = S.fields.filter(f => f.adfSection && f.value).map(f => f.value).join('\n'); const fin = adfTxt || (S.fields.find(f => f.key === 'Project Description' && f.value) || {}).value || S.info['Project Description'] || '';
+      out.scopeEdit = LEARN.ratio(CK.w.text, fin);
+      const rec = CK.ch && CK.ch.rec >= 0 && CK.ch.opts[CK.ch.rec] ? CK.ch.opts[CK.ch.rec].ids : null, nm = id => LEARN.tname((TPL.list.find(t => t.id === id) || {}).name);
+      if (rec) { out.docsAddedVsAi = CK.done.ids.filter(id => !rec.includes(id)).map(nm); out.docsRemovedVsAi = rec.filter(id => !CK.done.ids.includes(id)).map(nm); } }
+    return out; }
+};
 async function loadDoc(buf, name, fields, parts) {
+  try { CK.done = null; } catch (e) { }   // a new document is not the Cook result any more (the Cook prepare step sets it again afterwards)
   S.bytes = buf; S.b64 = ''; S.name = name; S.fields = fields.map((f, i) => ({ ...f, id: i + 1 })); S.nextF = S.fields.length + 1; S.parts = parts; S.sel = null;
   if (S.fields.some(f => f.role)) assignRoles(S.fields);
   setTimeout(() => typeof autoMsg === 'function' && autoMsg(), 0);
@@ -1215,10 +1324,14 @@ async function loadDoc(buf, name, fields, parts) {
   // S31: long text follows the printed lines — pages whose description box has no saved lines are drawn now and the lines measured
   const noLn = S.fields.filter(f => f.type === 'para' && !f.lg && !(f.ls && f.ls.length) && !f.nl);
   for (const pn of [...new Set(noLn.map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn); noLn.filter(f => f.page === pn).forEach(autoLines); } catch (e) { } }
+  try { const nf = await noticeFields(ownerAge()); CK.notice = nf; nf.hicIni = await hicInitials(); } catch (e) { CK.notice = { error: String(e) }; }
+  // Guy's sample 2: nothing is written on a line that already has printed words in it (captions under a form's own lines)
+  for (const pn of [...new Set(S.fields.filter(f => f.type === 'para' && f.ls && f.ls.length > 1 && (f.adfSection || f.adfRef || f.key === 'Project Description')).map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn);
+    S.fields.filter(f => f.page === pn && f.type === 'para' && f.ls && f.ls.length > 1 && (f.adfSection || f.adfRef || f.key === 'Project Description')).forEach(f => { const ok = inkFreeLines(f, S.pages[f.page], f.ls0 || f.ls); if (ok && ok.length && ok.length < (f.ls0 || f.ls).length) { f.ls0 = f.ls0 || f.ls; f.ls = ok; } }); } catch (e) { } }
   Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); });
   coDefault(); coFill(); renderSigners();
-  renderInfo(); renderFields();
-  if (!S.fields.length) { const mine = S.bytes; toast('Finding the fields…'); S.autoP = runAuto(false, mine); }   // in the background: the page is usable right away
+  renderInfo(); renderFields(); LEARN.snap();
+  if (!S.fields.length) { const mine = S.bytes; toast('Finding the fields…'); S.autoP = runAuto(false, mine); S.autoP.then(() => { if (S.bytes === mine) LEARN.snap(); }, () => { }); }   // fields Sign Me places itself are not employee corrections   // in the background: the page is usable right away
 }
 
 /* fields */
@@ -1422,7 +1535,15 @@ const LABEL_AFTER = [[/^\s*months?\b/i, 'Finance Months'], [/^\s*%?\s*apr\b/i, '
 const LABEL_BEFORE = [[/(finance|financing|loan)\s+company\s*:?\s*\$?\s*$|lender\s*:?\s*$/i, 'Finance Company'], [/amount\s+financed\s*:?\s*\$?\s*$/i, 'Amount Financed'],
   [/(state\s+)?registration\s*(no\.?|number|#)?\s*:?\s*$/i, 'Salesperson Registration'], [/advised\s+by\s*$|sales\s*(person|man|rep(resentative)?)('?s)?\s*(name)?\s*:?\s*$/i, 'Salesperson Name'],
   [/monthly\s+payment\s*:?\s*\$?\s*$/i, 'Monthly Payment'], [/\bapr\s*:?\s*$|annual\s+percentage\s+rate\s*:?\s*$/i, 'APR'], [/(term|months)\s*(\(months\))?\s*:?\s*$/i, 'Finance Months']];
-function labelOf(before, after) { for (const [re, k] of LABEL_AFTER) if (re.test(after)) return k; for (const [re, k] of LABEL_BEFORE) if (re.test(before)) return k; return ''; }
+function labelOf(before, after, row) {
+  // CASE-004 (found by auditing our real Prestige HIC): "FINANCE CHARGE $" blank, and the salesperson row "Name: ___ State Registration Number: ___"
+  if (/finance\s+charge\s*\$?\s*$/i.test(before)) return 'Finance Charge';
+  { const m = before.match(/(?:^|\s)([1-9])\s*\.\s*\$\s*$/); if (m) return 'Payment ' + m[1] + ' Amount'; }   // schedule of progress payments: "1. $ ____"
+  if (/\bage\s*\(?s?\)?\s*(is\s*\/?\s*are)?\s*:?\s*$/i.test(before)) return 'Owner Age';
+   // "Owner affirms their age(s) is/are: ____"
+  if (/(^|\s)name\s*:?\s*$/i.test(before) && !/customer|owner|client|buyer|tenant|print/i.test(before) && /registration/i.test(row || '') && /registration/i.test(after)) return 'Salesperson Name';
+  for (const [re, k] of LABEL_AFTER) if (re.test(after)) return k; for (const [re, k] of LABEL_BEFORE) if (re.test(before)) return k; return ''; }
+function onHicPage(pn) { const P = S.parts || []; return P.length ? P.some(q => isHicPart(q.name) && pn >= q.start && pn < q.start + q.pages) : isHicPart(S.name || ''); }
 async function labelKeys() {
   const pdf = $('#vNew').__pdf; if (!pdf) return 0; const todo = S.fields.filter(f => f.type === 'text' && !f.key); if (!todo.length) return 0; let n = 0;
   const pages = [...new Set(todo.map(f => f.page))];
@@ -1432,35 +1553,54 @@ async function labelKeys() {
       for (const it of r.items) { const cw = it.s.length ? it.w / it.s.length : it.fs * 0.5; if (end !== null && it.x - end > cw * 1.5) { t += ' '; xs.push(end); } for (let i = 0; i < it.s.length; i++) { t += it.s[i]; xs.push(it.x + cw * i); } end = it.x + it.w; }
       r.t = t; r.xs = xs; });
     for (const f of todo.filter(f => f.page === pn)) { const x0 = f.x * W, x1 = (f.x + f.w) * W, top = f.y * H, bot = (f.y + f.h) * H;
-      const r = rows.filter(r => r.y >= top - 2 && r.y <= bot + 8).sort((a, b) => Math.abs(a.y - bot) - Math.abs(b.y - bot))[0]; if (!r) continue;
+      // every printed row in the blank's band, nearest first (sample 3: a small caption under the line was nearer than the label itself)
+      for (const r of rows.filter(r => r.y >= top - 2 && r.y <= bot + 8).sort((a, b) => ((a.y > bot + 2) - (b.y > bot + 2)) || Math.abs(a.y - bot) - Math.abs(b.y - bot))) {   // rows inside the blank's own height first
       // the blank (run of underscores) under the field
       const runs = []; r.t.replace(/_{3,}/g, (m, i) => { runs.push({ a: i, b: i + m.length, xa: r.xs[i], xb: r.xs[i + m.length - 1] }); return m; });
-      const ov = q => Math.max(0, Math.min(x1, q.xb) - Math.max(x0, q.xa)); const blank = runs.filter(q => ov(q) > 0).sort((a, b) => ov(b) - ov(a))[0]; if (!blank) continue;
-      const bi = runs.indexOf(blank), before = r.t.slice(bi > 0 ? runs[bi - 1].b : 0, blank.a), after = r.t.slice(blank.b, bi < runs.length - 1 ? runs[bi + 1].a : r.t.length);
-      const k = labelOf(before, after); if (k) { f.key = k; f.lbl = true; n++; } } }
+      const ov = q => Math.max(0, Math.min(x1, q.xb) - Math.max(x0, q.xa)); const blank = runs.filter(q => ov(q) > 0).sort((a, b) => ov(b) - ov(a))[0];
+      let before, after;
+      if (blank) { const bi = runs.indexOf(blank); before = r.t.slice(bi > 0 ? runs[bi - 1].b : 0, blank.a); after = r.t.slice(blank.b, bi < runs.length - 1 ? runs[bi + 1].a : r.t.length); }
+      else {   // Guy's sample 3: our real HIC draws its blanks as lines, not underscores — read the printed words in the gap between this blank and its neighbours
+        const same = S.fields.filter(g => g !== f && g.page === pn && Math.abs((g.y + g.h) - (f.y + f.h)) * H < 6), lb = Math.max(0, ...same.filter(g => (g.x + g.w) * W <= x0 + 1).map(g => (g.x + g.w) * W)), rb = Math.min(W, ...same.filter(g => g.x * W >= x1 - 1).map(g => g.x * W));
+        before = [...r.t].filter((c, i) => r.xs[i] >= lb - 1 && r.xs[i] < x0 + 2).join('').slice(-80); after = [...r.t].filter((c, i) => r.xs[i] > x1 - 2 && r.xs[i] <= rb + 1).join('').slice(0, 60); }
+      let k = labelOf(before, after, r.t);
+      // Guy (sample 4): our HIC prints "Owner affirms their age(s) is/are: ____ ; ____" with only the word "Owner" as text (the rest is a picture,
+      // and "Owner" sits a little higher than the blank). First blank of such a row, followed by ";" → the owner's age.
+      if (!k && !before.trim() && /^\s*;/.test(after) && onHicPage(pn)) { const near = rows.filter(q => q !== r && Math.abs(q.y - r.y) < 18 && q.xs.length && q.xs[0] < x0).map(q => [...q.t].filter((c, i) => q.xs[i] < x0).join('').trim()).filter(Boolean);
+        if (near.some(t => /(^|\s)owners?$/i.test(t) || /\bage\s*\(?s?\)?\s*(is\s*\/?\s*are)?\s*:?$/i.test(t))) k = 'Owner Age';
+        // our real HIC: the words "Owner affirms their age(s) is/are:" are a picture; the row is "____ ; ____" with "(Property Owner's Initials)" under the 2nd blank
+        else if (rows.some(q => q.y > r.y && q.y - r.y < 12 && /\(\s*property\s+owner.?s\s+initials\s*\)/i.test(q.t) && q.xs[q.t.search(/\(\s*property/i)] > x1)) k = 'Owner Age'; } if (/^(Payment \d|Owner Age)/.test(k) && !onHicPage(pn)) k = '';   // court #7: schedule / age only on the Home Improvement Contract
+      if (k) { f.key = k; f.lbl = true; n++; if (/^Payment \d Amount$/.test(k)) f._base = r.y / H; f._pad = 1.5 / H; break; } } } }
+  // each schedule row: the blanks to the right of "N. $ ____" are the work and its date, in that order
+  S.fields.filter(f => /^Payment \d Amount$/.test(f.key || '')).forEach(a => { const N = a.key.split(' ')[1];
+    S.fields.filter(g => g.page === a.page && g.type === 'text' && !g.key && g.x > a.x && Math.abs((g.y + g.h) - (a.y + a.h)) < 0.006).sort((p, q) => p.x - q.x).slice(0, 2)
+      .forEach((g, i) => { g.key = 'Payment ' + N + (i ? ' Date' : ' Work'); g.lbl = true; n++; });
+    // sample 4: the row's blanks sit ON the printed line of "N. $" (its baseline), so the values are never struck through by it
+    if (a._base) { const want = a._base + a._pad; S.fields.filter(g => g.page === a.page && new RegExp('^Payment ' + N + ' ').test(g.key || '')).forEach(g => { const d = want - (g.y + g.h); if (Math.abs(d) < 0.012) g.y += d; }); delete a._base; delete a._pad; } });
   return n;
 }
 function autoLines(f) { if (!f || f.type !== 'para' || f.nl) return; const pg = S.pages[f.page]; if (!pg) return; const r = detectLines(f, pg);
   if (r && r.count >= 2) { f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; } else { f.lg = 0; f.fb = 0; f.ls = null; } }
-const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Project Description', 'Rent Amount', 'Security Deposit', 'Lease Start', 'Lease End', 'Salesperson Name', 'Salesperson Registration', 'Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment', 'Company Name', 'Company Representative', 'Representative Title', 'Company License', 'Company Address', 'Company Phone', 'Company Email'];
+const KEYS = ['Full Name', 'First Name', 'Last Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer', 'Contract Date', 'Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Project Description', 'Rent Amount', 'Security Deposit', 'Lease Start', 'Lease End', 'Finance Charge', 'Salesperson Name', 'Salesperson Registration', 'Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment', 'Company Name', 'Company Representative', 'Representative Title', 'Company License', 'Company Address', 'Company Phone', 'Company Email'];
 const isTxt = f => f.type === 'text' || f.type === 'para';
 function renderFields() {
   S.pages.forEach(pg => pg.ov.innerHTML = '');
   for (const f of S.fields) {
-    const pg = S.pages[f.page], s = S.signers[f.signer], d = document.createElement('div');
+    const pg = S.pages[f.page], s = S.signers[f.signer], d = document.createElement('div'); if (!pg || !pg.ov) continue;   // a page still loading (t56 flake: "reading 'w'")
     d.className = 'f'; d.dataset.id = f.id; d.style.setProperty('--c', s.color); place(d, f);
     let body, warn = '';
     if (isTxt(f)) {
-      const t = textHtml(f, pg, f.value); f._over = t.L.overflow && !f.cont; f._small = !f._over && !!t.L.small ? Math.floor(t.L.size * 10) / 10 : 0;
+      const t = textHtml(f, pg, f.value); f._over = t.L.overflow && !f.cont; f._small = !f._over && !!t.L.small ? Math.floor(t.L.size * 10) / 10 : 0; f._below = !f._over && !f._small && t.L.below ? Math.floor(t.L.size * 10) / 10 : 0;
       if (f._over) { d.classList.add('over'); warn = ' · does not fit'; }
       else if (f._small) { d.classList.add('small'); warn = ' · printed at ' + f._small + ' pt — too small to read'; }   // CASE-001: never silently tiny
+      else if (f._below) warn = ' · ' + f._below + ' pt — below the 10-pt target';
       const tip = f.key ? f.key : f.type === 'para' ? 'Paste or type the text' : 'Signer fills in, or type to fill now';
       body = (f.value ? t.html : `<div class="ph empty">${esc(tip)}</div>`) + `<div class="sh" data-edit style="background:transparent"></div>`;
     } else if (coSide(f) && S.co && S.co.mode !== 'esign') { const r = coRep();
       body = S.co.mode === 'rep' && r ? (f.type === 'sig' || f.type === 'ini' ? ((f.type === 'sig' ? r.sig : r.ini) ? `<img src="${f.type === 'sig' ? r.sig : r.ini}" style="max-width:100%;max-height:100%;object-fit:contain;display:block;margin:auto">` : '<div class="ph">No saved initials</div>') : `<div class="ph val" style="text-align:left">${esc(f.type === 'date' ? today() : r.name)}</div>`) : '<div class="ph">Blank — on paper</div>';
       d.classList.add('cofield');
     } else if (f.type === 'chk') body = `<div class="ph" data-tick title="Click to tick now, or leave empty for the signer" style="cursor:pointer;font-weight:700;justify-content:center;border:1.5px solid #333;background:#fff">${f.value === 'X' ? '✓' : ''}</div>`;
-    else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : 'Date (auto)'}</div>`;
+    else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : f.auto ? 'Last day to cancel (auto)' : 'Date (auto)'}</div>`;
     const lbl = isTxt(f) && f.key ? f.key : LABEL[f.type];
     if (f.review) d.classList.add('rev'); if (S.sel === f.id) d.classList.add('sel');
     const opts = S.signers.map((x, i) => `<option value="${i}" ${i === f.signer && !f.review ? 'selected' : ''}>${esc(sName(i))}</option>`).join('');
@@ -1485,7 +1625,7 @@ function tabPlace(d) { const t = d.querySelector('.tab'); if (!t || getComputedS
   t.className = 'tab' + (best.c ? ' ' + best.c : ''); }
 /** Selecting a field is instant: only CSS classes change (text fields open their edit box). */
 function selField(id) { const prev = S.sel; if (prev === id) return; const pf = prev != null && F(prev), nf = id != null && F(id); S.sel = id;
-  if ((pf && isTxt(pf)) || (nf && isTxt(nf))) { renderFields(); return; }
+  if ((pf && isTxt(pf)) || (nf && isTxt(nf))) { const sx = scrollX, sy = scrollY; renderFields(); if (scrollY !== sy || scrollX !== sx) scrollTo(sx, sy); requestAnimationFrame(() => { if (scrollY !== sy || scrollX !== sx) scrollTo(sx, sy); }); return; }   // CI-001: rebuilding the boxes must never move the page under the finger
   document.querySelectorAll('#vNew .f.sel').forEach(x => x.classList.remove('sel'));
   const d = id != null && document.querySelector(`#vNew .f[data-id="${id}"]`); if (d) { d.classList.add('sel'); tabPlace(d); } }
 /** Text editing box + small settings bar for the selected text field. */
@@ -1528,12 +1668,12 @@ function editBox(f, d, pg) {
         toast('Done. Read it carefully before sending.' + (a.missing && a.missing.length ? ' Still needed: ' + a.missing.join(', ') : '')); } catch (err) { toast(err.message); } return; }
     if (o === 'lines') { if (f.free && (f.lg || f.ls)) { f.free = false; f.sp = 0; toast('Text follows the printed lines again.'); renderFields(); return; } if (f.lg) { f.lg = 0; f.fb = 0; f.ls = null; f.nl = true; } else { f.nl = false; const r = detectLines(f, pg); if (!r) { toast('No printed lines found inside this box. Make the box cover the lines.'); return; } f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; toast(`Found ${r.count} lines. Each line of text now sits on its printed line.`); } renderFields(); }
   };
-  ta.addEventListener('input', () => { f.value = ta.value; if (f.key) { S.info[f.key] = ta.value; syncKey(f.key, f.id); } });
+  ta.addEventListener('input', () => { f.value = ta.value; if (f.key) { S.info[f.key] = ta.value; syncKey(f.key, f.id); } else if (f.adfSection) { adfToInfo(); const i = document.querySelector('#infoF [data-key="Project Description"]'); if (i) i.value = S.info['Project Description']; } });
   ta.addEventListener('blur', e => { setTimeout(() => { if (!d.isConnected) return; if (!document.activeElement || !d.parentNode.contains(document.activeElement)) { const t = textHtml(f, pg, f.value); d.querySelectorAll('.ln,.ph.empty').forEach(n => n.remove()); d.insertAdjacentHTML('afterbegin', f.value ? t.html : ''); } }, 0); });
-  if (document.activeElement === document.body || !document.activeElement) ta.focus();
+  if (document.activeElement === document.body || !document.activeElement) { if (innerWidth >= 600) ta.focus({ preventScroll: true }); }   /* CI-001: on a phone the first tap only selects the box (no keyboard, the page never moves under the finger); tapping the text box itself starts typing */   // CI-001: never move the page under the finger (the tap's click would land on another field)
 }
 /* customer information: one input per tag, fills every field with that tag */
-function syncKey(k, except) { S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
+function syncKey(k, except) { if (k === 'Owner Age' || k === 'Contract Date' || k === 'Signed On Paper') setTimeout(() => noticeFields(ownerAge()).then(r => { CK.notice = r; renderFields(); }).catch(() => { }), 0); if (k === 'Project Description' && S.fields.some(f => f.adfSection)) adfResync(S.info[k] || ''); S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
 /** Phone keyboard + autofill hint for a customer detail (numbers pad for amounts, @ keyboard for email…). */
 function kbdAttr(k) { if (/^Phone/i.test(k)) return ' inputmode="tel" autocomplete="tel"'; if (/E-?mail/i.test(k)) return ' inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false"';
   if (k === 'Full Name') return ' autocomplete="name" autocapitalize="words"'; if (/Property Address|^Address/i.test(k)) return ' autocomplete="street-address" autocapitalize="words"';
@@ -1575,8 +1715,8 @@ function readLead(t) {
   const o = {}, lines = t.split(/\r?\n/).map(x => x.trim()).filter(Boolean), get = re => { for (const l of lines) { const m = l.match(re); if (m && m[1].trim()) return m[1].trim(); } return ''; };
   const em = t.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i); if (em) o['Email'] = em[0];
   const ph = t.match(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/); if (ph) o['Phone'] = ph[0].trim();
-  const nm = get(/^(?:customer|client|homeowner|owner|tenant|name|full name|contact)\s*(?:name)?\s*[:\-]\s*(.+)$/i); if (nm) o['Full Name'] = nm;
-  let ad = get(/^(?:property |job |service |site )?address\s*[:\-]\s*(.+)$/i);
+  const nm = get(/^(?:customer|client|homeowner|owner|tenant|name|full name|contact)\s*(?:name)?\s*[:\-]\s*(.+)$/i); if (nm) o['Full Name'] = nm.replace(/\s*\([^)]*\)\s*$/, '').trim();   // training run 1: a trailing note "(spouse also on title)" is not part of the name
+  let ad = get(/^(?:(?:property|job\s*site|job|service|site|project|home|house)\s+)?address\s*[:\-]\s*(.+)$/i);   // training run 1: "Job site address:" was missed
   if (!ad) { const l = lines.find(x => /^\d{2,6}\s+\S+.*\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|ct|court|pl|place|pkwy|cir|hwy|ter)\b\.?/i.test(x)); if (l) ad = l; }
   if (ad) { const m = ad.match(/^(.*?),\s*([A-Za-z .]+,?\s*[A-Z]{2}\s*\d{5}(-\d{4})?)\s*$/); if (m) { o['Property Address'] = m[1].trim(); o['City, State, ZIP'] = m[2].trim(); } else o['Property Address'] = ad; }
   if (!o['City, State, ZIP']) { const c = t.match(/([A-Za-z .]+,\s*[A-Z]{2}\s+\d{5}(-\d{4})?)/); if (c && !(o['Property Address'] || '').includes(c[1].trim())) o['City, State, ZIP'] = c[1].trim(); }
@@ -1632,9 +1772,10 @@ async function cookLeadOnly(text, imgs) {
 }
 const F = id => S.fields.find(f => f.id == id);
 $('#vNew').addEventListener('click', e => {
+  const cf = e.target.closest('.f'); if (cf && e.detail && S._pdId != null && +cf.dataset.id !== S._pdId) return;   // CI-001: a pointer click belongs to the field its pointerdown hit; if the page moved in between, never select or DELETE a different field
   if (e.target.closest('[data-edit]')) { const f = F(e.target.closest('.f').dataset.id); if (S.sel !== f.id) { S.sel = f.id; renderFields(); } return; }
   if (!e.target.closest('[data-x]')) return; const f = F(e.target.closest('.f').dataset.id); S.fields = S.fields.filter(x => x !== f); if (S.sel === f.id) S.sel = null; renderFields(); renderInfo(); });
-$('#vNew').addEventListener('pointerdown', e => { const d = e.target.closest('.ov .f'); S._pdF = !!d; if (d && !S.tool && !e.target.closest('.tab,[data-rs]')) selField(+d.dataset.id); });
+$('#vNew').addEventListener('pointerdown', e => { const d = e.target.closest('.ov .f'); S._pdF = !!d; S._pdId = d ? +d.dataset.id : null; if (d && !S.tool && !e.target.closest('.tab,[data-rs]')) selField(+d.dataset.id); });
 document.addEventListener('pointerdown', e => { if (S.sel == null || !S.bytes) return; if (e.target.closest('#vNew .f, .fx, .mask, #mbar, .sheet, .msheet, #toast, select, option')) return; selField(null); }, true);
 $('#cleanBtn').onclick = () => { const on = document.body.classList.toggle('cleanview'); $('#cleanBtn').classList.toggle('on', on); $('#cleanBtn').setAttribute('aria-pressed', on); $('#cleanBtn').textContent = on ? '✏️ Back to editing' : '👁 Clean view'; if (on && S.sel != null) selField(null); };
 $('#vNew').addEventListener('pointerdown', e => {
@@ -1655,6 +1796,7 @@ $('#sendBtn').onclick = async () => {
   S.sel = null; renderFields();
   const rv = S.fields.find(f => f.review); if (rv) { toast('Choose who signs the red field (Signer assignment required).'); $(`.f[data-id="${rv.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   // the company side is signed now (saved signature) or left blank: then the representative is not emailed
+  try { await NF_Q; } catch (e) { }   // court r3 #2: an age edit's notice rebuild finishes before the copies that are sent are made
   const fin = finalSet(true), coI = coIdx(), keepS = S.signers.map((s, i) => i).filter(i => !coI.includes(i) || fin.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini') && !f.img));
   const ci = S.signers.findIndex(s => s.role === 'company'), cu = S.signers.findIndex(s => s.role === 'customer' || !s.role);
   if (ci >= 0 && cu >= 0 && keepS.includes(ci) && S.signers[ci].email.trim() && S.signers[ci].email.trim().toLowerCase() === S.signers[cu].email.trim().toLowerCase()) { toast('The company representative and the customer have the same email. Check the signers.'); return; }
@@ -1664,8 +1806,10 @@ $('#sendBtn').onclick = async () => {
   }
   const remap = new Map(keepS.map((o, n) => [o, n]));
   fin.fields = fin.fields.filter(f => f.img || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim())).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
-  const missing = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !String(f.value || '').trim()).map(f => f.key);
-  if (missing.length) { toast('Fill in: ' + [...new Set(missing)].join(', ')); $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  // schedule rows the salesperson did not use stay empty (row 1 is required); a stage's date is printed only when the original gives one
+  const payUsed = n => S.fields.some(g => new RegExp('^Payment ' + n + ' (Amount|Work|Date)$').test(g.key || '') && String(g.value || '').trim()), optKey = k => { const m = /^Payment (\d) (Amount|Work|Date)$/.exec(k || ''); return !!m && (m[2] === 'Date' || (m[1] !== '1' && !payUsed(m[1]))); };
+  const missing = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !optKey(f.key) && !String(f.value || '').trim()).map(f => f.key);
+  S.softMissing = [...new Set(missing)];   // Guy 2026-12-13: shown as an open point before sending (fill in, or send as it is — recorded), never a dead stop
   const bad = S.fields.find(f => f._over);
   if (bad) { toast('A text box does not fit. Make it bigger, choose a smaller size, or tick "Continue on extra page".'); S.sel = bad.id; renderFields(); $(`.f[data-id="${bad.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const co = $('#company').value;
@@ -1682,8 +1826,8 @@ $('#sendBtn').onclick = async () => {
       const { PDFDocument } = PDFLib, one = await PDFDocument.create(), jpg = await one.embedJpg(await (await fetch(cv.toDataURL('image/jpeg', 0.88))).arrayBuffer()), pgx = one.addPage([v1.width, v1.height]); pgx.drawImage(jpg, { x: 0, y: 0, width: v1.width, height: v1.height });
       first = bytesToB64(await one.save()); pd.destroy(); } catch (e) { first = ''; }
     let sha = ''; try { sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', prep.bytes))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { }   // fingerprint here (fast); the server re-checks it right after
-    const r = await run('adminCreate', KEY, { aiModels: (typeof CK !== 'undefined' && CK.models) || [], reviewNotes: (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
-      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont })), signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
+    const r = await run('adminCreate', KEY, { learn: (() => { try { return LEARN.summary(); } catch (e) { return null; } })(), aiModels: (typeof CK !== 'undefined' && CK.models) || [], reviewNotes: (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
+      fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto })),   /* auto: Notice of Cancellation last day, filled at signing */ signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
     SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
     $('#sentSub').textContent = `${r.id} · sent as ${co}. ✓ Accepted.` + (seqOn ? ' The first signer gets it now; the others when it is their turn.' : '');
@@ -1707,7 +1851,7 @@ $('#sentLinks').addEventListener('click', async e => { const c = e.target.datase
 
 /* ---------- Undo / Redo: every change to the fields is a step (add, move, resize, delete, text, signer) ---------- */
 const HIST = { list: [], at: -1, busy: false, doc: null };
-const histKey = () => JSON.stringify(S.fields.map(({ _over, _small, ...f }) => f));
+const histKey = () => JSON.stringify(S.fields.map(({ _over, _small, _below, ...f }) => f));
 function histSnap() {
   if (HIST.busy || !S.bytes) return;
   if (HIST.doc !== S.bytes) { HIST.doc = S.bytes; HIST.list = []; HIST.at = -1; }   // a new document starts a new history
@@ -1774,6 +1918,39 @@ const SMS = { ready: false, other: (t, co) => (COS || []).find(c => c !== co && 
 /** One tap on a phone: opens the phone's own Messages app with the text and link filled in (works without any SMS account). */
 function smsHref(phone, body) { const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); return 'sms:' + encodeURIComponent(SV.e164(phone) || phone) + (ios ? '&' : '?') + 'body=' + encodeURIComponent(body); }
 
+/** T-010 / CA-002 (CSLB, internal check, not legal advice): BPC §7159.5(a)(5) — apart from the down payment, a payment may not exceed the value of
+ *  the work performed or the materials delivered; BPC §7159(d)(9) — the schedule describes each phase of work and the amount due for it.
+ *  Sign Me has no model of the work actually performed, so this only WARNS about what the schedule itself shows. It never blocks, never changes an amount
+ *  and never calculates a missing one. schedule = Cook's [{label, amount}] as read from the original; price/down = numbers or null. Returns warning strings. */
+function cslbScheduleWarn(schedule, price, down) {
+  const rows = (Array.isArray(schedule) ? schedule : []).map(s => ({ label: String((s && s.label) || '').replace(/\s+/g, ' ').trim(), amount: s && s.amount != null && s.amount !== '' && isFinite(+s.amount) ? +s.amount : null }));
+  const paid = rows.filter(r => r.amount !== null && r.amount > 0); if (!paid.length) return [];
+  const isDown = r => /\b(down\s*-?\s*payment|deposit|initial\s+payment|pago\s+inicial|enganche|dep[oó]sito)\b/i.test(r.label) || /^(?:\d+[.)]\s*)?down\s*[:\-]?$/i.test(r.label), w = [], code = ' Internal check (Bus. & Prof. Code §7159.5) — confirm with management before sending.';
+  let downRows = paid.filter(isDown);
+  // court finding (CASE-012): a down-payment row with another name ("Upon signing") equal to the deal's down payment IS the down payment — exact match on given numbers, nothing calculated
+  if (!downRows.length && down !== null && down > 0 && Math.abs(paid[0].amount - down) < 0.005) downRows = [paid[0]];
+  const prog = paid.filter(r => !downRows.includes(r));
+  // 1. arithmetic: everything the schedule collects (plus a down payment that is not one of its rows) is more than the contract price
+  if (price !== null && price > 0) { const tot = paid.reduce((a, r) => a + r.amount, 0) + (downRows.length ? 0 : (down || 0));
+    if (tot > price + 0.005) w.push('California check: the payments (' + fmtMoney(tot) + (downRows.length || !down ? '' : ', including the down payment') + ') add up to more than the contract price (' + fmtMoney(price) + '). Payments may not exceed the value of the work.' + code); }
+  // 2. timing: a payment other than the one down payment that is due before any work is done (at signing, in advance, before work starts)
+  // court CASE-012: "upon signing OFF of rough inspection", "acceptance of final walkthrough" and "before start of painting (after drywall)" are phases, not early payments
+  const early = new RegExp([
+    String.raw`\b(at|upon|on|with)\s+(the\s+)?(time\s+of\s+)?(contract\s+|agreement\s+)?(signing|signature|execution)\b(?!\s+off)`,
+    String.raw`\b(at|upon|on)\s+(the\s+)?(contract|agreement|proposal)\s+acceptance\b|\b(at|upon|on)\s+(the\s+)?acceptance\s+of\s+(the\s+|this\s+)?(contract|agreement|proposal)\b`,
+    String.raw`\bwhen\s+(the\s+)?contract\s+is\s+signed\b`,
+    String.raw`\b(before|prior\s+to)\s+(the\s+|any\s+)?(start|starting|commencement|beginning)(\s+of\s+(the\s+|any\s+)?(work|construction|job|project))?\s*[.:)]?\s*$`,
+    String.raw`\b(before|prior\s+to)\s+(the\s+|any\s+)?(work|construction|job)\s+(begins|starts|commences|is\s+started)\b`,
+    String.raw`\bin\s+advance\b|\bup\s*-?\s*front\b|\badvance\s+payment\b|^\s*advance\s*$|\bpre\s*-?\s*payment\b|\bdue\s+today\b`,
+    String.raw`\bal\s+firmar\b|\bantes\s+de\s+(empezar|comenzar|iniciar)\b`].join('|'), 'i');
+  prog.filter(r => early.test(r.label)).forEach(r => w.push('California check: "' + r.label + '" (' + fmtMoney(r.amount) + ') is collected before any work is done. Apart from the down payment, a payment may not exceed the work performed or materials delivered.' + code));
+  downRows.slice(1).forEach(r => w.push('California check: "' + r.label + '" (' + fmtMoney(r.amount) + ') is a second deposit beyond the down payment — a payment before work is done.' + code));
+  // 3. description: §7159(d)(9) asks for each phase of work with its amount; a bare "Payment 2" cannot be tied to work performed
+  const bare = /^(?:(?:\d+|[ivx]+)[.)]?\s*)?(?:(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|next|progress|monthly)\s+)?(?:payment|pmt|installment|draw)?\s*#?\s*(?:\d+|[ivx]+)?\s*[:\-]?\s*$/i;
+  prog.filter(r => !r.label || bare.test(r.label)).forEach(r => w.push('California check: a scheduled payment of ' + fmtMoney(r.amount) + ' does not say which phase of work it pays for' + (r.label ? ' ("' + r.label + '")' : '') + '. The schedule must describe the work for each payment (Bus. & Prof. Code §7159(d)(9)) — confirm with management before sending.'));
+  return w;
+}
+
 /** One summary before sending. Resolves true only when the employee confirms. */
 async function sendCheck(co, keepS, fin) {
   const ci = COINFO[co] || {}, reply = ci.email || '';
@@ -1787,7 +1964,37 @@ async function sendCheck(co, keepS, fin) {
   // Section 13: the employee is never asked to confirm that the AI is right. Only genuinely critical open points (a contract-vs-job-site difference,
   // or a CRITICAL finding of the independent check) need one decision each — any answer is accepted, including "the AI misunderstood".
   if (typeof CK !== 'undefined' && CK.checking && CK.checkP) { toast('Waiting for the independent check to finish…'); await CK.checkP; }
+  try { await NF_Q; } catch (e) { }   // court r2 #3: an age edit's notice rebuild finishes first
+  try { await inspectFields(true); } catch (e) { }   // values filled after Cook (schedule, notice, edits) are put on their printed lines too
   const gate = [], info = [];
+  if ((S.softMissing || []).length) gate.push({ k: 'Empty: ' + S.softMissing.join(', '), opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+  // CASE-006: nothing of the scope may silently go missing (court finding 2026-12-13)
+  { const sc = String(S.info['Project Description'] || '').split('\n').map(l => l.trim()).filter(Boolean), nl = l => l.trim().replace(/\s*\(continued\)$/, '').replace(/:$/, '').replace(/\s+/g, ' ').toLowerCase(),
+      printed = new Set(S.fields.filter(f => f.type === 'para' || f.type === 'text').flatMap(f => String(f.value || '').split('\n')).map(nl).filter(Boolean));
+    { const isHic = f => (S.parts || []).length ? (S.parts || []).some(q => isHicPart(q.name) && f.page >= q.start && f.page < q.start + q.pages) : isHicPart(S.name || $('#title').value);
+      const pay = S.fields.filter(f => /^Payment \d (Amount|Work)$/.test(f.key || '') && isHic(f)), age = S.fields.filter(f => f.key === 'Owner Age' && isHic(f));
+      // court r3 #1: a stage counts as printed only when ONE printed line carries its work, its amount and its date (whatever the original gave)
+      const lines = S.fields.filter(f => isTxt(f)).flatMap(f => String(f.value || '').split('\n')).map(l => l.toLowerCase()), num = v => String(v || '').replace(/[^\d.]/g, '').replace(/\.00$/, '');
+      const stageTxt = t => typeof t === 'string' ? t : [t.label, t.amount, t.date].filter(Boolean).join(' — ');
+      const stageOut = (S.extraStages || []).filter(t => { if (typeof t === 'string') return true; return !lines.some(l => (!t.label || l.includes(t.label.toLowerCase())) && (!t.amount || (l.match(/\d[\d,]*(?:\.\d+)?/g) || []).some(x => +x.replace(/,/g, '') === +num(t.amount))) && (!t.date || l.includes(t.date.toLowerCase()))); });
+      if (stageOut.length) gate.push({ k: 'The original has ' + (4 + S.extraStages.length) + ' payment stages; the contract has 4 rows. Not printed yet: ' + stageOut.map(stageTxt).join('; ') + '. Put them on the Additional Description Form (or combine rows) before sending.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      { const sr = ckSenior(ownerAge()), au = S.fields.filter(f => f.noticeKind).map(f => f.noticeKind); if (sr !== null && au.length && au.some(a => a !== (sr ? 5 : 3))) gate.push({ k: 'The Notice of Cancellation does not match the owner\'s age (' + ownerAge() + '): it must be the ' + (sr ? 5 : 3) + '-day notice.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); }
+      if (ckSenior(ownerAge()) === true && (S.parts || []).some(q => isHicPart(q.name)) && !(S.parts || []).some(q => /65|senior/i.test(q.name))) gate.push({ k: 'The owner is 65 or older (' + ownerAge() + '): use the owner 65+ package (Home Improvement Contract for owners 65+ and the Senior Citizen Acknowledgement). Choose it and Cook again.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (S.fields.some(f => f.notice && f.key === 'Company Name' && !String(f.value || '').trim())) gate.push({ k: 'The Notice of Cancellation has no seller name. Add the company name in the company settings.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (pay.length && !pay.some(f => String(f.value || '').trim())) gate.push({ k: 'The schedule of progress payments is empty: the customer would not know when to pay. Fill it in exactly as the salesperson sold it (or write how it is paid, e.g. financed through the lender).', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if ((String(ownerAge()).match(/\b\d{1,3}\b/g) || []).length > 1) gate.push({ k: 'Owner age: write ONE age — the homeowner who signs this contract (now: "' + ownerAge() + '"). It decides 3-day or 5-day.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });   // Guy 2026-12-13: one homeowner signs, one age
+      if (age.length && !age.some(f => String(f.value || '').trim())) gate.push({ k: 'The owner\'s age is not filled in. It decides the 3-day or 5-day right to cancel.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (S.fields.some(f => f.key === 'Finance Charge' && isHic(f)) && !S.fields.some(f => f.key === 'Finance Charge' && String(f.value || '').trim())) gate.push({ k: 'Finance Charge is empty. Cash deal: "none". Financed: as the original states it.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (S.fields.some(f => f.notice && f.key === 'Company Address' && !String(f.value || '').trim())) gate.push({ k: 'The Notice of Cancellation has no contractor address ("at ___"). Add the company address in the company settings.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (paperDate() === null && (S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name))) gate.push({ k: 'The contract was signed on paper, but its date cannot be read ("' + (S.info['Contract Date'] || '') + '"). The right to cancel runs from that date — write it as MM/DD/YYYY.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      { const dl = S.fields.find(f => f.noticeKind && f.type === 'text' && f.value); if (dl) { const p = dl.value.split('/').map(Number), q = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
+        if (Date.UTC(q[0], q[1] - 1, q[2]) > Date.UTC(p[2], p[0] - 1, p[1])) gate.push({ k: 'The ' + dl.noticeKind + '-day right to cancel from the paper signing (' + paperDate() + ') ended at midnight of ' + dl.value + '. The notice will show those dates.', opts: [['', 'Choose…'], ['fill', 'Go back and check the dates']] });   /* court: never send a notice that says the right already expired — if no notice was given on paper the period never started (Civ. Code 1689.7) */ } }
+      if ((S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name)) && !S.fields.some(f => f.noticeKind) && !((CK.notice || {}).sections > 0)) info.push('Notice of Cancellation: Sign Me could not read this form\'s sections — check its date, the seller\'s address and the last day to cancel yourself.');
+      if ((S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name)) && !S.fields.some(f => f.noticeKind) && (CK.notice || {}).sections > 0) gate.push({ k: 'The Notice of Cancellation has no last-day-to-cancel date. Fill in the owner\'s age and Cook again, or add the date.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); }
+    if (!sc.length && S.fields.some(f => f.adfRef || f.adfSection)) gate.push({ k: 'The scope of work is empty, but this package has the contract description box and Additional Description Form(s) for it. Fill in the scope of work.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });   // court r2 #1
+    { const empty = adfFirsts().filter(f => !String(f.value || '').trim() || f.adfN === 0).length; if (sc.length && empty) gate.push({ k: empty + ' Additional Description Form(s) in the package carry no scope lines (the scope now has fewer lines or sections). Cook again or remove them.' }); }   // court r2 #2
+    if (sc.length && S.fields.some(f => f.adfSection || f.adfRef || f.key === 'Project Description')) { const miss = sc.filter(l => !printed.has(nl(l)));
+      if (miss.length) gate.push({ k: 'Scope not printed: ' + miss.length + ' line(s) of the scope are on no document (first: "' + miss[0].slice(0, 60) + '"). Check the Additional Description Forms.' }); } }
   if (typeof CK !== 'undefined' && CK.done) {
     (CK.scopeOpen || []).forEach(t => gate.push({ k: 'Difference job site vs. contract: ' + t }));
     const vo = (window.__COOKLAST && __COOKLAST.verify && __COOKLAST.verify.open || []);
@@ -1795,6 +2002,12 @@ async function sendCheck(co, keepS, fin) {
     vo.filter(i => i && i.severity === 'major').forEach(i => info.push('Scope check: ' + i.problem));
   }
   if (info.length) warn.push(...info);
+  // T-003: inspect the rendered pages; safe baseline fixes are applied and reported, the rest is listed
+  // at send time the inspection only REPORTS (the document being sent is already prepared; nothing moves behind the employee's back)
+  try { const ins = await inspectFields(false);
+    if (ins.skipped) warn.push(ins.skipped + ' value(s) could not be inspected (page not rendered) — check them in the preview.');
+    ins.struck.forEach(f => warn.push('A printed line runs through ' + (f.key || 'a text value') + ' — move it onto its own line.'));
+    ins.covers.forEach(f => warn.push((f.key || 'A text value') + ' covers printed wording — move or shrink the box so the original text stays readable.')); } catch (e) { }
   // S31 pre-send quality check of the filled-in documents: empty data the documents print, text that does not fit, amounts that disagree
   const partOf = f => { const p = (S.parts || []).find(q => f.page >= q.start && f.page < q.start + q.pages); return p ? p.name : 'page ' + (f.page + 1); };
   const REQ = ['Full Name', 'Property Address', 'Contract Amount', 'Salesperson Name', 'Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment'];
@@ -1802,9 +2015,19 @@ async function sendCheck(co, keepS, fin) {
   const emp = {}; S.fields.filter(f => f.type === 'text' && f.key && REQ.includes(f.key) && !String(f.value || S.info[f.key] || '').trim()).forEach(f => { (emp[f.key] = emp[f.key] || new Set()).add(partOf(f)); });
   Object.keys(emp).forEach(k => gate.push({ k: 'Empty: ' + k + ' (' + [...emp[k]].join(', ') + ')', opts: QOPT, back: true }));
   S.fields.filter(f => f._small).forEach(f => warn.push('Text printed at ' + f._small + ' pt (too small to read)' + (f.key ? ' in ' + f.key : '') + ' on ' + partOf(f) + ' — enlarge the box or shorten the text.'));
+  { const bl = S.fields.filter(f => f._below); if (bl.length) warn.push(bl.length + ' filled value' + (bl.length > 1 ? 's print' : ' prints') + ' below the 10-pt readability target (smallest ' + Math.min(...bl.map(f => f._below)) + ' pt): ' + [...new Set(bl.map(f => (f.key || 'text') + ' on ' + partOf(f)))].slice(0, 6).join('; ') + '. Enlarge the box or shorten the text if you can. Nothing was cut.'); }
   S.fields.filter(f => f._over).forEach(f => warn.push('Text does not fit its box' + (f.key ? ' (' + f.key + ')' : '') + ' on ' + partOf(f) + ' — it would print too small or cut. Shorten it or enlarge the box.'));
   const num = v => { const n = parseFloat(String(v || '').replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : n; }, af = num(S.info['Amount Financed']), ca = num(S.info['Contract Amount']);
+  // CSLB compliance department (internal check, not legal advice): BPC §7159.5(a)(3) — down payment ≤ $1,000 or 10% of the contract price, whichever is less
+  const dp = num(S.info['Down Payment']);
+  if (dp !== null && ca !== null && ca > 0 && /home improvement|full contract/i.test((S.parts || []).map(q => q.name).join(' ') + ' ' + ($('#title').value || ''))) {
+    const lim = Math.min(1000, Math.round(ca * 10) / 100); if (dp > lim + 0.005) warn.push('California check: the down payment (' + S.info['Down Payment'] + ') is more than the legal maximum for this contract ($' + lim.toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' = $1,000 or 10% of the price, whichever is less; Bus. & Prof. Code §7159.5(a)(3)). Internal check — confirm with management before sending.'); }
+  // T-010 / CA-002: the payment schedule Cook read from the original (warnings only; no work-value model, nothing changed or calculated)
+  if (/home improvement|full contract/i.test((S.parts || []).map(q => q.name).join(' ') + ' ' + ($('#title').value || '')) && typeof CK !== 'undefined' && CK.done && CK.x && Array.isArray(CK.x.schedule))   // CK.done: cleared when another document is loaded, so a stale Cook never warns
+    try { warn.push(...cslbScheduleWarn(CK.x.schedule, ca, dp)); } catch (e) { }
   if (af !== null && ca !== null && af > ca + 0.005) warn.push('Amount Financed (' + S.info['Amount Financed'] + ') is more than the Contract Amount (' + S.info['Contract Amount'] + '). Check both.');
+  // Guy 2026-12-13: Sign Me is the company's compliance officer — it never stops a Production member from working. Every open point is shown
+  // plainly and needs one answer; 'send as it is' is always available and is recorded with the document (CK.sendDecisions).
   const GOPT = [['', 'Choose…'], ['contract', 'Keep the contract wording'], ['edited', 'I changed the scope myself'], ['ai', 'Not an issue — the AI misread it']];
   const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
@@ -1812,7 +2035,7 @@ async function sendCheck(co, keepS, fin) {
     row('Documents', docs.map(esc).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
     row('Company side', coMode) + row('Subject', esc($('#subj').value || '(automatic)')) +
     (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '') +
-    (gate.length ? `<div class="warnbox" style="margin-top:8px" id="chkGate"><b>Open points — one decision each (any answer is fine; the AI can be wrong):</b>${gate.map((g, i) => `<div style="margin-top:8px">${esc(g.k)}<select class="inp" data-gate="${i}" style="margin-top:4px;width:100%">${(g.opts || GOPT).map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`).join('')}</div>` : '');
+    (gate.length ? `<div class="warnbox" style="margin-top:8px" id="chkGate"><b>Open points — one decision each (any answer is fine; the AI can be wrong):</b>${gate.map((g, i) => `<div style="margin-top:8px">${esc(g.k)}<select class="inp" data-gate="${i}" style="margin-top:4px;width:100%">${((o => o.some(x => x[0] && x[0] !== 'fill') ? o : o.concat([['ok', 'I checked — send as it is (recorded)']]))(g.opts || GOPT)).map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`).join('')}</div>` : '');
   $('#chkB').insertAdjacentHTML('beforeend', SV.html(keepS, co, docs)); SV.wire();
   $('#chkM').classList.add('show');
   return new Promise(res => { $('#chkGo').onclick = () => { if (gate.length) { const sel = [...document.querySelectorAll('#chkGate [data-gate]')], open = sel.filter(x => !x.value); if (open.length) { toast('Choose an answer for each open point (any answer is fine).'); open[0].scrollIntoView({ block: 'center' }); open[0].focus(); return; } const back = sel.find(x => x.value === 'fill'); if (back) { $('#chkM').classList.remove('show'); toast('Fill in: ' + gate[sel.indexOf(back)].k.replace(/^Empty: /, '') + ' — in Customer information, then press Send again.'); if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' }); res(false); return; } CK.sendDecisions = sel.map((x, i) => ({ point: gate[i].k, answer: x.value, at: new Date().toISOString() })); } if (!SV.take(keepS)) return; $('#chkM').classList.remove('show'); res(true); }; $('#chkNo').onclick = () => { SV.take(keepS, true); $('#chkM').classList.remove('show'); res(false); }; });
@@ -1843,6 +2066,7 @@ function coRefresh() { coDefault(); coFill(); renderSigners(); renderFields(); }
 $('#company').addEventListener('change', () => { if (S.bytes) { coDefault(true); coFill(); renderSigners(); renderFields(); } });
 /** The fields as they will be finalized: company side signed / filled / left blank. forSend keeps e-sign company fields for the representative. */
 function finalSet(forSend) {
+  { const cu0 = Math.max(0, S.signers.findIndex(x => x.role === 'customer' || !x.role)); S.fields.forEach(f => { if (f.auto || f.noticeKind || f.noticeDate) f.signer = cu0; }); }   // court r2 #1: pinned BEFORE the copies are made — the last day to cancel always runs from the buyer's signature
   const rep = coRep(), mode = S.co ? S.co.mode : 'esign', co = new Set(coIdx());
   let fields = S.fields.map(f => ({ ...f }));
   if (mode !== 'esign' || !forSend) fields = fields.flatMap(f => {
@@ -1924,7 +2148,7 @@ const DRAFT = { t: 0 };
 async function draftSave(quiet) { ACT.ev('draft');
   if (!S.bytes) { if (!quiet) toast('Open a document first.'); return; }
   S.draftId = S.draftId || 'draft:' + Date.now().toString(36);
-  const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, _small, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
+  const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, _small, _below, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, extraStages: S.extraStages || [], msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
   await PDFC.put('map', S.draftId, d); if (!quiet) toast('Draft saved on this computer. Find it under Documents → Drafts.');
 }
 function draftSoon() { if (!S.bytes) return; clearTimeout(DRAFT.t); DRAFT.t = setTimeout(() => draftSave(true), 4000); }
@@ -1939,7 +2163,7 @@ document.addEventListener('click', async e => {
   const o = e.target.closest('[data-dopen]'), x = e.target.closest('[data-ddel]');
   if (x) { if (confirm('Delete this draft?')) { await PDFC.del('map', x.dataset.ddel); renderDrafts(); } return; }
   if (!o) return; const d = await PDFC.get('map', o.dataset.dopen); if (!d) return;
-  view('new'); reset(); S.draftId = d.id; S.info = d.info || {}; S.signers = d.signers && d.signers.length ? d.signers : S.signers; S.co = d.co || null; S.coAuto = d.coAuto || {};
+  view('new'); reset(); S.draftId = d.id; S.info = d.info || {}; S.signers = d.signers && d.signers.length ? d.signers : S.signers; S.co = d.co || null; S.coAuto = d.coAuto || {}; S.extraStages = d.extraStages || [];
   $('#company').value = d.company; coWarn(); $('#title').value = d.title || ''; $('#msg').value = d.msg || ''; $('#subj').value = d.subj || '';
   await loadDoc(d.bytes, d.name, d.fields || [], d.parts || null); renderSigners(); toast('Draft opened. Continue where you stopped.');
 });
@@ -2665,39 +2889,192 @@ $('#ckText').addEventListener('input', () => ckPreRead()); $('#ckDoc').addEventL
 $('#ckText').addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); const dt = new DataTransfer(); fs.forEach(f => dt.items.add(f)); const i = $('#ckFiles'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); } });
 const ckClean = v => String(v == null ? '' : v).replace(/\s*\((?:hand|unclear|uncertain|illegible|maybe|possibly|not sure|unverified|partially|check|written)[^)]*\)?/gi, '').replace(/\s*\?+$/, '').trim();
 const ckDescClean = t => String(t || '').split('\n').filter(l => !/^\s*(?:[-•*]\s*)?(?:add (?:a|an|the) |confirm |verify |check |please |ask |note:|todo|tbd|recommend|consider |make sure )/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+/** R-492 step 1: documents the package must contain, from CONFIRMED facts of the original only (never guessed).
+ *  One table for every company until Guy confirms each company's own rules; PKG_RULES_BY_CO[company] replaces it for that company.
+ *  A rule adds the company's OWN newest template that matches doc; with no such template nothing is added (companies are never mixed). */
+const PKG_RULES = [
+  { doc: /finance acknowledg/i, why: 'financed', when: f => f.fin },
+  { doc: /senior citizen/i, why: 'owner 65+', when: f => f.old },
+  { doc: /credit card auth/i, why: 'pays by credit card', when: f => f.cc },
+  { doc: /additional description/i, why: 'ADF uploaded', when: f => f.up(/^\s*(?:additional description form|ADF)\s*$/i) }
+];
+const PKG_RULES_BY_CO = Object.create(null);
+/** Document types recognized in the uploaded pages (the AI read returns x.documents: [{page, type}]). */
+const ckUploaded = x => (Array.isArray(x.documents) ? x.documents : []).map(d => String(d && d.type || '')).filter(Boolean);
 /** The documents to prepare: saved packages and single templates, with the best one picked from what the original says. */
 function ckChoices(company, docType, x) {
   const tpls = TPL.list.filter(t => t.company === company), pk = (TPL.pkgs[company] || []).filter(p => p.ids.some(id => tpls.some(t => t.id === id)));
   const best = re => tpls.filter(t => re.test(t.name) && t.fields > 0).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
   const opts = pk.map(p => ({ label: '📦 ' + p.name, ids: p.ids.filter(id => tpls.some(t => t.id === id)) })).concat(tpls.filter(t => t.fields > 0).map(t => ({ label: t.name, ids: [t.id] })));
-  const fin = x.financed === true || (x.financed !== false && /financ|apr|lender|\bmo(nths?)?\b/i.test([x.finance || ''].concat((x.schedule || []).map(s => s.label)).join(' '))), old = x.ownerAge65 === true;
+  const fin = ckFinanced(x), old = x.ownerAge65 === true || ckSenior(x.ownerAge) === true;
   let rec = null, why = '';
   const byName = re => opts.find(o => re.test(o.label));
   if (/change order/i.test(docType)) { const t = best(/change order/i); if (t) { rec = opts.find(o => o.ids.length === 1 && o.ids[0] === t.id); why = 'Change order'; } }
   else if (/additional/i.test(docType)) { const t = best(/additional description/i); if (t) { rec = opts.find(o => o.ids.length === 1 && o.ids[0] === t.id); why = 'Additional Description Form'; } }
   else {
     rec = old ? byName(/📦.*65/) : fin ? byName(/📦.*financ/i) : byName(/📦.*cash/i);
-    if (rec && old && fin) { const fa = best(/finance acknowledg/i); if (fa && !rec.ids.includes(fa.id)) { rec = { label: rec.label + ' + Finance Acknowledgement', ids: rec.ids.concat(fa.id) }; opts.unshift(rec); } }
     if (!rec) { const t = best(old ? /full contract.*65/i : /^full contract(?!.*65)/i) || best(old ? /home improvement contract.*65/i : /^home improvement contract(?!.*65)/i); if (t) rec = opts.find(o => o.ids.length === 1 && o.ids[0] === t.id); }
+    // Guy 2026-12-13: every deal is custom — the documents follow what was sold. A cash deal does not carry a Finance Acknowledgement.
+    if (rec && !fin) { const keep = rec.ids.filter(id => !/finance\s*acknowledg/i.test((tpls.find(t => t.id === id) || {}).name || ''));
+      if (keep.length && keep.length < rec.ids.length) { rec = { label: rec.label + ' — without Finance Acknowledgement (cash deal)', ids: keep }; opts.unshift(rec); } }
     why = [old ? 'owner 65+' : '', fin ? 'financed' : 'cash'].filter(Boolean).join(', ');
+    // R-492: add each required document the recommendation lacks (de-duplicated by document type, not only by id), in rule order after the package.
+    // Rule facts are CONFIRMED only: financed === true (not the finance-text heuristic used to pick the package), an uploaded page whose type IS an ADF.
+    if (rec) {
+      const up = ckUploaded(x), f = { fin: x.financed === true, old, cc: x.creditCard === true, up: re => up.some(t => re.test(t)) };
+      const has = re => rec.ids.some(id => { const t = tpls.find(v => v.id === id); return t && re.test(t.name); });
+      const add = (PKG_RULES_BY_CO[company] || PKG_RULES).filter(r => r.when(f) && !has(r.doc)).map(r => ({ r, t: best(r.doc) })).filter((a, i, all) => a.t && !rec.ids.includes(a.t.id) && all.findIndex(b => b.t && b.t.id === a.t.id) === i);
+      if (add.length) { rec = { label: rec.label + add.map(a => ' + ' + a.t.name).join(''), ids: rec.ids.concat(add.map(a => a.t.id)), added: add.map(a => ({ id: a.t.id, name: a.t.name, why: a.r.why })) }; opts.unshift(rec);
+        why += ' · added: ' + add.map(a => a.t.name + ' (' + a.r.why + ')').join(', '); }
+    }
   }
   return { opts, rec: rec ? opts.indexOf(rec) : -1, why };
 }
-const ADF_REF = 'Please see attached Additional Description Form';
+const ADF_REF = 'SEE ADF';   // Guy 2026-12-13 (CASE-006): the contract's description box only ever says SEE ADF; the scope lives on the company's ADF form(s)
 /** S31: with an Additional Description Form in the package, the full scope is written ONLY on the ADF; every other description box refers to it (no duplicates). */
 function adfRefer() { const ad = (S.parts || []).filter(q => /additional\s*description|description\s*form|\bADF\b/i.test(q.name)); if (!ad.length) return false;
   const onAdf = f => ad.some(q => f.page >= q.start && f.page < q.start + q.pages), pd = S.fields.filter(f => f.key === 'Project Description');
   if (!pd.some(onAdf)) return false;
-  pd.filter(f => !onAdf(f)).forEach(f => { f.key = ''; f.value = ADF_REF; f.adfRef = true; }); renderFields(); return true; }
+  pd.filter(f => !onAdf(f)).forEach(f => { f.key = ''; f.value = ADF_REF; f.adfRef = true; f.skip = 1; }); renderFields(); return true; }
+/** The description boxes of each ADF copy, in package order. */
+function adfBoxes(adParts) { return adParts.map(q => S.fields.filter(f => f.key === 'Project Description' || f.adfSection ? (f.page >= q.start && f.page < q.start + q.pages && (f.type === 'para' || f.adfSection)) : false)); }
+/** Writes the scope sections onto the ADF copies (title first) and "SEE ADF" into the Home Improvement Contract's box. Used by Cook and on every later scope edit. */
+function adfPlace(chunks) {
+  const adParts = (S.parts || []).filter(q => /additional\s*description/i.test(q.name)), boxes = adfBoxes(adParts);
+  const hic = (S.parts || []).filter(q => isHicPart(q.name)), onHic = f => hic.some(q => f.page >= q.start && f.page < q.start + q.pages);
+  S.fields.filter(f => (f.key === 'Project Description' || f.adfRef) && onHic(f)).forEach(f => { f.key = ''; f.value = ADF_REF; f.adfRef = true; f.skip = 1; });
+  boxes.forEach((bx, k) => { const c = chunks[k] || (k === boxes.length - 1 ? null : { title: '', lines: [] }); let txt = '';
+    if (c) txt = (c.title ? c.title + (c.cont ? ' (continued)' : '') + '\n' : '') + c.lines.join('\n').trim();
+    if (k === boxes.length - 1 && chunks.length > boxes.length) txt = [txt].concat(chunks.slice(boxes.length).map(x => (x.title ? x.title + '\n' : '') + x.lines.join('\n').trim())).join('\n\n');   // more sections than forms: the last form takes the rest (overflow is flagged)
+    bx.forEach((f, j) => { f.key = ''; f.value = j === 0 ? txt : ''; f.adfSection = k + 1; if (j === 0) { f.adfTitle = c ? c.title : ''; f.adfCont = !!(c && c.cont); f.adfN = c ? c.lines.filter(l => l.trim()).length : 0; } }); });
+}
+const isHicPart = n => /home\s*improvement|\bHIC\b/i.test(n || '') && !/change\s*order/i.test(n || '');
+/** Court 2026-12-13 #1: a later scope edit (or reopening a draft) keeps Cook's split into forms. Each section's lines are dealt back onto the
+ *  same forms in the same amounts; only the last form of a section takes the difference. If the sections changed, the plain layout is used
+ *  and any overflow stops the send (never silent). Idempotent: the same scope gives the same forms. */
+function adfFirsts() { return S.fields.filter(f => f.adfSection && f.adfTitle !== undefined).sort((a, b) => a.adfSection - b.adfSection).filter((f, i, a) => !i || a[i - 1].adfSection !== f.adfSection); }
+function adfResync(text) {
+  const secs = scopeSections(text);
+  if (!secs.length) { S.fields.forEach(f => { if (f.adfSection || f.adfRef) f.value = ''; }); return; }   // empty scope: no "SEE ADF" over nothing (court #2)
+  S.fields.forEach(f => { if (f.adfRef && !f.value) f.value = ADF_REF; });
+  const groups = []; adfFirsts().forEach(f => { if (f.adfCont && groups.length && groups[groups.length - 1].title === f.adfTitle) groups[groups.length - 1].n.push(f.adfN || 0); else groups.push({ title: f.adfTitle || '', n: [f.adfN || 0] }); });
+  if (groups.length !== secs.length || groups.some((g, i) => g.title !== secs[i].title)) { adfPlace(secs.map(c => ({ ...c, cont: false }))); return; }
+  const chunks = []; secs.forEach((c, i) => { const L = c.lines.filter(l => l.trim()), n = groups[i].n; let at = 0;
+    n.forEach((m, j) => { const take = j === n.length - 1 ? L.length - at : Math.min(m, L.length - at); chunks.push({ title: c.title, lines: L.slice(at, at + take), cont: j > 0 }); at += take; }); });
+  adfPlace(chunks);
+}
+/** Court #1: text typed straight into a form flows back into the scope, so the next sync cannot overwrite it. */
+function adfToInfo() {
+  const out = []; adfFirsts().forEach(f => { const L = String(f.value || '').split('\n'); const h0 = L[0].trim().replace(/\s*\(continued\)$/, '');
+    if (f.adfTitle && h0 === f.adfTitle) L.shift();
+    else if (!f.adfCont && h0) { const t = scopeSections(h0)[0]; if (t && t.title && !t.lines.some(l => l.trim())) { f.adfTitle = t.title; L.shift(); } }   // court r2 #3: a retyped title replaces the old one
+    const body = L.filter(l => l.trim()); f.adfN = body.length; if (f.adfTitle && !f.adfCont) out.push((out.length ? '\n' : '') + f.adfTitle); out.push(...body); });
+  S.info['Project Description'] = out.join('\n');
+}
+/** Splits a scope into titled sections: a heading is a short line in capitals or ending with ":" (not a numbered item). */
+function scopeSections(t) {
+  const isH = l => { const x = l.trim(); if (/:$/.test(x) && /^(includes?|including|excludes?|exclusions?|notes?|customer|owner|materials?|options?|provided|by|to|scope)\b|\bprovide\b/i.test(x)) return false; return !!x && x.length <= 60 && x.split(/\s+/).length <= 7 && !/^(\d+\s*[.)]|[-•*])/.test(x) && !/^\d/.test(x) && (/:$/.test(x) || (x.replace(/[^A-Za-z]/g, '').length >= 3 && x === x.toUpperCase())); };
+  const out = []; let cur = null;
+  String(t || '').split('\n').forEach(l => { if (isH(l)) { cur = { title: l.trim().replace(/:$/, ''), lines: [] }; out.push(cur); } else { if (!cur) { cur = { title: '', lines: [] }; out.push(cur); } cur.lines.push(l); } });
+  const res = out.map(c => ({ title: c.title, lines: c.lines.join('\n').trim().split('\n') })).filter(c => c.title || c.lines.some(l => l.trim()));
+  if (res.length > 1 && !res[0].title) { res[1].lines = res[0].lines.concat(res[1].lines); res.shift(); }   // a general line before the first heading travels with the first section
+  return res;
+}
+/** Is this deal financed, as the original reads? (true = financed; a cash price with no lender/terms/monthly wording = cash) */
+/** Owner age(s) as written → true (an owner is 65+), false (all younger), null (not stated / unreadable). Civil Code 1689.5(f). */
+/** The owner's age as it stands now: the contract's own blank, else the customer details, else (only while Cook is preparing) the reviewed reading. */
+/** Guy 2026-12-13: when the homeowner already signed the contract on paper (the salesperson's original), the right to cancel runs from THAT
+ *  date, not from the e-signature. Returns the paper signing date as MM/DD/YYYY, '' when the original was not signed, or null when it was
+ *  signed but its date cannot be read (then the send waits for it). */
+function paperDate() { const I = k => S.info[k] || (CK && !CK.done && CK.info || {})[k] || '', yes = /^(yes|true|signed)$/i.test(String(I('Signed On Paper')).trim()); if (!yes) return '';
+  const m = String(I('Contract Date')).match(/^\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})\s*$/); if (!m) return null;
+  const y = m[3].length === 2 ? 2000 + +m[3] : +m[3], d = new Date(Date.UTC(y, +m[1] - 1, +m[2])); if (d.getUTCMonth() !== +m[1] - 1) return null;
+  return ('0' + m[1]).slice(-2) + '/' + ('0' + m[2]).slice(-2) + '/' + y; }
+/** Same rule as the server's cancelBy_ (Civil Code 1689.5(e)/1689.6): N business days after the given MM/DD/YYYY day; Sundays and the listed holidays skipped. */
+function cancelByFrom(mdY, n) { const p = mdY.split('/').map(Number); let d = new Date(Date.UTC(p[2], p[0] - 1, p[1])), left = n;
+  const hol = d => { const y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate(), wd = d.getUTCDay(); if (wd === 0) return true;
+    const nth = (mo, k, w) => { const f = new Date(Date.UTC(y, mo, 1)).getUTCDay(); return 1 + ((w - f + 7) % 7) + (k - 1) * 7; }, last = (mo, w) => { const L = new Date(Date.UTC(y, mo + 1, 0)), lw = L.getUTCDay(); return L.getUTCDate() - ((lw - w + 7) % 7); };
+    for (const [fm, fd] of [[0, 1], [6, 4], [10, 11], [11, 25]]) { if (m === fm && day === fd) return true; if (wd === 1 && m === fm && day === fd + 1) return true; }
+    return (m === 1 && day === nth(1, 3, 1)) || (m === 4 && day === last(4, 1)) || (m === 8 && day === nth(8, 1, 1)) || (m === 9 && day === nth(9, 2, 1)) || (m === 10 && day === nth(10, 4, 4)); };
+  while (left > 0) { d = new Date(d.getTime() + 864e5); if (!hol(d)) left--; }
+  return ('0' + (d.getUTCMonth() + 1)).slice(-2) + '/' + ('0' + d.getUTCDate()).slice(-2) + '/' + d.getUTCFullYear(); }
+function ownerAge() { return (S.fields.find(f => f.key === 'Owner Age' && String(f.value || '').trim()) || {}).value || S.info['Owner Age'] || (CK && !CK.done && CK.info || {})['Owner Age'] || ''; }
+function ckSenior(a) { const n = (String(a || '').match(/\b\d{1,3}\b/g) || []).map(Number).filter(v => v >= 18 && v <= 120); return n.length ? n.some(v => v >= 65) : null; }
+/** Text rows of one page of the prepared PDF (pdf.js), each with its characters' x positions — shared by the label readers. */
+async function pageRows(pn) { const pdf = $('#vNew').__pdf; if (!pdf) return null; const pg = await pdf.getPage(pn + 1), vp = pg.getViewport({ scale: 1 }), W = vp.width, H = vp.height, tc = await pg.getTextContent(), rows = [];
+  for (const it of tc.items) { if (!it.str) continue; const y = H - it.transform[5], fs = Math.hypot(it.transform[2], it.transform[3]) || 10; let r = rows.find(r => Math.abs(r.y - y) < Math.max(2.5, fs * 0.35)); if (!r) rows.push(r = { y, fs, items: [] }); r.items.push({ x: it.transform[4], w: it.width, s: it.str, fs }); }
+  rows.forEach(r => { r.items.sort((a, b) => a.x - b.x); let t = '', xs = [], end = null;
+    for (const it of r.items) { const cw = it.s.length ? it.w / it.s.length : it.fs * 0.5; if (end !== null && it.x - end > cw * 1.5) { t += ' '; xs.push(end); } for (let i = 0; i < it.s.length; i++) { t += it.s[i]; xs.push(it.x + cw * i); } end = it.x + it.w; }
+    r.t = t; r.xs = xs; r.end = end; }); rows.sort((a, b) => a.y - b.y); return { W, H, rows }; }
+/** Guy (sample 3): the Notice of Cancellation that applies (3-day, or 5-day for a 65+ owner) gets its blanks: the date of the transaction and the
+ *  last day to cancel (both filled by Sign Me the moment the buyer signs — Civil Code 1689.6/1689.7) and the contractor's address. The buyer's
+ *  "I hereby cancel this transaction" signature and date stay EMPTY: the buyer signs that line only to cancel. Returns what it did. */
+/** Guy (sample 4): the owner initials the allowances clause of the Home Improvement Contract ("…estimated amounts herein ____"), right under the
+ *  schedule of progress payments. Our template has no box there, so Sign Me adds one for the customer — only when nothing is on that blank yet. */
+async function hicInitials() {
+  S.fields = S.fields.filter(f => !f.hicIni); let added = 0;
+  const pages = (S.parts && S.parts.length ? S.parts.filter(q => isHicPart(q.name)).flatMap(q => Array.from({ length: q.pages }, (_, i) => q.start + i)) : (isHicPart(S.name || '') && CK && CK.info && !CK.done ? [0] : []));   // a PDF uploaded by hand is never changed
+  for (const pn of pages) { if (pn >= (S.pages || []).length) continue; const P = await pageRows(pn); if (!P) continue; const { W, H, rows } = P;
+    for (const r of rows) { const m = r.t.match(/estimated\s+amounts\s+herein/i); if (!m) continue;
+      const x0 = r.xs[m.index + m[0].length - 1] + r.fs * 0.6 + 4, x1 = Math.min(W * 0.95, x0 + 90); if (x1 - x0 < 30) continue;
+      const box = { x: x0 / W, y: (r.y + 2 - 11) / H, w: (x1 - x0) / W, h: 11 / H };
+      if (S.fields.some(g => g.page === pn && g.x < box.x + box.w && box.x < g.x + g.w && g.y < box.y + box.h && box.y < g.y + g.h)) continue;
+      S.fields.push(Object.assign({ id: S.nextF++, page: pn, type: 'ini', signer: 0, role: 'customer', value: '', key: '', fs: 0, hicIni: true }, box)); added++; }
+    // Guy (sample 6): "Initial the appropriate box below" — a 65+ owner initials only the 5-day box, a younger owner only the 3-day box. The box headings are
+    // pictures in our PDF; each box's own sentence ("…Notice of the Three-Day / Five-Day Right to Cancel") tells which box an initials blank is in.
+    const sr = ckSenior(ownerAge()); if (sr !== null) {
+      const marks = []; rows.forEach(r => { const t = r.t.normalize('NFKC'); for (const m of t.matchAll(/(three|five)\s*-?\s*day\s+right\s+to\s+cancel/gi)) marks.push({ kind: /five/i.test(m[1]) ? 5 : 3, x: r.xs[Math.min(m.index, r.xs.length - 1)], y: r.y }); });
+      S.fields.filter(f => f.page === pn && f.type === 'ini').forEach(f => { const fx = f.x * W, fy = f.y * H;
+        const c = marks.filter(m => m.y > fy && m.y - fy < 90 && m.x >= fx - 40 && m.x <= fx + 200).sort((a, b) => (a.x - fx) - (b.x - fx))[0];
+        if (c && c.kind !== (sr ? 5 : 3)) { f.notApplicable = true; } else delete f.notApplicable; }); } }
+  S.fields = S.fields.filter(f => !f.notApplicable || (S.droppedIni = (S.droppedIni || 0) + 1, false));
+  return added;
+}
+let NF_Q = Promise.resolve();
+/** One at a time (Cook and an age edit can both ask): each run starts from the previous run's result, so the notice is never doubled. */
+function noticeFields(age) { const run = NF_Q.then(() => noticeFields0(age)); NF_Q = run.catch(() => { }); return run; }
+async function noticeFields0(age) {
+  const senior = ckSenior(age), out = { added: 0, sections: 0, kind: null }; if (senior === null) { S.fields = S.fields.filter(f => !f.notice);   // no age: nothing is guessed, but say whether this notice is one Sign Me can fill (then the send waits for the age)
+    for (const q of (S.parts || []).filter(q => /notice\s+of\s+cancell?ation/i.test(q.name))) for (let pn = q.start; pn < q.start + q.pages && pn < (S.pages || []).length; pn++) { const P = await pageRows(pn); if (P) out.sections += P.rows.filter(r => /^\s*DATE\b/.test(r.t) && r.xs[0] < P.W * 0.2).length; }
+    return out; }
+  S.fields = S.fields.filter(f => !f.notice);   // court 2026-12-13 #1: rebuilt from the CURRENT age every time (an age corrected later switches 3-day ↔ 5-day)
+  const parts = (S.parts && S.parts.length ? S.parts : [{ name: (TPL.list.find(t => t.id === (CK.done || {}).ids?.[0]) || {}).name || '', start: 0, pages: S.pages.length }]).filter(q => /notice\s+of\s+cancell?ation/i.test(q.name));
+  const cust = 0, want = senior ? 5 : 3;
+  for (const q of parts) for (let pn = q.start; pn < q.start + q.pages; pn++) {
+    if (pn >= (S.pages || []).length) continue; const P = await pageRows(pn); if (!P) continue; const { W, H, rows } = P;
+    const starts = rows.map((r, i) => /^\s*DATE\b/.test(r.t) && r.xs[0] < W * 0.2 ? i : -1).filter(i => i >= 0); if (!starts.length) continue;
+    const secs = starts.map((si, k) => rows.slice(si, k + 1 < starts.length ? starts[k + 1] : rows.length)), kinds = secs.map(sec => { const body = sec.map(r => r.t).join(' ').normalize('NFKC');
+      return /five\s+business\s+days|fifth\s+business\s+day/i.test(body) ? 5 : /three\s+business\s+days|third\s+business\s+day/i.test(body) ? 3 : 0; });
+    // sample 77 (our real notice): the 5-day part's words are not readable text in the PDF. A page with exactly one 3-day and one unreadable part → the other one is the 5-day notice (and vice versa).
+    if (secs.length === 2 && kinds.filter(Boolean).length === 1) { const i = kinds.findIndex(v => !v); kinds[i] = kinds[1 - i] === 3 ? 5 : 3; out.inferred = true; }
+    secs.forEach((sec, k) => { const n = kinds[k]; out.sections++;
+      if (n !== want) return; out.kind = n;
+      const F = (o) => { if (S.fields.some(g => g.page === pn && !g.notice && g.x < o.x + o.w && o.x < g.x + g.w && g.y < o.y + o.h && o.y < g.y + g.h)) { out.skipped = (out.skipped || 0) + 1; return; }   // the template already has its own blank there
+        const f = Object.assign({ id: S.nextF++, page: pn, signer: cust, value: '', key: '', fs: 0, notice: true }, o); S.fields.push(f); out.added++; };
+      const r0 = sec[0], dEnd = r0.xs[3] + r0.fs * 0.8;   // "DATE" then its blank
+      const pd = paperDate(); out.paper = pd || '';
+      F(Object.assign(pd ? { type: 'text', value: pd, noticeDate: true } : { type: 'date', noticeDate: true }, { x: (dEnd + 6) / W, y: (r0.y - 12) / H, w: (W * 0.36 - dEnd) / W, h: 14 / H }));   // DATE of the transaction: the paper signing day, or the e-signing day
+      const cap = sec.find(r => /\(\s*address\s+of\s+seller/i.test(r.t)), above = cap && sec.filter(r => r.y < cap.y - 2).pop();
+      if (cap && above) { const m = [...above.t.matchAll(/\bat\b/g)].pop(); if (m) { const x0 = above.xs[m.index + 1] + above.fs; F({ type: 'text', key: 'Company Address', x: (x0 + 4) / W, y: (cap.y - cap.fs - 13) / H, w: (W * 0.93 - x0 - 4) / W, h: 13 / H });
+        if (/\(\s*name\s+of\s+seller/i.test(cap.t)) { const xa = above.xs[m.index] - 6, xs0 = above.xs[0]; if (xa - xs0 > 60) F({ type: 'text', key: 'Company Name', x: (xs0 + 2) / W, y: (cap.y - cap.fs - 13) / H, w: (xa - xs0 - 4) / W, h: 13 / H }); } } }
+      const mid = sec.find(r => /midnight\s+of/i.test(r.t)); if (mid) { const m = mid.t.match(/midnight\s+of/i), x0 = mid.xs[m.index + m[0].length - 1] + mid.fs * 0.6, dc = sec.find(r => r.y > mid.y - 2 && /\(\s*date\s*\)/i.test(r.t) && r.y - mid.y < 20);
+        const cx = dc ? dc.xs[dc.t.search(/\(\s*date/i)] + 12 : x0 + 70, w = Math.max(80, (cx - x0) * 2);
+        F(Object.assign(pd ? { type: 'text', value: cancelByFrom(pd, n) } : { type: 'date', auto: 'cancel' + n }, { noticeKind: n, x: (x0 + 3) / W, y: (mid.y - 12) / H, w: Math.min(w, W * 0.5) / W, h: 14 / H })); } }); }
+  if (out.added) { try { coFill(); ['Company Name', 'Company Address'].forEach(k => { if (S.info[k]) syncKey(k); }); } catch (e) { } }   // seller name and address come from the company settings
+  return out;
+}
+function ckFinanced(x) { return x.financed === true || (x.financed !== false && (/financ|\bapr\b|lender|\bmo(nths?)?\b/i.test(x.finance || '') || /financ|\bapr\b|lender/i.test((x.schedule || []).map(s => s.label).join(' ')))); }   // main T-005: \bapr\b ("April" is not APR); a schedule label like "Final - 2 months" is not financing
 const FIN_KEYS = ['Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment'];
 /** Financing exactly as the original states it: the AI's separate readings first, then the "finance" text it copied. Never computed. */
 function finOf(x) { const t = String(x.finance || ''), money = v => v == null || v === '' || isNaN(+v) ? '' : fmtMoney(+v);
   const g = re => { const m = t.match(re); return m ? m[1].trim() : ''; };
-  return { company: ckClean(x.financeCompany) || g(/(?:[Ff]inanc\w*\s+(?:[Cc]ompany|through|by|with)|[Ll]ender)\s*[:\-]?\s*([A-Z][\w&.' ]{1,40}?)(?=\s*[,;(]|\s+\d|\s*$)/),
+  return { company: ckClean(x.financeCompany) || g(/(?:[Ff]inanc\w*\s+(?:balance\s+)?(?:[Cc]ompany|through|by|with|via)|[Ll]ender)\s*[:\-]?\s*([A-Z][\w&.' ]{1,40}?)(?=\s*[,;(]|\s+[-–]|\s+\d|\s+at\b|\s+for\b|\s*$)/)
+      || g(/^\s*([A-Z][\w&.']*(?:\s+[A-Z][\w&.']*){0,4})\s+(?:\d+\s*(?:yr|year)s?\s+)?loan\b/) || g(/\bfin(?:anced)?\s+(?:w\/|with)\s+([A-Z][\w&.']*(?:\s+[A-Z][\w&.']*){0,4})(?=\s+\d|\s*[,;]|\s*$)/i),   // training run 1: "<Lender> loan - …" and "fin w/ <Lender> …"
     amount: money(x.amountFinanced) || g(/amount\s+financed\s*[:\-]?\s*(\$?\s*[\d,]+(?:\.\d\d)?)/i),
-    months: String(x.financeMonths || '').trim() || g(/(\d{1,3})\s*(?:months?|mos?\.?)\b/i),
-    apr: String(x.apr || '').trim() || g(/(\d{1,2}(?:\.\d+)?\s*%)\s*(?:apr)?/i),
-    monthly: money(x.monthlyPayment) || g(/(\$?\s*[\d,]+(?:\.\d\d)?)\s*(?:\/\s*mo(?:nth)?|per\s+month|a\s+month|monthly)/i) || g(/monthly\s+payment\s*(?:of)?\s*[:\-]?\s*(\$?\s*[\d,]+(?:\.\d\d)?)/i) }; }
+    months: String(x.financeMonths || '').trim() || g(/(\d{1,3})\s*(?:months?|mos?\.?|m)\b/i),   // training run 1: "120m"
+    // held-out test: a bare percentage ("50% at start", "5% discount") is NOT an interest rate — APR only next to APR / rate / interest
+    apr: String(x.apr || '').trim() || g(/(\d{1,2}(?:\.\d+)?\s*%)\s*(?:apr|a\.p\.r|annual|interest|rate|fixed)\b/i) || g(/\b(?:apr|rate|interest)\s*(?:of|is|:|=)?\s*(\d{1,2}(?:\.\d+)?\s*%)/i) || (/\b(apr|financ\w*|fin|loan|lender)\b/i.test(t) ? g(/(?:@|\bat)\s*(\d{1,2}(?:\.\d+)?\s*%)/i) : ''),   // "@ 9.99%" / "at 8.5%" count only when the text is about financing
+    monthly: money(x.monthlyPayment) || g(/(\$\s*\d[\d,]*(?:\.\d\d)?|\b\d[\d,]*\.\d\d)\s*(?:\/\s*mo(?:nth)?\b|per\s+month|a\s+month|monthly)/i) || g(/monthly\s+payment\s*(?:of)?\s*[:\-]?\s*(\$?\s*\d[\d,]*(?:\.\d\d)?)/i) }; }
 const CK_FIELDS = ['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer'];
 const CK_UMAP = { price: 'Contract Amount', downPayment: 'Down Payment', finance: 'Finance Charge', contractDate: 'Contract Date', startDate: 'Start Date', completionDate: 'Completion Date' };
 function cookShow(x, w, company, docType) {
@@ -2705,10 +3082,16 @@ function cookShow(x, w, company, docType) {
   CK.x = x; CK.w = w; CK.company = company; CK.docType = docType;
   const c = x.customer, money = v => v == null || v === '' ? '' : fmtMoney(+v), unc = {}, itemUnc = [];
   (x.uncertain || []).forEach(u => { const k = CK_UMAP[u.field] || u.field; if (/^item \d+/i.test(k)) itemUnc.push(u); else unc[k] = u; });
-  const fin = finOf(x);
-  const vals = Object.assign({}, c, { 'Contract Amount': money(x.price), 'Down Payment': money(x.downPayment), 'Finance Charge': ckClean(x.finance), 'Contract Date': ckClean(x.contractDate), 'Start Date': ckClean(x.startDate), 'Completion Date': ckClean(x.completionDate),
-    'Salesperson Name': ckClean(x.salesperson), 'Salesperson Registration': ckClean(x.salespersonReg), 'Finance Company': fin.company, 'Amount Financed': fin.amount, 'Finance Months': fin.months, 'APR': fin.apr, 'Monthly Payment': fin.monthly });
+  const fin = finOf(x), cash = x.financed === false || (x.financed == null && !ckFinanced(x) && (x.schedule || []).some(r => r && r.amount != null));   // court #11: 'none' only when the original shows a cash deal
+  const vals = Object.assign({}, c, { 'Contract Amount': money(x.price), 'Down Payment': money(x.downPayment), 'Finance Charge': ckClean(x.finance) || (cash ? 'none' : ''),   /* cash deal: the HIC itself says 'if none, put "none"' */ 'Contract Date': ckClean(x.contractDate), 'Start Date': ckClean(x.startDate), 'Completion Date': ckClean(x.completionDate),
+    'Owner Age': ckClean(x.ownerAge), 'Signed On Paper': x.signed === true && /signed contract|handwritten contract/i.test(x.sourceType || '') ? 'yes' : '',   /* court: a signed estimate is not a signed contract */ 'Salesperson Name': ckClean(x.salesperson), 'Salesperson Registration': ckClean(x.salespersonReg), 'Finance Company': fin.company, 'Amount Financed': fin.amount, 'Finance Months': fin.months, 'APR': fin.apr, 'Monthly Payment': fin.monthly });
   // S31: the actual salesperson of the deal (never the employee who is logged in); financing only from what the original says — nothing is calculated
+  // Guy (sample 3): the schedule of progress payments is printed exactly as the salesperson wrote it — never made up
+  const sched = (x.schedule || []).filter(r => r && (r.label || r.amount != null || r.date)), PAY = Math.max(1, Math.min(4, sched.length));
+  sched.slice(0, 4).forEach((r, i) => { vals['Payment ' + (i + 1) + ' Amount'] = money(r.amount); vals['Payment ' + (i + 1) + ' Work'] = ckClean(r.label); vals['Payment ' + (i + 1) + ' Date'] = ckClean(r.date); });
+  CK.extraStages = sched.slice(4).map(r => ({ label: ckClean(r.label), amount: r.amount != null ? money(r.amount) : '', date: ckClean(r.date) }));   // court #3: shown before sending, never dropped or replaced by a reference
+  if (!sched.length && !unc['Payment 1 Work']) unc['Payment 1 Work'] = { missing: true, why: 'the original has no payment schedule — ask the salesperson; it is never made up' };
+  if (!String(vals['Owner Age'] || '').trim() && !unc['Owner Age']) unc['Owner Age'] = { missing: true, why: 'decides the 3- or 5-day right to cancel' };
   const showFin = x.financed === true || FIN_KEYS.some(k => vals[k]);
   if (!vals['Salesperson Name'] && !unc['Salesperson Name']) unc['Salesperson Name'] = { missing: true };
   if (x.financed === true) FIN_KEYS.forEach(k => { if (!String(vals[k] || '').trim() && !unc[k]) unc[k] = { missing: true }; });
@@ -2723,6 +3106,9 @@ function cookShow(x, w, company, docType) {
   if (x.signed) warn.push('The original is already <b>signed</b>. This becomes a new document that needs new signatures. Signatures are never copied.');
   if (x.companyMentioned && !String(x.companyMentioned).toLowerCase().includes(company.toLowerCase().split(' ')[0])) warn.push(`The original mentions <b>${esc(x.companyMentioned)}</b>, but you are preparing it as <b>${esc(company)}</b>.`);
   (x.missingSources || []).forEach(m => warn.push('Missing page: <b>' + esc(m) + '</b> was not uploaded. Its content is not in this scope.'));
+  (x.skippedPages || []).forEach(sp => warn.push('Page ' + esc(sp.page) + ' was <b>not read</b> (' + esc(sp.why) + '). Its content is not in this scope.'));
+  if ((x.duplicatePages || []).length) warn.push('The same picture was uploaded more than once: ' + x.duplicatePages.map(d => 'page ' + esc(d[1]) + ' repeats page ' + esc(d[0])).join(', ') + '. Check that no work item is counted twice.');
+  if (x.textCut) warn.push('The pasted text was too long: only the first ' + esc(x.textCut.kept.toLocaleString('en-US')) + ' of ' + esc(x.textCut.total.toLocaleString('en-US')) + ' characters were read.');
   if ((x.unreadablePages || []).length) warn.push('Pages ' + esc(x.unreadablePages.join(', ')) + ' could not be read.');
   if ((w.guard || []).length) warn.push('These numbers are in the new scope but not in the original: <b>' + esc(w.guard.join(', ')) + '</b>. Remove or confirm them.');
   if ((w.uncovered || []).length) warn.push('These items of the original may be missing from the new scope: <b>' + esc(w.uncovered.join('; ')) + '</b>.');
@@ -2735,6 +3121,8 @@ function cookShow(x, w, company, docType) {
     ${(CK.imgs || []).length ? `<details class="ckD"><summary>Show the original (${CK.imgs.length} page${CK.imgs.length > 1 ? 's' : ''})</summary><div class="ckOrig">${CK.imgs.map(d => `<img src="${d}">`).join('')}</div></details>` : ''}
     <h3>Customer</h3><div class="info">${CK_FIELDS.map(fld).join('')}</div>
     <h3>Price, payments and dates</h3><div class="info">${['Contract Amount', 'Down Payment', 'Finance Charge', 'Contract Date', 'Start Date', 'Completion Date'].map(fld).join('')}</div>
+    <h3>Schedule of progress payments</h3><div class="info">${Array.from({ length: PAY }, (_, i) => ['Payment ' + (i + 1) + ' Amount', 'Payment ' + (i + 1) + ' Work', 'Payment ' + (i + 1) + ' Date']).flat().map(fld).join('')}</div>
+    <h3>Owner</h3><div class="info">${['Owner Age', 'Signed On Paper'].map(fld).join('')}</div>
     <h3>Salesperson</h3><div class="info">${['Salesperson Name', 'Salesperson Registration'].map(fld).join('')}</div>
     ${showFin ? `<h3>Financing</h3><div class="info">${FIN_KEYS.map(fld).join('')}</div>` : ''}
     <h3>Scope of work <span class="muted" style="font-weight:400;font-size:13px">— printed on the contract as you see it; edit freely</span></h3>
@@ -2832,21 +3220,44 @@ $('#ckOut').addEventListener('click', async e => {
   if (!$('#ckDesc').value.trim()) errs.push('The scope of work is empty.');
   $$('#ckOut .ckReq').forEach(l => l.classList.toggle('need', !$('#ckRev').checked));
   if (errs.length) { $('#ckErr').innerHTML = errs.map(t => '• ' + esc(t)).join('<br>'); if (open.length) open[0].closest('[data-uw]').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  const info = {}; $$('#ckOut [data-ck]').forEach(i => { if (i.value.trim()) info[i.dataset.ck] = i.value.trim(); }); info['Project Description'] = $('#ckDesc').value.trim();
+  const info = {}; $$('#ckOut [data-ck]').forEach(i => { if (i.value.trim()) info[i.dataset.ck] = i.value.trim(); }); info['Project Description'] = $('#ckDesc').value.trim(); CK.info = info;
   const company = CK.company; $('#cookM').classList.remove('show');
   TPL.co = company; await useTpls(ids); Object.assign(S.info, info); fillInfo(info);
   // the scope must land in a contract description box; when it is too long for the contract's box, the company's ADF carries it
   let note = '';
   const over = () => S.fields.filter(f => f.key === 'Project Description' && f._over);
-  if (!S.fields.some(f => f.key === 'Project Description')) note = 'These documents have no description box. Add a Long text box where the scope belongs.';
-  else if (adfRefer()) note = over().length ? 'The scope is on the Additional Description Form, but it does not fit there either. Shorten it or enlarge the box.' : 'The full scope is on the Additional Description Form; the contract says "' + ADF_REF + '".';
-  else if (over().length) {
-    const adf = TPL.list.filter(t => t.company === company && /additional description/i.test(t.name) && t.fields > 0).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
-    if (adf && !ids.includes(adf.id)) { await useTpls(ids.concat(adf.id)); Object.assign(S.info, info); fillInfo(info); }
-    const small = over(); if (small.length && S.fields.filter(f => f.key === 'Project Description').length > small.length) { small.forEach(f => { f.key = ''; f.value = ADF_REF; f.adfRef = true; }); renderFields(); note = 'The scope is long, so it is on the Additional Description Form and the contract says "' + ADF_REF + '".'; }
-    else if (small.length) note = 'The scope does not fit its box. Shorten it or add an Additional Description Form.';
+  const isAdfName = n => /additional\s*description/i.test(n || ''), isHicName = isHicPart;
+  // the ADF the employee (or the package) chose wins; otherwise the company's newest ADF
+  const adfT = ids.map(id => TPL.list.find(t => t.id === id)).find(t => t && isAdfName(t.name))
+    || TPL.list.filter(t => t.company === company && isAdfName(t.name) && t.fields > 0).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
+  const hasHicBox = () => (S.parts && S.parts.length) ? S.parts.some(q => isHicName(q.name) && S.fields.some(f => f.key === 'Project Description' && f.page >= q.start && f.page < q.start + q.pages))
+    : ids.some(id => isHicName((TPL.list.find(t => t.id === id) || {}).name)) && S.fields.some(f => f.key === 'Project Description');   // a one-document package has no parts list
+  let adfDone = false;
+  if (adfT && hasHicBox() && scopeSections(info['Project Description']).length) {
+    // CASE-006 rule (Guy): the Home Improvement Contract's description box only says SEE ADF. The full scope goes on the company's ADF form —
+    // one form per section (Kitchen / Bathroom / Windows / …), each starting with its title, more forms when a section is long.
+    // Change Orders keep their own description box (not part of this rule).
+    const base = ids.filter(id => { const t = TPL.list.find(x => x.id === id); return !(t && isAdfName(t.name)); });
+    let chunks = scopeSections(info['Project Description']).map(c => ({ ...c, cont: false })), ok = true;
+    for (let round = 0; round < 7; round++) {
+      await useTpls(base.concat(chunks.map(() => adfT.id))); Object.assign(S.info, info); fillInfo(info);
+      const adParts = (S.parts || []).filter(q => isAdfName(q.name));
+      if (adParts.length !== chunks.length || !adfBoxes(adParts).every(b => b.length)) { ok = false; break; }   // reload failed, or this ADF has no description box
+      adfPlace(chunks); renderFields();
+      if (round === 6) break;
+      let split = false; const next = [];
+      chunks.forEach((c, k) => { const L = c.lines.filter(l => l.trim()); if (S.fields.some(f => f.adfSection === k + 1 && f._over) && L.length > 1) { const h = Math.ceil(L.length / 2); next.push({ title: c.title, lines: L.slice(0, h), cont: c.cont }, { title: c.title, lines: L.slice(h), cont: true }); split = true; } else next.push(c); });
+      if (!split) break; chunks = next;
+    }
+    if (ok) { adfDone = true; note = 'The scope is on ' + chunks.length + ' Additional Description Form' + (chunks.length > 1 ? 's (one per section)' : '') + '; the contract says "' + ADF_REF + '".';
+      if (S.fields.some(f => f.adfSection && f._over)) note += ' A section still does not fit its form — shorten it or enlarge the box.'; }
+    else { await useTpls(ids); Object.assign(S.info, info); fillInfo(info); note = 'The company\'s Additional Description Form could not take the scope (no description box on it, or it did not load). The scope stays in the contract box — fix the ADF template.'; }
   }
-  CK.done = { ids, note };
+  if (adfDone || note) { }
+  else if (!S.fields.some(f => f.key === 'Project Description')) note = 'These documents have no description box. Add a Long text box where the scope belongs.';
+  else if (adfRefer()) note = over().length ? 'The scope is on the Additional Description Form, but it does not fit there either. Shorten it or enlarge the box.' : 'The full scope is on the Additional Description Form; the contract says "' + ADF_REF + '".';
+  else if (over().length) note = 'The scope does not fit its box, and this company has no Additional Description Form template. Shorten it or add one.';
+  CK.done = { ids, note }; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } LEARN.snap();   // the employee's own corrections are measured from this prepared state
   toast(note || 'Done. Check every page, then send.');
 });
 

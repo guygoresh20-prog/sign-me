@@ -18,6 +18,10 @@
 .banner{width:min(900px,100%);background:#e3f4f4;color:var(--accd);border-radius:10px;padding:12px 16px;font-size:14px}
 .prog{font-size:14px;color:var(--mute)}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spn .7s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes spn{to{transform:rotate(360deg)}}.muted{color:#64748b}
+/* T-008: how the signer's typed text will print (shown under the box while typing) */
+.fitw{position:absolute;left:0;top:100%;margin-top:3px;z-index:6;width:max-content;max-width:min(260px,80vw);background:#b42318;color:#fff;font:600 12px/1.3 system-ui,sans-serif;padding:3px 7px;border-radius:5px;pointer-events:none;white-space:normal}
+.fitw.r{left:auto;right:0}.fitw.warn{background:#9a4a06}
+.f.toolong{border:2px solid #b42318}
 /* phones: a thumb-reach guide bar takes the customer from one required place to the next */
 #guide{display:none}
 @media (max-width:900px){
@@ -217,7 +221,7 @@ const GS = (() => {
     }
     return out;
   }
-  const PAD = 2, MIN = 8, READABLE = 7;   // READABLE: smallest auto size that is not flagged (CASE-001)
+  const PAD = 2, MIN = 8, READABLE = 7, TARGET = 10;   // READABLE: below this = too small (CASE-001). TARGET: Guy 2026-12-10, internal 10-pt readability target for filled text (pending legal review, CA-003)
   /**
    * Lays text into a box (all in PDF points).
    * opts: multi (bool), fs (fixed size, 0 = auto), lg/fb/ls (printed writing lines), cont (may continue on a new page),
@@ -233,13 +237,15 @@ const GS = (() => {
       let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
       if (!opts.fs) while (size > 6 && measure(t, size) > w - pad * 2) size -= 0.25;
       // CASE-001: shrinking to fit is allowed down to 6 pt, but anything auto-sized below the readable floor (7 pt) is reported as `small`
-      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE };
+      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE, below: !!t && size < TARGET - 0.01 };
     }
     // printed writing lines: every text baseline sits just above its own line, clear of descenders
     const clear = sz => Math.max(2, sz * 0.24 + 1.2);
     let ls = null;
     if (!opts.free) { if (opts.ls && opts.ls.length) ls = opts.ls.filter(v => v > 0 && v <= h + 1); else if (opts.lg) { ls = []; const first = (opts.fb || opts.lg * 0.85 - 3) + 3; for (let y = first; y <= h + 1; y += opts.lg) ls.push(y); } }
     if (ls && !ls.length) ls = null;
+    const skip = Math.max(0, Math.min(3, +opts.skip || 0));   // CASE-006: a short reference ("SEE ADF") goes on the 2nd writing line, clear of the form's printed text on the 1st
+    if (ls && skip && ls.length > skip) ls = ls.slice(skip);
     const sp = +opts.sp > 0 ? +opts.sp : 1.28, pgap = opts.pg != null && opts.pg !== '' ? Math.max(0, Math.min(2, +opts.pg)) : (ls ? 0 : 1);
     const wrap = sz => {   // blank lines between paragraphs follow the paragraph-gap setting
       const raw = wrapAll(text, sz, w - pad * 2, measure), out = []; out.hang = {}; let blank = 0;
@@ -251,7 +257,7 @@ const GS = (() => {
     const place = (sz) => {   // y of every line; returns how many fit
       const lines = wrap(sz), ys = []; let fits = 0;
       if (ls) { lines.forEach((ln, i) => ys.push(i < ls.length ? ls[i] - clear(sz) : Infinity)); fits = Math.min(lines.length, ls.length); }
-      else { const lh = sz * sp; let y = pad + sz * 0.8; lines.forEach(ln => { if (ln.startsWith('\u0001')) { ys.push(y); y += lh * +ln.slice(1); return; } ys.push(y); y += lh; });
+      else { const lh = sz * sp; let y = pad + sz * 0.8 + (skip && h >= (skip + 1) * lh + pad ? skip * lh : 0); lines.forEach(ln => { if (ln.startsWith('\u0001')) { ys.push(y); y += lh * +ln.slice(1); return; } ys.push(y); y += lh; });
         fits = ys.filter(y => y + sz * 0.25 <= h + 0.5).length; }
       return { lines, ys, fits };
     };
@@ -268,12 +274,12 @@ const GS = (() => {
     });
     while (over.length && !over[over.length - 1]) over.pop();
     const lh = ls ? (ls.length > 1 ? ls[1] - ls[0] : size * sp) : size * sp;
-    return { size, lh, rows, over, overflow: over.length > 0 };
+    return { size, lh, rows, over, overflow: over.length > 0, below: rows.length > 0 && size < TARGET - 0.01 };
   }
   let _cx = null;
   /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
   const measureCanvas = (t, size) => { _cx = _cx || document.createElement('canvas').getContext('2d'); _cx.font = size + 'px Helvetica, Arial, sans-serif'; return _cx.measureText(t).width; };
-  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont, sp: +f.sp || 0, pg: f.pg, al: f.al || 'left', pad: f.pad, free: !!f.free });
+  const optsOf = f => ({ multi: f.type === 'para', fs: +f.fs || 0, lg: +f.lg || 0, fb: +f.fb || 0, ls: Array.isArray(f.ls) ? f.ls : null, cont: !!f.cont, sp: +f.sp || 0, pg: f.pg, al: f.al || 'left', pad: f.pad, free: !!f.free, skip: +f.skip || 0 });
   /** Draws a field's text as HTML lines inside its box, positioned exactly as in the PDF. */
   function textHtml(f, pg, value) {
     const L = layout(value, f.w * pg.w, f.h * pg.h, optsOf(f), measureCanvas), k = 100 / pg.w;
@@ -293,6 +299,18 @@ const GS = (() => {
     return { lg: +lg.toFixed(2), fb: +(mids[0] - 3).toFixed(2), ls: mids.map(v => +v.toFixed(2)), count: mids.length };
   }
 
+  /** Guy's sample 2 (2026-12-13): a writing line whose text band already carries printed words (a caption such as "(Property Owner's Name)")
+   *  is not written on. Returns the box's writing lines (points, from the box top) without those; null when the page is not drawn. */
+  function inkFreeLines(f, pg, ls) {
+    const c = pg && pg.el && pg.el.querySelector('canvas'); if (!c || !c.width || !ls || ls.length < 2) return null;
+    const sx = c.width / pg.w, x0 = Math.round(f.x * pg.w * sx), x1 = Math.round((f.x + f.w) * pg.w * sx), W = x1 - x0; if (W < 20) return null;
+    const gaps = ls.slice(1).map((v, i) => v - ls[i]).sort((a, b) => a - b), lg = gaps[Math.floor(gaps.length / 2)]; if (!(lg > 6)) return null;
+    const g = c.getContext('2d'), top = f.y * pg.h;
+    return ls.filter(v => { const y0 = Math.round((top + v - lg * 0.72) * sx), y1 = Math.round((top + v - 2.2) * sx); if (y1 - y0 < 3 || y0 < 0) return true;
+      const d = g.getImageData(x0, y0, W, y1 - y0).data; let ink = 0, n = 0;
+      for (let y = 0; y < y1 - y0; y++) { let row = 0; for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] < 400) row++; } if (row > W * 0.55) continue; ink += row; n += W; }   // ruled lines themselves don't count
+      return !n || ink / n < 0.004; });
+  }
   /* ---- signature pad ---- */
   const cv = $('#cv'), cx = cv.getContext('2d');
   let mode = 'draw', inked = false, last = null, cur = null;
@@ -315,7 +333,7 @@ const GS = (() => {
     const c = document.createElement('canvas'); c.width = 1800; c.height = 260; const g = c.getContext('2d');
     g.font = '600 120px "Dancing Script",cursive'; g.fillStyle = '#1a2b6d'; g.textBaseline = 'middle'; g.fillText(text, 20, 130); return trim(c);
   }
-  const initials = n => n.trim().split(/\s+/).map(w => w[0] || '').join('').toUpperCase().slice(0, 3);
+  const initials = n => (n.replace(/\([^)]*\)/g, ' ').match(/\p{L}[\p{L}'’-]*/gu) || []).map(w => w[0]).join('').toUpperCase().slice(0, 3);   // "Morgan Rep (test)" → MR, not "MR("
   /** Opens the adopt modal. Resolves {img, method} or null if cancelled. */
   function adopt({ name, kind }) {
     $('#adT').textContent = kind === 'ini' ? 'Adopt your initials' : 'Adopt your signature';
@@ -347,6 +365,21 @@ const GS = (() => {
     const L = layout(value, w, h, optsOf(f), measurePdf(font));
     L.rows.forEach(r => { if (r.t) pg.drawText(r.t, { x: bx + r.x, y: top - r.y, size: L.size, font, color }); });
     return L;
+  }
+  /**
+   * T-008: how text a SIGNER typed will print in the signed PDF, measured with the same pdf-lib Helvetica and the same layout() as buildSigned.
+   * items: [{f, value, W, H}] (W/H = fallback page size in points); bytes: the PDF being signed (its own page sizes are used). Returns [{id, size, small, overflow}] for every non-empty value.
+   * Used at signing time so a signer's text is never cut off (long text) or overprinted outside its box (single line), and is flagged when tiny.
+   */
+  let _fitFont = null, _fitDoc = null;
+  async function fitSigned(items, bytes) {
+    if (!_fitFont) { const d = await PDFLib.PDFDocument.create(); _fitFont = await d.embedFont(PDFLib.StandardFonts.Helvetica); }
+    // page sizes exactly as buildSigned sees them (pdf-lib getSize, not the pdf.js viewport, which follows /Rotate and the CropBox)
+    if (bytes && (!_fitDoc || _fitDoc.src !== bytes)) _fitDoc = { src: bytes, sizes: (await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true })).getPages().map(p => p.getSize()) };
+    const m = measurePdf(_fitFont);
+    return items.filter(x => String(x.value || '').trim()).map(({ f, value, W, H }) => { const sz = _fitDoc && bytes && _fitDoc.sizes[f.page];
+      const L = layout(value, f.w * (sz ? sz.width : W), f.h * (sz ? sz.height : H), optsOf(f), m);
+      return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow }; });
   }
   /**
    * Burns the text the sender typed into the PDF before sending, so the signer sees exactly the final text and cannot change it.
@@ -438,8 +471,10 @@ const GS = (() => {
       const { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, s = d.signers[f.signer];
       if (f.type === 'sig' || f.type === 'ini') {
         const src = f.type === 'sig' ? s.sig : s.ini; if (!src) continue;
-        const im = await emb(src), k = Math.min(w / im.width, h / im.height);
-        pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k });
+        // Guy's marks (CASE-006 B/F): initials the size of the whole box covered the printed text. Initials are handwriting size (≤ 15 pt tall),
+        // signatures ≤ 30 pt, and both sit on the box's bottom line like a pen would — never blown up to fill a tall box.
+        const im = await emb(src), cap = f.type === 'ini' ? 15 : 30, k = Math.min(w / im.width, h / im.height, cap / im.height), ih = im.height * k;
+        pg.drawImage(im, { x, y: h > ih + 4 ? y + 1.5 : y + (h - ih) / 2, width: im.width * k, height: ih });
       } else if (f.type === 'chk') { if (f.value === 'X') drawTick(pg, f); }
       else if (f.value) drawField(pg, f, f.value, hv, ink);
     }
@@ -476,7 +511,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, layout, textHtml, detectLines, clean };
+  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
 })();
 </script>
 
@@ -484,7 +519,7 @@ const GS = (() => {
 {
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 document.getElementById('co').textContent = 'Sign Me';
-const { $, $$, COLORS, LABEL, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, textHtml } = GS;
+const { $, $$, COLORS, LABEL, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, textHtml, fitSigned } = GS;
 const UA = navigator.userAgent;
 let sess = null, D = null, pages = [], sig = null, ini = null, sigMethod = 'drawn', iniMethod = 'drawn';
 const main = $('#main');
@@ -546,6 +581,27 @@ async function openDoc(pre) {
   const first = $('.f.mine'); if (first) first.scrollIntoView({ block: 'center' });
 }
 const mine = () => D.fields.filter(f => f.signer === D.me);
+/** T-008: tells the signer, while typing, when their text will not fit its box or will print very small (same layout as the signed PDF). */
+function fitMsg(fit) { return !fit ? '' : fit.overflow ? 'Too long to fit this box. Shorten it so all of it prints.' : fit.small ? `Prints very small (${Math.floor(fit.size * 10) / 10} pt). Shorten it if you can.` : ''; }
+function showFit(d, f, fit) {
+  let n = d.querySelector('.fitw'); const m = fitMsg(fit);
+  if (!m) { if (n) n.remove(); d.classList.remove('toolong'); return; }
+  if (!n) { n = document.createElement('div'); n.setAttribute('role', 'status'); n.id = 'fit' + f.id; d.append(n); const i = d.querySelector('input,textarea'); if (i) i.setAttribute('aria-describedby', n.id); }
+  n.className = 'fitw' + (fit.overflow ? '' : ' warn') + (f.x > 0.5 ? ' r' : ''); n.textContent = m; d.classList.toggle('toolong', !!fit.overflow);
+}
+function liveFit(d, f) { const pg = pages[f.page]; if (!pg) return; const v = String(f.value || ''); showFit(d, f, v.trim() ? textHtml(f, pg, v).L : null); }
+const typedByMe = () => mine().filter(f => (f.type === 'text' || f.type === 'para') && !f.pre && String(f.value || '').trim());
+/** T-008: the exact check (pdf-lib widths, as printed). Returns the first of my text fields that would be cut off or run outside its box, or null. */
+async function tooLong() {
+  const list = typedByMe().filter(f => pages[f.page]); if (!list.length) return null;
+  let fits;
+  try { fits = await fitSigned(list.map(f => ({ f, value: f.value, W: pages[f.page].w, H: pages[f.page].h })), PDFBYTES); }
+  catch (e) { console.warn('fit check (pdf-lib) failed, using the on-screen measurement', e && e.message);   // fail safe: never leave Finish dead
+    fits = list.map(f => { const L = textHtml(f, pages[f.page], f.value).L; return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow }; }); }
+  const bad = fits.filter(x => x.overflow);
+  fits.forEach(x => { const d = $(`.f[data-id="${x.id}"]`), f = D.fields.find(y => y.id == x.id); if (d && f) showFit(d, f, x); });
+  return bad.length ? { f: D.fields.find(y => y.id == bad[0].id), n: bad.length } : null;
+}
 /* Signing progress is kept on this device until the signature is confirmed (P0 2026-12-11): a reload, a second tab,
    an expired session or a dropped connection never makes the signer start over. Cleared after a confirmed submit. */
 let PKEY = null;   // keyed by a hash of the link, never the link itself
@@ -575,7 +631,7 @@ function render() {
     d.className = 'f mine'; d.style.setProperty('--c', color);
     if (f.type === 'sig' || f.type === 'ini') {
       const img = f.type === 'sig' ? sig : ini;
-      if (f.done && img) { d.classList.add('done'); d.innerHTML = `<img alt="Your ${f.type === 'sig' ? 'signature' : 'initials'}" src="${img}" data-sign>`; }
+      if (f.done && img) { d.classList.add('done'); d.innerHTML = `<img alt="Your ${f.type === 'sig' ? 'signature' : 'initials'}" src="${img}" data-sign style="top:auto;bottom:0;height:min(100%,${((f.type === 'ini' ? 16.5 : 31.5) * 100 / pg.w).toFixed(3)}cqw)">`; }   // same size cap as the signed PDF
       else d.innerHTML = `<div class="sh" data-sign>${f.type === 'sig' ? 'Sign here' : 'Initial'}</div>`;
     } else if ((f.type === 'text' || f.type === 'para') && f.pre) {
       d.classList.add('done'); d.innerHTML = `<div class="ph val" style="font-size:${fontPx(f, pg)};white-space:pre-wrap;text-align:left">${esc(f.value)}</div>`;
@@ -584,8 +640,9 @@ function render() {
       const fz = (Math.min(+f.fs || 11, 12) * 100 / pg.w).toFixed(3) + 'cqw';
       d.innerHTML = f.type === 'para' ? `<textarea style="font-size:${fz}" placeholder="Type here" aria-label="Text">${esc(f.value)}</textarea>`
         : `<input style="font-size:${fontPx(f, pg)}" value="${esc(f.value)}" placeholder="Type here" aria-label="Text">`;
+      if (f.value) liveFit(d, f);
     } else if (f.type === 'chk') { d.classList.add('done'); d.innerHTML = `<button type="button" data-tick aria-label="Checkbox" aria-pressed="${f.value === 'X'}" style="width:100%;height:100%;border:1.5px solid #333;background:#fff;font:700 ${fontPx(f, pg)} system-ui;line-height:1;padding:0;cursor:pointer">${f.value === 'X' ? '✓' : ''}</button>`; }
-    else { d.classList.add('done'); d.innerHTML = `<div class="ph val" style="font-size:${fontPx(f, pg)}">${esc(f.type === 'name' ? D.name : D.today)}</div>`; }
+    else { d.classList.add('done'); d.innerHTML = `<div class="ph val" style="font-size:${fontPx(f, pg)}">${esc(f.type === 'name' ? D.name : f.auto === 'cancel3' ? (D.cancel3 || '') : f.auto === 'cancel5' ? (D.cancel5 || '') : D.today)}</div>`; }
     pg.ov.append(d);
   }
   const need = mine().filter(f => f.type === 'sig' || f.type === 'ini'), done = need.filter(f => f.done).length;
@@ -603,7 +660,7 @@ function guide(need, done) {
   else { b.textContent = '✓ Finish'; $('#gTxt').textContent = 'All ' + need.length + ' done'; b.onclick = () => $('#finishBtn').click(); }
   b.disabled = $('#finishBtn').hidden && !nx;   // the full document is still loading: Finish waits for it
 }
-main.addEventListener('input', e => { const d = e.target.closest('.f'); if (d && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) { const f = D.fields.find(x => x.id == d.dataset.id); f.value = e.target.value; saveProg(); } });
+main.addEventListener('input', e => { const d = e.target.closest('.f'); if (d && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) { const f = D.fields.find(x => x.id == d.dataset.id); f.value = e.target.value; liveFit(d, f); saveProg(); } });
 main.addEventListener('click', async e => {
   const tk = e.target.closest('[data-tick]'); if (tk) { const f = D.fields.find(x => x.id == tk.closest('.f').dataset.id); if (f && f.signer === D.me) { f.value = f.value === 'X' ? '' : 'X'; render(); } return; }
   if (!e.target.closest('[data-sign]')) return;
@@ -621,16 +678,25 @@ main.addEventListener('click', async e => {
   else toast('All set — press Finish');
 });
 
-$('#finishBtn').onclick = () => {
+async function blockTooLong() {   // T-008: never seal a signer's text that would be cut off or printed outside its box
+  let bad = null; try { bad = await tooLong(); } catch (e) { console.warn('fit check failed', e && e.message); return false; }   // a check that cannot run never traps the signer
+  if (!bad) return false;
+  toast(bad.n > 1 ? `Your text in ${bad.n} boxes is too long to fit. Shorten it so all of it prints.` : 'Your text is too long to fit its box. Shorten it so all of it prints.');
+  const el = $(`.f[data-id="${bad.f.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('need'); void el.offsetWidth; el.classList.add('need'); }
+  return true;
+}
+$('#finishBtn').onclick = async () => {
   const miss = mine().filter(f => (f.type === 'sig' || f.type === 'ini') && !f.done);
   if (miss.length) { toast(`${miss.length} more field${miss.length > 1 ? 's' : ''} to sign`); const el = $(`.f[data-id="${miss[0].id}"]`); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('need'); void el.offsetWidth; el.classList.add('need'); return; }
+  if (await blockTooLong()) return;
   $('#finM').classList.add('show');
 };
 $('#finNo').onclick = () => $('#finM').classList.remove('show');
 let SUBMITTING = false;
 $('#finGo').onclick = async () => {
   if (!$('#ok').checked) { toast('Please tick the box to agree to sign electronically'); return; }
-  if (SUBMITTING) return; SUBMITTING = true;   // one submission at a time (double clicks are ignored; the server also accepts a repeat safely)
+  if (SUBMITTING) return; SUBMITTING = true;
+  if (await blockTooLong()) { $('#finM').classList.remove('show'); SUBMITTING = false; return; }   // one submission at a time (double clicks are ignored; the server also accepts a repeat safely)
   const b = $('#finGo'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Submitting your signature…';
   const values = {}; mine().filter(f => f.type === 'text' || f.type === 'para' || f.type === 'chk').forEach(f => values[f.id] = f.value || '');
   const payload = { consent: true, sig: mine().some(f => f.type === 'sig') ? sig : null, ini: mine().some(f => f.type === 'ini') ? ini : null, sigMethod, iniMethod, values };
