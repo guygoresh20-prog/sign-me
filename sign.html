@@ -478,7 +478,10 @@ const GS = (() => {
       } else if (f.type === 'chk') { if (f.value === 'X') drawTick(pg, f); }
       else if (f.value) drawField(pg, f, f.value, hv, ink);
     }
-    pages.forEach((pg, i) => pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }));
+    // a countersignature is built on the sealed signed copy, which already carries its own footer: the new one never goes over it
+    // on the right end of the same footer line: measured free on all real Prestige templates (the line above is not free on Change Order / ADF)
+    pages.forEach((pg, i) => { if (!d.countersignOf) { pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }); return; }
+      const t = `Countersignature Doc ID ${d.id} (of ${d.countersignOf})  ·  Page ${i + 1} of ${n}`; pg.drawText(t, { x: pg.getSize().width - 18 - hv.widthOfTextAtSize(t, 6.5), y: 9, size: 6.5, font: hv, color: gray }); });
     let cp = doc.addPage([612, 792]), cy = 736;
     const nl = need => { if (cy - need < 56) { cp = doc.addPage([612, 792]); cy = 736; } };
     const wrap = (t, font, size, max) => { const words = safe(t).split(' '), lines = []; let cur = '';
@@ -488,7 +491,7 @@ const GS = (() => {
       lines.forEach((ln, i) => { nl(size); cp.drawText(ln, { x: o.x || 56, y: cy, size, font, color: o.color || ink }); cy -= (i === lines.length - 1 ? (o.gap || 15) : lh); }); };
     cp.drawRectangle({ x: 56, y: 758, width: 500, height: 3, color: rgb(.059, .545, .553) });
     txt('Certificate of Completion', { size: 20, bold: true, gap: 26 });
-    [['Document', d.title], ['File', d.fileName], ['Doc ID', d.id], ['Sender', d.company], ['Pages', String(n)], ['Completed', stamp(d.events.slice(-1)[0]?.t, d.tz)], ['Original SHA-256', d.originalHash]]
+    [['Document', d.title], ['File', d.fileName], ['Doc ID', d.id], ...(d.countersignOf ? [['Countersignature of', d.countersignOf + ' (the customer signed it there; only the company signs here)']] : []), ['Sender', d.company], ['Pages', String(n)], ['Completed', stamp(d.events.slice(-1)[0]?.t, d.tz)], ['Original SHA-256', d.originalHash]]
       .forEach(([k, v]) => { const lines = wrap(v, hv, 9, 386); nl(12); cp.drawText(k, { x: 56, y: cy, size: 9, font: hb, color: gray }); lines.forEach((ln, i) => { if (i) cy -= 12; cp.drawText(ln, { x: 170, y: cy, size: 9, font: hv, color: ink }); }); cy -= 16; });
     cy -= 10; txt('Signers', { size: 13, bold: true, gap: 20 });
     for (const s of d.signers) {

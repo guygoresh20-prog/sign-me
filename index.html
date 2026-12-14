@@ -263,6 +263,7 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
 <div class="mask" id="fsM"><div class="modal" role="dialog" aria-modal="true"><div class="row" style="flex-wrap:nowrap"><h2 class="grow" id="fsH" style="margin:0">Edit text</h2><button class="btn pri" id="fsDone">Done</button></div><p class="muted" style="font-size:13px;margin:6px 0 8px" id="fsN"></p><textarea class="inp" id="fsT"></textarea></div></div>
 
 <main id="vNew">
+  <div class="warnbox" id="csBar" hidden style="margin-bottom:12px"></div>
   <div class="panel" id="infoP">
     <h3>Customer information <span class="muted" style="font-weight:400;font-size:13px">— optional, fill it first and the documents fill themselves</span></h3>
     <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It goes into every matching place in every document you open.</p>
@@ -860,7 +861,10 @@ const GS = (() => {
       } else if (f.type === 'chk') { if (f.value === 'X') drawTick(pg, f); }
       else if (f.value) drawField(pg, f, f.value, hv, ink);
     }
-    pages.forEach((pg, i) => pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }));
+    // a countersignature is built on the sealed signed copy, which already carries its own footer: the new one never goes over it
+    // on the right end of the same footer line: measured free on all real Prestige templates (the line above is not free on Change Order / ADF)
+    pages.forEach((pg, i) => { if (!d.countersignOf) { pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }); return; }
+      const t = `Countersignature Doc ID ${d.id} (of ${d.countersignOf})  ·  Page ${i + 1} of ${n}`; pg.drawText(t, { x: pg.getSize().width - 18 - hv.widthOfTextAtSize(t, 6.5), y: 9, size: 6.5, font: hv, color: gray }); });
     let cp = doc.addPage([612, 792]), cy = 736;
     const nl = need => { if (cy - need < 56) { cp = doc.addPage([612, 792]); cy = 736; } };
     const wrap = (t, font, size, max) => { const words = safe(t).split(' '), lines = []; let cur = '';
@@ -870,7 +874,7 @@ const GS = (() => {
       lines.forEach((ln, i) => { nl(size); cp.drawText(ln, { x: o.x || 56, y: cy, size, font, color: o.color || ink }); cy -= (i === lines.length - 1 ? (o.gap || 15) : lh); }); };
     cp.drawRectangle({ x: 56, y: 758, width: 500, height: 3, color: rgb(.059, .545, .553) });
     txt('Certificate of Completion', { size: 20, bold: true, gap: 26 });
-    [['Document', d.title], ['File', d.fileName], ['Doc ID', d.id], ['Sender', d.company], ['Pages', String(n)], ['Completed', stamp(d.events.slice(-1)[0]?.t, d.tz)], ['Original SHA-256', d.originalHash]]
+    [['Document', d.title], ['File', d.fileName], ['Doc ID', d.id], ...(d.countersignOf ? [['Countersignature of', d.countersignOf + ' (the customer signed it there; only the company signs here)']] : []), ['Sender', d.company], ['Pages', String(n)], ['Completed', stamp(d.events.slice(-1)[0]?.t, d.tz)], ['Original SHA-256', d.originalHash]]
       .forEach(([k, v]) => { const lines = wrap(v, hv, 9, 386); nl(12); cp.drawText(k, { x: 56, y: cy, size: 9, font: hb, color: gray }); lines.forEach((ln, i) => { if (i) cy -= 12; cp.drawText(ln, { x: 170, y: cy, size: 9, font: hv, color: ink }); }); cy -= 16; });
     cy -= 10; txt('Signers', { size: 13, bold: true, gap: 20 });
     for (const s of d.signers) {
@@ -937,7 +941,7 @@ function assignRoles(list) {
   if (list.some(f => f.role === 'tenant') && !list.some(f => f.role === 'customer') && !S.signers.some(s => s.role === 'tenant')) {
     const i0 = S.signers.findIndex(s => s.role === 'customer' || !s.role); if (i0 >= 0 && !S.fields.some(f => f.signer === i0 && !list.includes(f))) S.signers[i0].role = 'tenant'; }
   list.forEach(f => { if (f.role === 'review') { f.review = true; f.signer = roleIdx('customer'); } else if (f.role && ROLES[f.role]) { f.signer = roleIdx(f.role); f.review = false; } }); }
-function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
+function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; { const cb = document.getElementById('csBar'); if (cb) cb.hidden = true; const ip = document.getElementById('infoP'); if (ip) ip.hidden = false; } S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
 reset();
 function blocked(msg) {
   document.querySelectorAll('main, #bar, #tabs').forEach(x => x.hidden = true);
@@ -1199,11 +1203,11 @@ function coChoice(i) {
 }
 function renderSigners() {
   const coI = typeof coIdx === 'function' ? coIdx() : [], pre = coI.length && S.co && S.co.mode !== 'esign';
-  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — ${S.co.mode === 'rep' ? 'signed by the company before it goes out' : 'left blank'}</div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role">${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
+  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — ${S.co.mode === 'rep' ? 'signed by the company before it goes out' : 'left blank'}</div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
     <input class="inp" data-i="${i}" data-k="name" placeholder="${s.role === 'company' ? esc(($('#company').value || 'Company') + ' representative – full name') : 'Full name'}" value="${esc(s.name)}" aria-label="Signer ${i + 1} name">
     <input class="inp em" data-i="${i}" data-k="email" type="email" placeholder="Email" value="${esc(s.email)}" aria-label="Signer ${i + 1} email">
-    <select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role"><option value="">Role…</option>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>
-    <button class="btn" data-del="${i}" aria-label="Remove signer" ${S.signers.length < 2 ? 'disabled' : ''}>×</button>${coI.includes(i) ? coChoice(i) : ''}</div>`).join('');
+    <select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}><option value="">Role…</option>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>
+    <button class="btn" data-del="${i}" aria-label="Remove signer" ${S.signers.length < 2 ? 'disabled' : ''}>×</button>${coI.includes(i) && !S.cs ? coChoice(i) : ''}</div>`).join('');
   renderSel();
 }
 function renderSel() { $('#activeSel').innerHTML = S.signers.map((s, i) => `<option value="${i}">${esc(sName(i))}</option>`).join(''); $('#activeSel').value = S.active; }
@@ -1309,7 +1313,8 @@ const LEARN = {
       if (rec) { out.docsAddedVsAi = CK.done.ids.filter(id => !rec.includes(id)).map(nm); out.docsRemovedVsAi = rec.filter(id => !CK.done.ids.includes(id)).map(nm); } }
     return out; }
 };
-async function loadDoc(buf, name, fields, parts) {
+async function loadDoc(buf, name, fields, parts, opt) {
+  S.cs = (opt && opt.cs) || null; csBar();   // Guy 2026-12-14: countersignature of a completed contract (company signs only)
   try { CK.done = null; } catch (e) { }   // a new document is not the Cook result any more (the Cook prepare step sets it again afterwards)
   S.bytes = buf; S.b64 = ''; S.name = name; S.fields = fields.map((f, i) => ({ ...f, id: i + 1 })); S.nextF = S.fields.length + 1; S.parts = parts; S.sel = null;
   if (S.fields.some(f => f.role)) assignRoles(S.fields);
@@ -1324,7 +1329,7 @@ async function loadDoc(buf, name, fields, parts) {
   // S31: long text follows the printed lines — pages whose description box has no saved lines are drawn now and the lines measured
   const noLn = S.fields.filter(f => f.type === 'para' && !f.lg && !(f.ls && f.ls.length) && !f.nl);
   for (const pn of [...new Set(noLn.map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn); noLn.filter(f => f.page === pn).forEach(autoLines); } catch (e) { } }
-  try { const nf = await noticeFields(ownerAge()); CK.notice = nf; nf.hicIni = await hicInitials(); } catch (e) { CK.notice = { error: String(e) }; }
+  if (!S.cs) try { const nf = await noticeFields(ownerAge()); CK.notice = nf; nf.hicIni = await hicInitials(); } catch (e) { CK.notice = { error: String(e) }; }   // a signed contract gets no new notice blanks
   // Guy's sample 2: nothing is written on a line that already has printed words in it (captions under a form's own lines)
   for (const pn of [...new Set(S.fields.filter(f => f.type === 'para' && f.ls && f.ls.length > 1 && (f.adfSection || f.adfRef || f.key === 'Project Description')).map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn);
     S.fields.filter(f => f.page === pn && f.type === 'para' && f.ls && f.ls.length > 1 && (f.adfSection || f.adfRef || f.key === 'Project Description')).forEach(f => { const ok = inkFreeLines(f, S.pages[f.page], f.ls0 || f.ls); if (ok && ok.length && ok.length < (f.ls0 || f.ls).length) { f.ls0 = f.ls0 || f.ls; f.ls = ok; } }); } catch (e) { } }
@@ -1335,7 +1340,7 @@ async function loadDoc(buf, name, fields, parts) {
 }
 
 /* fields */
-function setTool(t) { S.tool = t; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.page').forEach(p => p.classList.toggle('placing', !!t)); if (typeof MOB !== 'undefined') MOB.sync(); }
+function setTool(t) { if (S.cs && t && !['sig', 'ini', 'date', 'name', 'block'].includes(t)) { toast('A signed contract is never written on: only the company signature, initials, name and date can be added.'); t = null; } S.tool = t; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.page').forEach(p => p.classList.toggle('placing', !!t)); if (typeof MOB !== 'undefined') MOB.sync(); }
 $('#tools').onclick = e => { const t = e.target.dataset.t; if (!t) return; if (!S.bytes) { toast('Open a PDF first'); return; } setTool(S.tool === t ? null : t); };
 $('#vNew').addEventListener('click', e => {
   const ov = e.target.closest('.ov'); if (ov && !S.tool && e.target === ov && S.sel) { if (S._pdF) { S._pdF = false; return; } S.sel = null; renderFields(); return; }   // a click that STARTED on a field (re-drawn meanwhile) is not an outside click
@@ -1673,7 +1678,7 @@ function editBox(f, d, pg) {
   if (document.activeElement === document.body || !document.activeElement) { if (innerWidth >= 600) ta.focus({ preventScroll: true }); }   /* CI-001: on a phone the first tap only selects the box (no keyboard, the page never moves under the finger); tapping the text box itself starts typing */   // CI-001: never move the page under the finger (the tap's click would land on another field)
 }
 /* customer information: one input per tag, fills every field with that tag */
-function syncKey(k, except) { if (k === 'Owner Age' || k === 'Contract Date' || k === 'Signed On Paper') setTimeout(() => noticeFields(ownerAge()).then(r => { CK.notice = r; renderFields(); }).catch(() => { }), 0); if (k === 'Project Description' && S.fields.some(f => f.adfSection)) adfResync(S.info[k] || ''); S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
+function syncKey(k, except) { if (k === 'Full Name') setTimeout(() => { splitName(); renderFields(); }, 0); if (k === 'Owner Age' || k === 'Contract Date' || k === 'Signed On Paper') setTimeout(() => noticeFields(ownerAge()).then(r => { CK.notice = r; renderFields(); }).catch(() => { }), 0); if (k === 'Project Description' && S.fields.some(f => f.adfSection)) adfResync(S.info[k] || ''); S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
 /** Phone keyboard + autofill hint for a customer detail (numbers pad for amounts, @ keyboard for email…). */
 function kbdAttr(k) { if (/^Phone/i.test(k)) return ' inputmode="tel" autocomplete="tel"'; if (/E-?mail/i.test(k)) return ' inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false"';
   if (k === 'Full Name') return ' autocomplete="name" autocapitalize="words"'; if (/Property Address|^Address/i.test(k)) return ' autocomplete="street-address" autocapitalize="words"';
@@ -1722,9 +1727,15 @@ function readLead(t) {
   if (!o['City, State, ZIP']) { const c = t.match(/([A-Za-z .]+,\s*[A-Z]{2}\s+\d{5}(-\d{4})?)/); if (c && !(o['Property Address'] || '').includes(c[1].trim())) o['City, State, ZIP'] = c[1].trim(); }
   return o;
 }
+/** T-028: forms that ask for First Name / Last Name (financing application) take them from Full Name — first word / the rest — unless someone typed them. */
+function splitName() { const full = String(S.info['Full Name'] || '').trim().replace(/\s+/g, ' '); if (!full || !full.includes(' ')) return;
+  const first = full.split(' ')[0], last = full.slice(first.length + 1);
+  S.nameAuto = S.nameAuto || {};
+  for (const [k, v] of [['First Name', first], ['Last Name', last]]) if (S.fields.some(f => f.key === k) && (!String(S.info[k] || '').trim() || S.info[k] === S.nameAuto[k])) { S.info[k] = v; S.nameAuto[k] = v; syncKey(k); } }   // a name the employee typed is never overwritten
 function fillInfo(o, why) {
   let n = 0; for (const k in o) { const v = String(o[k] || '').trim(); if (!v) continue; S.info[k] = v; syncKey(k); n++;
     const sk = { 'Full Name': 'name', 'Email': 'email' }[k]; if (sk && S.signers[0] && !S.signers[0][sk]) S.signers[0][sk] = v; }
+  splitName();
   renderSigners(); renderInfo(); calcMoney(); renderFields(); return n;
 }
 const PASTE = { imgs: [], text: '', names: [] };
@@ -1804,6 +1815,12 @@ $('#sendBtn').onclick = async () => {
     if (!s.name.trim()) { toast(`${sName(i)} needs a name`); return; }
     if (!fin.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini') && !f.img)) { toast(`${sName(i)} has no signature field`); return; }
   }
+  // Guy 2026-12-14: company side left blank → its boxes are remembered, so a later countersignature puts the signature exactly there
+  const coMode = S.co ? S.co.mode : 'esign', coBlank = S.cs || !(coMode === 'blank' || (coMode === 'rep' && !coRep())) ? [] :
+    S.fields.filter(f => coSide(f) && (S.signers[f.signer] || {}).role === 'company').map(({ page, type, x, y, w, h }) => ({ page, type, x, y, w, h }));
+  if (S.cs && (keepS.length !== 1 || fin.fields.some(f => !['sig', 'ini', 'date', 'name'].includes(f.type) || f.img || String(f.value || '').trim()))) { toast('A countersignature has one signer, the company representative, and only company signature, initials, name and date boxes. Remove anything else.'); return; }
+  if (S.cs) { const cu = (S.cs.customers || []).map(c => String(c.email || '').trim().toLowerCase()).filter(Boolean), dup = keepS.map(i => S.signers[i]).find(s => cu.includes(String(s.email || '').trim().toLowerCase()));
+    if (dup) { toast(dup.name + ' already signed as the customer. A countersignature goes to the company representative only.'); return; } }
   const remap = new Map(keepS.map((o, n) => [o, n]));
   fin.fields = fin.fields.filter(f => f.img || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim())).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
   // schedule rows the salesperson did not use stay empty (row 1 is required); a stage's date is printed only when the original gives one
@@ -1826,7 +1843,7 @@ $('#sendBtn').onclick = async () => {
       const { PDFDocument } = PDFLib, one = await PDFDocument.create(), jpg = await one.embedJpg(await (await fetch(cv.toDataURL('image/jpeg', 0.88))).arrayBuffer()), pgx = one.addPage([v1.width, v1.height]); pgx.drawImage(jpg, { x: 0, y: 0, width: v1.width, height: v1.height });
       first = bytesToB64(await one.save()); pd.destroy(); } catch (e) { first = ''; }
     let sha = ''; try { sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', prep.bytes))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { }   // fingerprint here (fast); the server re-checks it right after
-    const r = await run('adminCreate', KEY, { learn: (() => { try { return LEARN.summary(); } catch (e) { return null; } })(), aiModels: (typeof CK !== 'undefined' && CK.models) || [], reviewNotes: (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
+    const r = await run('adminCreate', KEY, { learn: S.cs ? null : (() => { try { return LEARN.summary(); } catch (e) { return null; } })(), aiModels: S.cs ? [] : (typeof CK !== 'undefined' && CK.models) || [], reviewNotes: S.cs ? [] : (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, coBlank: S.cs ? [] : coBlank, countersignOf: S.cs ? S.cs.of : '', message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto })),   /* auto: Notice of Cancellation last day, filled at signing */ signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
     SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
@@ -1971,7 +1988,7 @@ async function sendCheck(co, keepS, fin) {
   // CASE-006: nothing of the scope may silently go missing (court finding 2026-12-13)
   { const sc = String(S.info['Project Description'] || '').split('\n').map(l => l.trim()).filter(Boolean), nl = l => l.trim().replace(/\s*\(continued\)$/, '').replace(/:$/, '').replace(/\s+/g, ' ').toLowerCase(),
       printed = new Set(S.fields.filter(f => f.type === 'para' || f.type === 'text').flatMap(f => String(f.value || '').split('\n')).map(nl).filter(Boolean));
-    { const isHic = f => (S.parts || []).length ? (S.parts || []).some(q => isHicPart(q.name) && f.page >= q.start && f.page < q.start + q.pages) : isHicPart(S.name || $('#title').value);
+    if (!S.cs) { const isHic = f => (S.parts || []).length ? (S.parts || []).some(q => isHicPart(q.name) && f.page >= q.start && f.page < q.start + q.pages) : isHicPart(S.name || $('#title').value);
       const pay = S.fields.filter(f => /^Payment \d (Amount|Work)$/.test(f.key || '') && isHic(f)), age = S.fields.filter(f => f.key === 'Owner Age' && isHic(f));
       // court r3 #1: a stage counts as printed only when ONE printed line carries its work, its amount and its date (whatever the original gave)
       const lines = S.fields.filter(f => isTxt(f)).flatMap(f => String(f.value || '').split('\n')).map(l => l.toLowerCase()), num = v => String(v || '').replace(/[^\d.]/g, '').replace(/\.00$/, '');
@@ -2146,12 +2163,13 @@ $('#cpBody').addEventListener('click', async e => {
 /* Drafts: unfinished work is kept on this computer and can be reopened from Documents. */
 const DRAFT = { t: 0 };
 async function draftSave(quiet) { ACT.ev('draft');
+  if (S.cs) { if (!quiet) toast('A countersignature is not kept as a draft: open it again from Sent → Countersign.'); return; }   // court #3
   if (!S.bytes) { if (!quiet) toast('Open a document first.'); return; }
   S.draftId = S.draftId || 'draft:' + Date.now().toString(36);
   const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, _small, _below, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, extraStages: S.extraStages || [], msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
   await PDFC.put('map', S.draftId, d); if (!quiet) toast('Draft saved on this computer. Find it under Documents → Drafts.');
 }
-function draftSoon() { if (!S.bytes) return; clearTimeout(DRAFT.t); DRAFT.t = setTimeout(() => draftSave(true), 4000); }
+function draftSoon() { if (!S.bytes || S.cs) return; clearTimeout(DRAFT.t); DRAFT.t = setTimeout(() => draftSave(true), 4000); }
 $('#draftSaveBtn').onclick = () => draftSave(false);
 async function draftList() { const ks = (await PDFC.keys('map')).filter(k => String(k).startsWith('draft:')); const out = []; for (const k of ks) { const d = await PDFC.get('map', k); if (d) out.push(d); } return out.sort((a, b) => b.at - a.at); }
 async function renderDrafts() {
@@ -2198,11 +2216,50 @@ function showDocs(list) {
         <a class="btn sm" href="${esc(d.originalUrl || '#')}" target="_blank">Original</a><a class="btn sm" href="${esc(d.folderUrl || '#')}" target="_blank">Drive folder</a>
         ${d.status === 'finalizing' ? '<button class="btn sm pri" data-final>Finalize</button>' : ''}
         <button class="btn sm" data-hist>History</button>${d.status === 'sent' ? '<button class="btn sm" data-void>Void</button>' : ''}
-      </div>${d.signedHash ? `<div class="meta" style="margin:8px 0 0;overflow-wrap:anywhere">Signed SHA-256: ${esc(d.signedHash)}</div>` : ''}</div>`).join('');
+        ${d.status === 'completed' && !d.countersignOf && !list.some(x => x.countersignOf === d.id && x.status !== 'voided') ? '<button class="btn sm" data-cs title="Send the signed contract to the company representative to sign. The customer is not asked again; they get the fully signed copy.">Countersign</button>' : ''}
+      </div>${d.countersignOf ? `<div class="meta" style="margin:8px 0 0">Countersignature of ${esc(d.countersignOf)} · the customer gets the fully signed copy when the company has signed</div>` : ''}${list.filter(x => x.countersignOf === d.id).map(x => `<div class="meta" style="margin:8px 0 0">Countersignature ${esc(x.id)}: ${esc(x.status === 'sent' ? 'waiting for the company' : x.status)}</div>`).join('')}${d.signedHash ? `<div class="meta" style="margin:8px 0 0;overflow-wrap:anywhere">Signed SHA-256: ${esc(d.signedHash)}</div>` : ''}</div>`).join('');
     renderDrafts();
   } catch (err) { v.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 
+/** Guy 2026-12-14: countersignature. The sealed signed copy opens with the company representative as the only signer; the company's
+ *  boxes go back where the company side was left blank (remembered at sending) or where the printed form has them (read from the page). */
+function csBar() { const b = $('#csBar'); if (!b) return; const c = S.cs; b.hidden = !c; const ip = $('#infoP'); if (ip) ip.hidden = !!c;   // customer details do not apply to a signed contract
+  const ad = $('#addS'); if (ad) ad.hidden = !!c; $$('#slist .rl').forEach(x => x.hidden = !!c); $$('.tool').forEach(x => { if (!['sig', 'ini', 'date', 'name', 'block'].includes(x.dataset.t)) x.disabled = !!c; });
+  if (c) b.innerHTML = `<b>Countersignature of ${esc(c.of)}</b>: the customer already signed (${esc((c.customers || []).map(x => x.name).join(', '))}). Only the company representative signs this; the customer is not asked again and gets the fully signed copy by email when the company has signed. Check the company signature boxes, add the representative's name and email, then Send.${c.companySigned ? ' <b>Note: the audit trail shows the company already signed this contract (' + esc(c.companySigned) + ').</b> Check before sending a second time.' : ''}`; }
+/** Rendered pixels: a company box placed from the printed form must not reach over printed words on its row (an executed contract
+ *  is never written over). Each box stops a little before the first printed mark to its right; the printed line itself is not a word. */
+async function csClamp() {
+  for (const f of S.fields.filter(f => ['sig', 'ini', 'date', 'name'].includes(f.type))) {
+    try { if (S.pages.draw) await S.pages.draw(f.page); } catch (e) { }
+    const pg = S.pages[f.page], c = pg && pg.el && pg.el.querySelector('canvas'); if (!c || !c.width) continue;
+    const W = c.width, H = c.height, x0 = Math.max(0, Math.round(f.x * W)), x1 = Math.min(W, Math.round((f.x + f.w) * W)), y0 = Math.max(0, Math.round(f.y * H)), y1 = Math.min(H, Math.round((f.y + f.h) * H)), w = x1 - x0, h = y1 - y0;
+    if (w < 8 || h < 4) continue;
+    let d; try { d = c.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, w, h).data; } catch (e) { continue; }
+    const dark = i => d[i * 4] < 150 && d[i * 4 + 1] < 150 && d[i * 4 + 2] < 150, col = new Array(w).fill(0);
+    for (let y = 0; y < h; y++) { let run = 0, longest = 0; for (let x = 0; x < w; x++) { if (dark(y * w + x)) { run++; if (run > longest) longest = run; } else run = 0; }
+      if (longest > w * 0.25) continue;   // the printed blank line (underscores) runs along the row: not a word
+      for (let x = 0; x < w; x++) if (dark(y * w + x)) col[x]++; }
+    let cut = -1; for (let x = Math.round(w * 0.3); x < w; x++) if (col[x] >= 2) { cut = x; break; }
+    if (cut > 0) f.w = Math.max(0.03, (cut - Math.round(W * 4 / 612)) / W);
+  }
+}
+async function startCountersign(id) {
+  const src = await run('adminCountersignSource', KEY, id);
+  view('new'); reset();
+  const co = $('#company'); if (co && COS.includes(src.company)) co.value = src.company;
+  S.signers = [mk(0, 'company')]; S.co = { company: src.company, mode: 'esign', repId: '' };
+  const blanks = (src.coBlank || []).map(f => ({ ...f, signer: 0, value: '', key: '', role: 'company' }));
+  $('#title').value = 'Countersignature - ' + src.title;
+  await loadDoc(b64ToBytes(src.pdf), src.fileName, blanks, null, { cs: { of: src.id, customers: src.customers || [], companySigned: src.companySigned || '' } });
+  S.co = { company: src.company, mode: 'esign', repId: '' };
+  if (!blanks.length && S.autoP) { try { await S.autoP; } catch (e) { } }
+  // only the company's own boxes stay: the customer's are already signed, and nothing else is written on an executed contract
+  S.fields = S.fields.filter(f => f.role === 'company' && ['sig', 'ini', 'date', 'name'].includes(f.type)).map(f => ({ ...f, signer: 0, review: false, value: '' }));
+  S.signers = [Object.assign(S.signers.find(s => s.role === 'company') || mk(0, 'company'), { role: 'company' })]; S.signers.forEach((s, j) => s.color = COLORS[j % COLORS.length]); S.active = 0;
+  await csClamp(); renderSigners(); renderFields(); csBar();
+  toast(S.fields.length ? `Placed ${S.fields.length} company box${S.fields.length === 1 ? '' : 'es'} where the company signs. Check them, then add the representative.` : 'Place the company signature where the company signs (Signature tool), add the representative, then Send.');
+}
 /** Small status chips per channel: ✉ sent · 💬 delivered / failed */
 function dBadges(s) { const b = (ic, x, word) => x ? `<span class="dch ${/fail|undeliv/.test(x.status) ? 'bad' : /deliv/.test(x.status) ? 'ok' : ''}" title="${esc(x.err || '')}">${ic} ${esc(/fail|undeliv/.test(x.status) ? word + ' failed' : /deliv/.test(x.status) ? word + ' delivered' : word + ' sent')}</span>` : '';
   const out = b('✉', s.dEmail, 'Email') + b('💬', s.dSms, 'Text'); return out ? `<div class="dchs">${out}</div>` : ''; }
@@ -2225,6 +2282,7 @@ $('#vDocs').addEventListener('click', async e => {
   try {
     if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Link copied'); } catch (x) { toast(t.dataset.copy); } }
     else if (t.dataset.resend != null) { const d = (DOCS || []).find(x => x.id === id), s = d && d.signers[+t.dataset.resend]; resendMenu(id, +t.dataset.resend, s || {}); }
+    else if (t.hasAttribute('data-cs')) { t.disabled = true; t.textContent = 'Opening…'; try { await startCountersign(id); } finally { t.disabled = false; t.textContent = 'Countersign'; } }
     else if (t.hasAttribute('data-hist')) { t.disabled = true; try { await showHistory(id); } finally { t.disabled = false; } }
     else if (t.hasAttribute('data-void')) { if (t.dataset.sure) { await run('adminVoid', KEY, id); loadDocs(); } else { t.dataset.sure = 1; t.textContent = 'Tap again to void'; } }
     else if (t.hasAttribute('data-final')) { t.disabled = true; t.textContent = 'Building…'; const d = await run('adminFinalData', KEY, id); const out = await buildSigned(b64ToBytes(d.pdf), d); await run('adminFinalize', KEY, id, bytesToB64(out)); toast('Completed and emailed'); loadDocs(); }
@@ -3257,6 +3315,11 @@ $('#ckOut').addEventListener('click', async e => {
   else if (!S.fields.some(f => f.key === 'Project Description')) note = 'These documents have no description box. Add a Long text box where the scope belongs.';
   else if (adfRefer()) note = over().length ? 'The scope is on the Additional Description Form, but it does not fit there either. Shorten it or enlarge the box.' : 'The full scope is on the Additional Description Form; the contract says "' + ADF_REF + '".';
   else if (over().length) note = 'The scope does not fit its box, and this company has no Additional Description Form template. Shorten it or add one.';
+  // T-025 (Guy: one homeowner signs): the company templates carry a second-customer signer; with no second signer on the original, the empty row goes
+  { const add = String(S.info['Additional Signer'] || (CK.info || {})['Additional Signer'] || '').trim(); let rm = 0;
+    if (!add) for (let i = S.signers.length - 1; i > 0; i--) { const sg = S.signers[i]; if (sg.role !== 'company' && !String(sg.name || '').trim() && !String(sg.email || '').trim()) {
+      S.fields = S.fields.filter(f => f.signer !== i).map(f => ({ ...f, signer: f.signer > i ? f.signer - 1 : f.signer })); S.signers.splice(i, 1); rm++; } }
+    if (rm) { S.signers.forEach((sg, j) => sg.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields(); note = (note ? note + ' ' : '') + 'One homeowner signs: the empty additional-customer signer was removed.'; } }
   CK.done = { ids, note }; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } LEARN.snap();   // the employee's own corrections are measured from this prepared state
   toast(note || 'Done. Check every page, then send.');
 });
