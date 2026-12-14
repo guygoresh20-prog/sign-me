@@ -941,7 +941,7 @@ function assignRoles(list) {
   if (list.some(f => f.role === 'tenant') && !list.some(f => f.role === 'customer') && !S.signers.some(s => s.role === 'tenant')) {
     const i0 = S.signers.findIndex(s => s.role === 'customer' || !s.role); if (i0 >= 0 && !S.fields.some(f => f.signer === i0 && !list.includes(f))) S.signers[i0].role = 'tenant'; }
   list.forEach(f => { if (f.role === 'review') { f.review = true; f.signer = roleIdx('customer'); } else if (f.role && ROLES[f.role]) { f.signer = roleIdx(f.role); f.review = false; } }); }
-function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; { const cb = document.getElementById('csBar'); if (cb) cb.hidden = true; const ip = document.getElementById('infoP'); if (ip) ip.hidden = false; } S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
+function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; { const cb = document.getElementById('csBar'); if (cb) cb.hidden = true; const ip = document.getElementById('infoP'); if (ip) ip.style.display = ''; const ad = document.getElementById('addS'); if (ad) ad.style.display = ''; } S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
 reset();
 function blocked(msg) {
   document.querySelectorAll('main, #bar, #tabs').forEach(x => x.hidden = true);
@@ -2224,8 +2224,8 @@ function showDocs(list) {
 
 /** Guy 2026-12-14: countersignature. The sealed signed copy opens with the company representative as the only signer; the company's
  *  boxes go back where the company side was left blank (remembered at sending) or where the printed form has them (read from the page). */
-function csBar() { const b = $('#csBar'); if (!b) return; const c = S.cs; b.hidden = !c; const ip = $('#infoP'); if (ip) ip.hidden = !!c;   // customer details do not apply to a signed contract
-  const ad = $('#addS'); if (ad) ad.hidden = !!c; $$('#slist .rl').forEach(x => x.hidden = !!c); $$('.tool').forEach(x => { if (!['sig', 'ini', 'date', 'name', 'block'].includes(x.dataset.t)) x.disabled = !!c; });
+function csBar() { const b = $('#csBar'); if (!b) return; const c = S.cs; b.hidden = !c; const ip = $('#infoP'); if (ip) ip.style.display = c ? 'none' : '';   /* style, not the hidden attribute: .panel CSS overrides [hidden] */   // customer details do not apply to a signed contract
+  const ad = $('#addS'); if (ad) ad.style.display = c ? 'none' : ''; $$('#slist .rl').forEach(x => x.hidden = !!c); $$('.tool').forEach(x => { if (!['sig', 'ini', 'date', 'name', 'block'].includes(x.dataset.t)) x.disabled = !!c; });
   if (c) b.innerHTML = `<b>Countersignature of ${esc(c.of)}</b>: the customer already signed (${esc((c.customers || []).map(x => x.name).join(', '))}). Only the company representative signs this; the customer is not asked again and gets the fully signed copy by email when the company has signed. Check the company signature boxes, add the representative's name and email, then Send.${c.companySigned ? ' <b>Note: the audit trail shows the company already signed this contract (' + esc(c.companySigned) + ').</b> Check before sending a second time.' : ''}`; }
 /** Rendered pixels: a company box placed from the printed form must not reach over printed words on its row (an executed contract
  *  is never written over). Each box stops a little before the first printed mark to its right; the printed line itself is not a word. */
