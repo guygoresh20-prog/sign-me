@@ -1884,7 +1884,7 @@ $('#sendBtn').onclick = async () => {
       const { PDFDocument } = PDFLib, one = await PDFDocument.create(), jpg = await one.embedJpg(await (await fetch(cv.toDataURL('image/jpeg', 0.88))).arrayBuffer()), pgx = one.addPage([v1.width, v1.height]); pgx.drawImage(jpg, { x: 0, y: 0, width: v1.width, height: v1.height });
       first = bytesToB64(await one.save()); pd.destroy(); } catch (e) { first = ''; }
     let sha = ''; try { sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', prep.bytes))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { }   // fingerprint here (fast); the server re-checks it right after
-    const r = await run('adminCreate', KEY, { learn: S.cs ? null : (() => { try { return LEARN.summary(); } catch (e) { return null; } })(), aiModels: S.cs ? [] : (typeof CK !== 'undefined' && CK.models) || [], reviewNotes: S.cs ? [] : (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, coBlank: S.cs ? [] : coBlank, countersignOf: S.cs ? S.cs.of : '', message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
+    const r = await run('adminCreate', KEY, { learn: S.cs ? null : (() => { try { return LEARN.summary(); } catch (e) { return null; } })(), aiModels: S.cs ? [] : (typeof CK !== 'undefined' && CK.models) || [], reviewNotes: S.cs ? [] : (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, coBlank: S.cs ? [] : coBlank, countersignOf: S.cs ? S.cs.of : '', lc: S.cs ? null : learnCopy(), message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto })),   /* auto: Notice of Cancellation last day, filled at signing */ signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
     SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
@@ -2300,6 +2300,16 @@ function showDocs(list) {
   } catch (err) { v.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 
+/** Guy 2026-12-15: learning copy of what Production filled (documents, each field with key and value, the gates decided, what Cook prepared).
+ *  The server scrubs it on arrival: names, emails, phones, addresses, ages and signatures never reach the learning folder. */
+function learnCopy() { try {
+  const docs = (S.parts || []).map(p => p.name || p.title || '').filter(Boolean);
+  const fields = S.fields.map(f => ({ page: f.page, type: f.type, key: f.key || '', role: (S.signers[f.signer] || {}).role || f.role || '', x: f.x, y: f.y, w: f.w, h: f.h,
+    value: f.type === 'sig' || f.type === 'ini' ? '' : f.type === 'chk' ? (f.value ? 'x' : '') : String(f.value || '').slice(0, 6000) }));
+  const info = {}; Object.keys(S.info || {}).forEach(k => { if (!/#|^_/.test(k)) info[k] = String(S.info[k] == null ? '' : S.info[k]).slice(0, 6000); });
+  const cook = (typeof CK !== 'undefined' && CK.done) ? { note: CK.done.note || '', ids: (CK.done.ids || []).length } : null;
+  return { v: 1, docs, fields, info, gates: (typeof CK !== 'undefined' && CK.sendDecisions) || [], cook };
+} catch (e) { return null; } }
 /** Guy 2026-12-14: countersignature. The sealed signed copy opens with the company representative as the only signer; the company's
  *  boxes go back where the company side was left blank (remembered at sending) or where the printed form has them (read from the page). */
 function csBar() { const b = $('#csBar'); if (!b) return; const c = S.cs; b.hidden = !c; const ip = $('#infoP'); if (ip) ip.style.display = c ? 'none' : '';   /* style, not the hidden attribute: .panel CSS overrides [hidden] */   // customer details do not apply to a signed contract
