@@ -1629,12 +1629,52 @@ function tabPlace(d) { const t = d.querySelector('.tab'); if (!t || getComputedS
     const h = fx && getComputedStyle(fx).position === 'fixed' ? fx.offsetHeight : bn && getComputedStyle(bn).display !== 'none' ? bn.offsetHeight : 0;
     document.documentElement.style.setProperty('--dockb', h + 'px'); return; }
   let best = null; for (const c of ['', 'below', 'side-r', 'side-l', 'rgt', 'below rgt']) { t.className = 'tab' + (c ? ' ' + c : ''); const n = overlapCount(t, ov, d); if (!best || n < best.n) best = { c, n }; if (!n) break; }
-  t.className = 'tab' + (best.c ? ' ' + best.c : ''); }
+  t.className = 'tab' + (best.c ? ' ' + best.c : ''); fxPlace(d); }
+/** T-020: the selected text field's menu (.fx) goes below or above the field — past its tab, never over it — where it covers the fewest
+ *  other fields, and is shifted left so it never sticks out of the page (the tab's signer list and × stay reachable). Phone/tablet: docked, untouched. */
+function fxPlace(d) { const ov = d.parentNode, bar = ov && ov.querySelector('.fx'); if (!bar || getComputedStyle(bar).position === 'fixed') return;
+  const t = d.querySelector('.tab'), o = ov.getBoundingClientRect(), fr = d.getBoundingClientRect(), tr = t && getComputedStyle(t).display !== 'none' ? t.getBoundingClientRect() : null;
+  const W = o.width || 1, H = o.height || 1, gap = 8, hit = (a, b) => !!b && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  Object.assign(bar.style, { marginTop: '0', marginBottom: '0', bottom: '', right: '' });
+  const setX = () => { const w = bar.getBoundingClientRect().width, x = Math.max(0, Math.min(fr.left - o.left, W - w)); bar.style.left = (x / W * 100) + '%'; };
+  const lowest = Math.max(fr.bottom, tr ? tr.bottom : -1e9), highest = Math.min(fr.top, tr ? tr.top : 1e9);   // court r1: a side tab taller than the field counts too
+  const at = c => { if (c === 'below') { bar.style.bottom = ''; bar.style.top = ((lowest - o.top + gap) / H * 100) + '%'; } else { bar.style.top = ''; bar.style.bottom = ((o.bottom - highest + gap) / H * 100) + '%'; } setX();
+    return overlapCount(bar, ov, d) + (hit(bar.getBoundingClientRect(), tr) ? 100 : 0) + (hit(bar.getBoundingClientRect(), fr) ? 100 : 0); };
+  const below = at('below'), above = at('above'); if (below <= above) at('below'); }
 /** Selecting a field is instant: only CSS classes change (text fields open their edit box). */
 function selField(id) { const prev = S.sel; if (prev === id) return; const pf = prev != null && F(prev), nf = id != null && F(id); S.sel = id;
   if ((pf && isTxt(pf)) || (nf && isTxt(nf))) { const sx = scrollX, sy = scrollY; renderFields(); if (scrollY !== sy || scrollX !== sx) scrollTo(sx, sy); requestAnimationFrame(() => { if (scrollY !== sy || scrollX !== sx) scrollTo(sx, sy); }); return; }   // CI-001: rebuilding the boxes must never move the page under the finger
   document.querySelectorAll('#vNew .f.sel').forEach(x => x.classList.remove('sel'));
   const d = id != null && document.querySelector(`#vNew .f[data-id="${id}"]`); if (d) { d.classList.add('sel'); tabPlace(d); } }
+/** T-018 Duplicate field: a copy keeps the value, Fill-from tag, signer, size, box size, spacing, alignment and margin.
+ *  'here' = same page, next free spot below (else above, else a small offset); a page number or 'all' = same spot on that page / every other page.
+ *  Never a signature, initials, name or date (they are personal marks), never on a signed contract, never an automatic scope (ADF) or notice box
+ *  (a static copy would go stale when the scope or the dates change). Returns the new fields. */
+function dupField(f, where) {
+  if (!f || !isTxt(f)) { toast('Only text fields can be duplicated. Signatures and initials are never copied.'); return []; }
+  if (S.cs) { toast('A signed contract is never written on.'); return []; }
+  if (f.adfSection || f.adfRef || f.notice || f.hicIni) { toast('This box is filled automatically (scope of work or legal notice). A copy would not follow later changes, so it is not copied.'); return []; }
+  const KEEP = ['type', 'signer', 'role', 'review', 'key', 'value', 'fs', 'w', 'h', 'sp', 'pg', 'al', 'pad', 'lg', 'fb', 'ls', 'free', 'nl', 'cont', 'cur'];
+  const make = (page, x, y) => { const c = { id: S.nextF++, page }; KEEP.forEach(k => { if (f[k] !== undefined) c[k] = Array.isArray(f[k]) ? f[k].slice() : f[k]; });
+    c.x = Math.max(0, Math.min(1 - c.w, x)); c.y = Math.max(0, Math.min(1 - c.h, y)); c.value = c.value || ''; c.key = c.key || ''; c.fs = c.fs || 0;
+    if (c.key && S.info[c.key] != null) { let v = S.info[c.key]; if (c.cur) v = String(v).replace(/^(-?)\$\s*/, '$1'); c.value = v; }   // a tagged copy stays in step with Customer information
+    S.fields.push(c); if (c.type === 'para' && c.lg && !c.free && S.pages[page]) { if (S.pages.draw) S.pages.draw(page).then(() => { if (S.fields.includes(c)) { autoLines(c); renderFields(); } }).catch(() => { }); else autoLines(c); }   // follow the printed lines where the copy lands (court R1 item 3: a page not drawn yet is drawn first, so its lines are measured, never lost)
+    return c; };
+  const out = [];
+  if (where === 'here') { const gap = 0.006, free = y => !S.fields.some(o => o.page === f.page && o.x < f.x + f.w && f.x < o.x + o.w && o.y < y + f.h && y < o.y + o.h);
+    const cands = []; for (let k = 1; k < 60; k++) [f.y + k * (f.h + gap), f.y - k * (f.h + gap)].forEach(y => { if (y >= 0 && y + f.h <= 1) cands.push(y); });   // court R1: the nearest free spot, never on top of another field
+    const y = cands.find(free); if (y == null) { toast('No free space on this page for a copy. Copy it to another page, or make room first.'); return []; }
+    out.push(make(f.page, f.x, y)); }
+  else { const pages = where === 'all' ? S.pages.map((_, i) => i).filter(i => i !== f.page) : [where];
+    pages.forEach(p => { if (!(p >= 0 && p < S.pages.length) || p === f.page) return;
+      if (S.fields.some(o => o.page === p && isTxt(o) && Math.abs(o.x - f.x) < 0.004 && Math.abs(o.y - f.y) < 0.004 && (o.key || '') === (f.key || '') && (o.value || '') === (f.value || ''))) return;   // already there: never stack two copies
+      out.push(make(p, f.x, f.y)); }); }
+  if (!out.length) { toast('Already on that page.'); renderFields(); return out; }
+  S.sel = out[0].id; renderFields();
+  if (where !== 'here') { const d = document.querySelector(`#vNew .f[data-id="${out[0].id}"]`); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'center' }); }
+  toast(out.length > 1 ? `Copied to ${out.length} pages.` : where === 'here' ? 'Duplicated. Drag the copy where it belongs.' : `Copied to page ${out[0].page + 1}.`);
+  return out;
+}
 /** Text editing box + small settings bar for the selected text field. */
 function editBox(f, d, pg) {
   const ta = document.createElement(f.type === 'para' ? 'textarea' : 'input'); ta.value = f.value || ''; ta.placeholder = f.type === 'para' ? 'Paste or type the full text here' : 'Type to fill now, or leave empty for the signer';
@@ -1649,11 +1689,9 @@ function editBox(f, d, pg) {
     <select data-o="pg" aria-label="Space between paragraphs">${[['', 'Paragraph gap: auto'], ['0', 'No gap'], ['0.5', 'Half line'], ['1', 'Full line']].map(([v, t]) => `<option value="${v}" ${String(f.pg ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <select data-o="al" aria-label="Alignment">${[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, t]) => `<option value="${v}" ${(f.al || 'left') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <select data-o="pad" aria-label="Inner margin">${[['', 'Margin: 2 pt'], ['0', 'Margin: none'], ['4', 'Margin: 4 pt'], ['8', 'Margin: 8 pt']].map(([v, t]) => `<option value="${v}" ${String(f.pad ?? '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
-    ${f._over ? '<span class="warn">Text does not fit</span>' : ''}${!f._over && f._small ? '<span class="warn">Printed at ' + f._small + ' pt — too small</span>' : ''}${f.type === 'para' && MOB.phone() ? '<button class="btn sm" data-o="full">⤢ Full screen</button>' : ''}<button class="btn sm pri" data-o="done">Done</button>`;
+    ${f._over ? '<span class="warn">Text does not fit</span>' : ''}${!f._over && f._small ? '<span class="warn">Printed at ' + f._small + ' pt — too small</span>' : ''}${f.type === 'para' && MOB.phone() ? '<button class="btn sm" data-o="full">⤢ Full screen</button>' : ''}${S.cs || f.adfSection || f.adfRef || f.notice || f.hicIni ? '' : `<select data-o="dupTo" aria-label="Duplicate field" title="Duplicate this field: same text, size, style and alignment"${MOB.phone() ? '' : ' style="width:46px"'}><option value="">${MOB.phone() ? '⧉ Duplicate…' : '⧉'}</option><option value="here">Duplicate here</option>${S.pages.length > 1 ? S.pages.map((_, i) => i === f.page ? '' : `<option value="${i}">Copy to page ${i + 1}</option>`).join('') + '<option value="all">Copy to every other page</option>' : ''}</select>`}<button class="btn sm pri" data-o="done">Done</button>`;
   d.parentNode.append(bar);
-  if (getComputedStyle(bar).position !== 'fixed') { const below = overlapCount(bar, d.parentNode, d);
-    Object.assign(bar.style, { top: '', bottom: ((1 - f.y) * 100) + '%', marginTop: '0', marginBottom: '8px' }); const above = overlapCount(bar, d.parentNode, d);
-    if (below <= above) Object.assign(bar.style, { bottom: '', top: ((f.y + f.h) * 100) + '%', marginTop: '8px', marginBottom: '0' }); }
+  // desktop placement (above/below, kept on the page, clear of the field's own tab) is done by fxPlace() once the tab is placed (T-020)
   bar.addEventListener('pointerdown', e => e.stopPropagation());
   bar.onchange = e => { const o = e.target.dataset.o;
     if (o === 'fs') f.fs = +e.target.value;
@@ -1663,6 +1701,7 @@ function editBox(f, d, pg) {
     if (o === 'pg') { if (e.target.value === '') delete f.pg; else f.pg = +e.target.value; }
     if (o === 'al') f.al = e.target.value === 'left' ? '' : e.target.value;
     if (o === 'pad') { if (e.target.value === '') delete f.pad; else f.pad = +e.target.value; }
+    if (o === 'dupTo') { const v = e.target.value; if (v === '') return; dupField(f, v === 'here' || v === 'all' ? v : +v); return; }
     if (o === 'key') { let k = e.target.value; if (k === '__c') { k = (prompt('Name this information (e.g. Unit Number)') || '').trim(); } f.key = k; if (k && S.info[k] != null) f.value = S.info[k]; renderInfo(); }
     renderFields(); };
   bar.onclick = async e => { const o = e.target.dataset.o;
@@ -1774,7 +1813,7 @@ async function cookLeadOnly(text, imgs) {
   for (const x in map) if (a[x]) o[map[x]] = a[x];
   if (a.scope && String(a.scope).trim() && !S.info['Project Description']) o['Project Description'] = String(a.scope).trim();
   if (/id card/.test(kind)) notes.push('The address was read from an ID card. Make sure it is the address of the job.');
-  if (a.companyMentioned && $('#company').value && !a.companyMentioned.toLowerCase().includes($('#company').value.toLowerCase().split(' ')[0])) notes.push(`The material mentions "${a.companyMentioned}", but you are sending as ${$('#company').value}. The sender was not changed.`);
+  if (a.companyMentioned && $('#company').value && coMismatch(a.companyMentioned, $('#company').value)) notes.push(`The material mentions "${a.companyMentioned}", but you are sending as ${$('#company').value}. The sender was not changed.`);
   if (a.uncertain && a.uncertain.length) notes.push('Please double-check: ' + a.uncertain.join(', ') + '.');
   const n = fillInfo(o); if (!n) return false;   // nothing found → let the full Cook try
   const miss = ['Full Name', 'Email', 'Property Address'].filter(k => !S.info[k]);
@@ -1933,6 +1972,34 @@ const SV = (() => {
   }
   return { html, wire, take, e164, pretty, auto };
 })();
+/** T-013: does the company the material names differ from the company it is sent as? Warns only; nothing is blocked or changed.
+ *  - "X dba Y": Y (the trade name) gets every check. X (the legal owner) warns when it names another company of ours in full; when the sender's
+ *    legal name is saved in its profile, X must also be part of it ("Goresh Inc" of "Goresh Inc dba Prestige Remodeling").
+ *  - Another company of ours named in full, or by a word that is its own and not the sender's (Prestige, Target), warns — also next to our own name.
+ *  - Trade words (inc, llc, home, remodeling, group…) and numbers (license) do not identify the sender; a name made only of them warns unless every
+ *    word of it is in the sender's own names. Known residual: an unknown name next to our own ("Prestige Remodeling, ABC Builders") stays silent. */
+const CO_GENERIC = new Set('inc incorporated llc corp corporation co company companies ltd lp the and of dba doing business as home homes remodeling remodel remodelers construction builders building builder contractor contractors contracting group services service general improvement improvements renovation renovations design ca california usa'.split(' '));
+function coMismatch(mentioned, co) {
+  const n = v => ' ' + String(v || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  let m = n(mentioned), owner = ''; if (!m.trim() || !co) return false;
+  const parts = m.split(/ (?:dba|d b a|doing business as) /); if (parts.length > 1 && parts[parts.length - 1].trim()) { m = ' ' + parts.pop().trim() + ' '; owner = ' ' + parts.join(' ').trim() + ' '; }
+  const prof = (typeof PROF !== 'undefined' && PROF) || {}, all = [...new Set([...(typeof COS !== 'undefined' && COS || []), ...Object.keys(prof), co])];
+  const names = c => [c, (prof[c] || {}).legalName].filter(v => n(v).trim()), words = v => n(v).trim().split(' ').filter(t => t && !CO_GENERIC.has(t) && !/^\d+$/.test(t));
+  const mine = new Set(names(co).flatMap(words)), mineAll = new Set(names(co).flatMap(v => n(v).trim().split(' '))), others = all.filter(c => c !== co);
+  const fullOther = t => others.some(c => names(c).some(o => t.includes(n(o)) && !names(co).some(x => n(x).includes(n(o)))));
+  const wordOther = t => { const w = new Set(words(t)); return others.some(c => names(c).flatMap(words).some(x => w.has(x) && !mine.has(x))); };
+  if (owner.trim()) {   // the legal owner in a dba form
+    if (fullOther(owner)) return true;
+    const legal = n((prof[co] || {}).legalName); if (legal.trim() && legal.trim() !== n(co).trim() && !legal.includes(owner) && wordOther(owner)) return true;
+  }
+  if (fullOther(m) || wordOther(m)) return true;
+  const said = words(m);
+  if (!said.length) return !n(m).trim().split(' ').every(t => mineAll.has(t) || /^\d+$/.test(t));   // only trade words: ours only if all are in our names
+  const theirs = new Set(others.flatMap(c => names(c).flatMap(words))), hits = said.filter(t => mine.has(t));
+  if (!hits.length) return true;   // an unknown name (nothing of ours in it)
+  if (hits.some(t => !theirs.has(t))) return false;   // a word only we use (Prestige)
+  return !n(m).trim().split(' ').every(t => mineAll.has(t) || /^\d+$/.test(t));   // only a word we share with another of ours ("Goresh"): ours only if every word is
+}
 const SMS = { ready: false, other: (t, co) => (COS || []).find(c => c !== co && new RegExp('\\b' + c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(t)) || '' };
 /** One tap on a phone: opens the phone's own Messages app with the text and link filled in (works without any SMS account). */
 function smsHref(phone, body) { const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); return 'sms:' + encodeURIComponent(SV.e164(phone) || phone) + (ios ? '&' : '?') + 'body=' + encodeURIComponent(body); }
@@ -2465,7 +2532,7 @@ async function useTpls(ids, edit, extra) {
     const parts = [];
     // download the selected templates at the same time (not one after another)
     (await Promise.all(ids.map(id => getTpl(id)))).forEach(t => parts.push({ name: t.name, bytes: t.bytes.slice(), fields: t.fields }));
-    for (const x of (extra || [])) parts.push({ name: x.name, bytes: x.bytes, fields: [] });
+    for (const x of (extra || [])) parts.push({ name: x.name, bytes: x.bytes, fields: [], upload: true });   // upload: its name is a file name, not a curated template name (T-014)
     // documents that were never set up get their fields placed automatically, each on its own
     if (parts.length > 1 || !edit) await Promise.all(parts.filter(p => !p.fields || !p.fields.length).map(async p => { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }));
     const keepInfo = S.info, keepS = S.signers[0]; reset(); S.info = keepInfo; if (keepS && (keepS.name || keepS.email)) S.signers[0] = keepS; renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
@@ -3164,7 +3231,7 @@ function cookShow(x, w, company, docType) {
   const warn = [];
   if (/estimate/i.test(x.sourceType)) warn.push('The original is an <b>estimate</b>, not a contract. Approve using it as a contract below.');
   if (x.signed) warn.push('The original is already <b>signed</b>. This becomes a new document that needs new signatures. Signatures are never copied.');
-  if (x.companyMentioned && !String(x.companyMentioned).toLowerCase().includes(company.toLowerCase().split(' ')[0])) warn.push(`The original mentions <b>${esc(x.companyMentioned)}</b>, but you are preparing it as <b>${esc(company)}</b>.`);
+  if (x.companyMentioned && coMismatch(x.companyMentioned, company)) warn.push(`The original mentions <b>${esc(x.companyMentioned)}</b>, but you are preparing it as <b>${esc(company)}</b>.`);
   (x.missingSources || []).forEach(m => warn.push('Missing page: <b>' + esc(m) + '</b> was not uploaded. Its content is not in this scope.'));
   (x.skippedPages || []).forEach(sp => warn.push('Page ' + esc(sp.page) + ' was <b>not read</b> (' + esc(sp.why) + '). Its content is not in this scope.'));
   if ((x.duplicatePages || []).length) warn.push('The same picture was uploaded more than once: ' + x.duplicatePages.map(d => 'page ' + esc(d[1]) + ' repeats page ' + esc(d[0])).join(', ') + '. Check that no work item is counted twice.');
@@ -3343,27 +3410,40 @@ const DOCT = [
   [/addend/i, 'Rental Addendum', 'for Signature', 'Here is the Rental Addendum{for}. Please review it and sign when you\'re ready.'],
   [/lease|rental/i, 'Lease Agreement', 'for Signature', 'Your Lease Agreement{for} is ready. Please review it and sign when you\'re ready.'],
   [/home\s*improvement|contract|agreement/i, 'Home Improvement Contract', '', 'Your Home Improvement Contract{for} is ready for your review. Please read it over and sign when you\'re ready.']];
+// supporting forms that travel with a contract are not the main document (a Notice of Cancellation is not a Cancellation Agreement)
+const SUPPORT = /notice of cancellation|right to cancel|arbitration|acknowledg|senior citizen|authorization|autopay|utility/i;
 const docTypeOf = t => { for (const d of DOCT) if (d[0].test(t || '')) return d; return null; };
 /** What the documents really are: the names of the parts, then what the fields inside say. */
 function docsInfo() {
   const names = (S.parts && S.parts.length ? S.parts.map(p => p.name) : [S.name || '']).filter(Boolean);
   const keys = S.fields.map(f => f.key || '').join(' ');
-  // supporting forms that travel with a contract are not the main document (a Notice of Cancellation is not a Cancellation Agreement)
-  const types = []; names.filter(n => !/notice of cancellation|arbitration|acknowledg|senior citizen|authorization|autopay|utility/i.test(n) || names.length === 1).forEach(n => { const d = docTypeOf(n); if (d && !types.includes(d)) types.push(d); });
+  const types = []; names.filter(n => !SUPPORT.test(n) || names.length === 1).forEach(n => { const d = docTypeOf(n); if (d && !types.includes(d)) types.push(d); });
   if (!types.length && /Change Order Amount|Revised Contract/.test(keys)) types.push(DOCT[0]);
   return types;
 }
+/** T-014: every document the customer will sign, in package order, by its customer-facing name (main documents by their type,
+ *  supporting forms and untyped parts by their own name without a file extension or an internal "(owner 65+)"-style suffix). */
+function docList() {
+  const parts = (S.parts && S.parts.length ? S.parts : [{ name: S.name || '' }]).filter(p => p.name), out = []; let extra = 0;
+  parts.forEach(p => { const n = String(p.name), own = n.replace(/\.pdf$/i, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const d = parts.length === 1 || !SUPPORT.test(n) ? docTypeOf(n) : null;
+    // an uploaded file named like a camera/scanner file ("IMG_4471") is never shown to the customer by that name
+    if (p.upload && !d && !/[a-z]{3,}\s+[a-z]{3,}/i.test(own)) { extra++; out.push('Additional document' + (extra > 1 ? ' ' + extra : '')); return; }
+    // a different document whose name only shares a type word ("Insurance Agreement" next to the HIC) keeps its own name
+    const l = d && !out.includes(d[1]) ? d[1] : own; if (l && !out.includes(l)) out.push(l); });
+  return out;
+}
 function autoMsg() {
   const co = $('#company').value || 'our team', addr = (S.info['Property Address'] || '').trim(), fr = addr ? ' for ' + addr : '';
-  const types = S.bytes ? docsInfo() : [], tt = docTypeOf($('#title').value);
+  const types = S.bytes ? docsInfo() : [], tt = docTypeOf($('#title').value), all = S.bytes && S.parts && S.parts.length > 1 ? docList() : [];
   let body = '', subj = '';
   if (!S.bytes) { body = ''; subj = ''; }
-  else if (types.length > 1) { const list = types.map(d => d[1]); body = `We've prepared your documents${fr}: ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}. Please review each one and sign when you're ready.`; subj = `${co} — Documents for Your Signature`; }
+  else if (types.length > 1 || all.length > 1) { const list = all.length > 1 ? all : types.map(d => d[1]); body = `We've prepared your documents${fr}: ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}. Please review each one and sign when you're ready.`; subj = `${co} — Documents for Your Signature`; }
   else { const d = types[0] || tt; body = d ? d[3].replace('{for}', fr) : `Your documents${fr} are ready for your review. Please read them over and sign when you're ready.`; subj = d ? `${co} — ${d[1]}${d[2] ? ' ' + d[2] : ''}` : `${co} — Documents for Your Signature`; }
   if (body) body += ` If you have any questions, just reply to this email and we'll be happy to help.\n\nThank you,\n${co}`;
   if (!MSG.dirty) $('#msg').value = body; if (!MSG.sdirty) $('#subj').value = subj; $('#subjShow').textContent = $('#subj').value || '—';
   // title says one thing, the documents another
-  const w = tt && types.length === 1 && types[0] !== tt && !(tt[1] === 'Home Improvement Contract') ? `The title says “${tt[1]}”, but the document looks like a ${types[0][1]}. Check the title before sending.` : '';
+  const w = tt && types.length === 1 && all.length < 2 && types[0] !== tt && !(tt[1] === 'Home Improvement Contract') ? `The title says “${tt[1]}”, but the document looks like a ${types[0][1]}. Check the title before sending.` : '';
   $('#msgWarn').textContent = w; $('#msgWarn').hidden = !w;
 }
 const schedMsg = () => { clearTimeout(MSG.t); MSG.t = setTimeout(autoMsg, 250); };
