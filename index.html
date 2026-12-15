@@ -2205,7 +2205,13 @@ function renderProfiles() {
     <h4 style="margin:14px 0 6px">Authorized representatives</h4>
     <p class="muted" style="margin:0 0 8px;font-size:13px">Their saved signature is put on the company side of documents. Only the people you tick may use it, and every use is recorded (sent documents: in the audit trail; printed or downloaded: in the use log).</p>
     ${(p.reps || []).map(r => repRow(r)).join('')}${repRow({ id: '', name: '', title: '', allowed: [] })}
+    <h4 style="margin:14px 0 6px">Sales representatives</h4>
+    <p class="muted" style="margin:0 0 8px;font-size:13px">The salespeople who sell for ${esc(CP.co)} and their CSLB Home Improvement Salesperson (HIS) registration number. Cook Me a Printed Contract offers them under <b>Select Sales Rep</b> and fills the salesperson name and registration on every document of the package.</p>
+    <div id="spList">${(p.sales || []).map(r => saleRow(r)).join('')}${saleRow({ id: '', name: '', reg: '' })}</div>
     <details class="ckD"><summary>Use log of saved signatures</summary><div id="cpLog" class="muted" style="font-size:13px">Open to load…</div></details>`;
+}
+function saleRow(r) {
+  return `<div class="srow" data-sale="${esc(r.id)}" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto${r.id ? ' auto' : ''}"><input class="inp" data-sf="name" value="${esc(r.name)}" placeholder="${r.id ? 'Full name' : 'New sales rep — full name'}" aria-label="Sales rep full name"><input class="inp" data-sf="reg" value="${esc(r.reg || '')}" placeholder="HIS registration no." aria-label="HIS registration number">${r.id ? '<button class="btn sm" data-sdel>Delete</button>' : ''}<button class="btn sm${r.id ? '' : ' pri'}" data-ssave>${r.id ? 'Save' : 'Add'}</button></div>`;
 }
 function repRow(r) {
   const img = (d, w) => d ? `<img src="${d}" style="height:${w}px;max-width:200px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px">` : '<span class="muted" style="font-size:13px">none</span>';
@@ -2220,6 +2226,9 @@ $('#cpBody').addEventListener('click', async e => {
   const t = e.target;
   if (t.id === 'cpSave') { const o = {}; $$('#cpBody [data-cp]').forEach(i => o[i.dataset.cp] = i.value); try { PROF[CP.co] = await run('coProfileSave', KEY, CP.co, o); toast('Company details saved.'); renderProfiles(); } catch (err) { toast(err.message); } return; }
   if (t.closest('details') && t.tagName === 'SUMMARY') { try { const l = await run('repUseLog', KEY); $('#cpLog').innerHTML = l.length ? l.map(x => `<div>${esc(fmt(x.t))} · <b>${esc(x.by)}</b> ${esc(x.action)} “${esc(x.doc)}” with ${esc(x.rep)}'s signature (${esc(x.company)})</div>`).join('') : 'No printed or downloaded uses yet.'; } catch (err) { $('#cpLog').textContent = err.message; } return; }
+  const srow = t.closest('[data-sale]');
+  if (srow && t.dataset.ssave !== undefined) { try { PROF[CP.co] = await run('salesSave', KEY, CP.co, { id: srow.dataset.sale, name: srow.querySelector('[data-sf=name]').value, reg: srow.querySelector('[data-sf=reg]').value }); DC.set('prof', PROF); toast('Sales rep saved.'); renderProfiles(); } catch (err) { toast(err.message); } return; }
+  if (srow && t.dataset.sdel !== undefined) { if (!confirm('Remove this sales rep from the directory? Documents already prepared keep what they say.')) return; try { PROF[CP.co] = await run('salesDelete', KEY, CP.co, srow.dataset.sale); DC.set('prof', PROF); renderProfiles(); } catch (err) { toast(err.message); } return; }
   const row = t.closest('[data-rep]'); if (!row) return;
   const rec = () => ({ id: row.dataset.rep, name: row.querySelector('[data-rf=name]').value, title: row.querySelector('[data-rf=title]').value, allowed: [...row.querySelectorAll('[data-al]')].filter(c => c.checked).map(c => c.dataset.al), ...(row._img || {}) });
   if (t.dataset.adopt) { const name = row.querySelector('[data-rf=name]').value.trim(); if (!name) { toast('Enter the full name first.'); return; }
@@ -3204,6 +3213,28 @@ function finOf(x) { const t = String(x.finance || ''), money = v => v == null ||
     monthly: money(x.monthlyPayment) || g(/(\$\s*\d[\d,]*(?:\.\d\d)?|\b\d[\d,]*\.\d\d)\s*(?:\/\s*mo(?:nth)?\b|per\s+month|a\s+month|monthly)/i) || g(/monthly\s+payment\s*(?:of)?\s*[:\-]?\s*(\$?\s*\d[\d,]*(?:\.\d\d)?)/i) }; }
 const CK_FIELDS = ['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', 'Additional Signer'];
 const CK_UMAP = { price: 'Contract Amount', downPayment: 'Down Payment', finance: 'Finance Charge', contractDate: 'Contract Date', startDate: 'Start Date', completionDate: 'Completion Date' };
+/* T-016: sales rep directory (Team → Company profile). Deterministic: a name read from the original that is in the directory gets the
+   directory's registration when the original has none; a different registration is never replaced silently — it is shown as a choice. */
+const salesNorm = v => String(v || '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();   // court: any script, accents folded
+const salesOf = co => ((PROF[co] || {}).sales || []).filter(r => r && r.name);
+function salesFind(list, name) { const n = salesNorm(name); if (!n) return null; const tk = n.split(' ').sort().join(' ');
+  return list.find(r => salesNorm(r.name) === n) || list.find(r => salesNorm(r.name).split(' ').sort().join(' ') === tk) || null; }
+function repMatch(vals, unc, list) {
+  if (!list.length) return null; const name = String(vals['Salesperson Name'] || '').trim(); if (!name) return null;
+  const r = salesFind(list, name);
+  if (!r) { if (!unc['Salesperson Name']) unc['Salesperson Name'] = { value: name, why: 'not in the sales rep directory — check the name or pick from Select Sales Rep' }; return null; }
+  const un = unc['Salesperson Name'], other = un && !un.missing ? [un.value, ...(un.alternatives || [])].map(v => salesFind(list, v)).find(q => q && q.id !== r.id) : null;
+  if (other) { un.why = 'AI was not sure: the original may say ' + other.name + ' (also in the directory) — check before using ' + r.name; return r; }   // court #1: never confirm an unsure reading silently
+  if (un && !un.missing) delete unc['Salesperson Name'];   // the directory confirms the name
+  vals['Salesperson Name'] = r.name;
+  const have = String(vals['Salesperson Registration'] || '').replace(/\s+/g, '');
+  const ur = unc['Salesperson Registration'], aiReg = ur && !ur.missing ? [ur.value, ...(ur.alternatives || [])].filter(v => v && String(v).replace(/\s+/g, '').toLowerCase() !== r.reg.toLowerCase()) : [];
+  if (!have && r.reg && aiReg.length) { vals['Salesperson Registration'] = r.reg; unc['Salesperson Registration'] = { value: r.reg, alternatives: aiReg, why: 'from the sales rep directory; the AI read ' + aiReg.join(' / ') + ' on the original' }; }   // court #1
+  else if (!have && r.reg) { vals['Salesperson Registration'] = r.reg; delete unc['Salesperson Registration']; }
+  else if (have && r.reg && have.toLowerCase() !== r.reg.toLowerCase()) unc['Salesperson Registration'] = { value: have, alternatives: [r.reg], why: 'the original says ' + have + ', the sales rep directory says ' + r.reg };
+  else if (!have && !r.reg) unc['Salesperson Registration'] = { missing: true, why: r.name + ' has no registration number in the directory' };
+  return r;
+}
 function cookShow(x, w, company, docType) {
   x.customer = Object.fromEntries(Object.entries(x.customer || {}).map(([k, v]) => [k, ckClean(v)])); w.text = ckDescClean(w.text);
   CK.x = x; CK.w = w; CK.company = company; CK.docType = docType;
@@ -3220,6 +3251,7 @@ function cookShow(x, w, company, docType) {
   if (!sched.length && !unc['Payment 1 Work']) unc['Payment 1 Work'] = { missing: true, why: 'the original has no payment schedule — ask the salesperson; it is never made up' };
   if (!String(vals['Owner Age'] || '').trim() && !unc['Owner Age']) unc['Owner Age'] = { missing: true, why: 'decides the 3- or 5-day right to cancel' };
   const showFin = x.financed === true || FIN_KEYS.some(k => vals[k]);
+  const sales = salesOf(company); repMatch(vals, unc, sales); CK.repOrig = [vals['Salesperson Name'] || '', vals['Salesperson Registration'] || ''];
   if (!vals['Salesperson Name'] && !unc['Salesperson Name']) unc['Salesperson Name'] = { missing: true };
   if (x.financed === true) FIN_KEYS.forEach(k => { if (!String(vals[k] || '').trim() && !unc[k]) unc[k] = { missing: true }; });
   // missing key values are pointed out the same way (fill them in, or confirm they stay empty)
@@ -3250,7 +3282,7 @@ function cookShow(x, w, company, docType) {
     <h3>Price, payments and dates</h3><div class="info">${['Contract Amount', 'Down Payment', 'Finance Charge', 'Contract Date', 'Start Date', 'Completion Date'].map(fld).join('')}</div>
     <h3>Schedule of progress payments</h3><div class="info">${Array.from({ length: PAY }, (_, i) => ['Payment ' + (i + 1) + ' Amount', 'Payment ' + (i + 1) + ' Work', 'Payment ' + (i + 1) + ' Date']).flat().map(fld).join('')}</div>
     <h3>Owner</h3><div class="info">${['Owner Age', 'Signed On Paper'].map(fld).join('')}</div>
-    <h3>Salesperson</h3><div class="info">${['Salesperson Name', 'Salesperson Registration'].map(fld).join('')}</div>
+    <h3>Salesperson</h3>${sales.length ? `<label class="fl" style="max-width:420px">Select Sales Rep<select class="inp" id="ckRep"><option value="">— from the original —</option>${sales.map(r => `<option value="${esc(r.id)}"${salesNorm(r.name) && salesNorm(r.name) === salesNorm(vals['Salesperson Name']) ? ' selected' : ''}>${esc(r.name)}${r.reg ? ' · HIS ' + esc(r.reg) : ' · no registration on file'}</option>`).join('')}</select></label>` : ''}<div class="info">${['Salesperson Name', 'Salesperson Registration'].map(fld).join('')}</div>
     ${showFin ? `<h3>Financing</h3><div class="info">${FIN_KEYS.map(fld).join('')}</div>` : ''}
     <h3>Scope of work <span class="muted" style="font-weight:400;font-size:13px">— printed on the contract as you see it; edit freely</span></h3>
     ${itemUnc.map((u, i) => `<div class="ckU ckNote" data-uw="item${i}" style="display:block;margin-bottom:4px">AI suggestion for ${esc(u.field)}: read as “${esc(u.value || '')}”${(u.alternatives || []).length ? ' — could be ' + esc(u.alternatives.join(' / ')) : ''}. Edit the scope below if needed. <button type="button" class="src" data-keep="item${i}">✓ OK</button></div>`).join('')}
@@ -3325,6 +3357,8 @@ $('#ckOut').addEventListener('change', e => {
   if (e.target.dataset.conf) e.target.closest('[data-uw]').classList.toggle('ok', e.target.checked);
   $('#ckErr').textContent = '';
 });
+$('#ckOut').addEventListener('change', e => { if (e.target.id !== 'ckRep') return; const r = salesOf(CK.company || $("#company").value).find(q => q.id === e.target.value), o = CK.repOrig || ['', ''];   // court #4: "from the original" puts back what was read
+  [['Salesperson Name', r ? r.name : o[0]], ['Salesperson Registration', r ? r.reg || '' : o[1]]].forEach(([k, v]) => { const i = $(`#ckOut [data-ck="${k}"]`); if (!i) return; i.value = v; const w = i.closest('[data-uw]'); if (w && w.dataset.uw) w.classList.toggle('ok', !!r); }); });
 $('#ckOut').addEventListener('input', e => { const w = e.target.dataset.ck && e.target.closest('[data-uw]'); if (w && w.dataset.uw) w.classList.add('ok'); });
 $('#ckOut').addEventListener('click', async e => {
   const j = e.target.closest('[data-jump]'); if (j) { const [f, t] = j.dataset.jump.split('|'); medJump(+f, t); return; }
