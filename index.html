@@ -1408,7 +1408,9 @@ async function autoDetect(bytes, onPage) {
       else if (f.type === 'date' || f.type === 'date?') { w = Math.max(Math.min(tw, 130), 80); h = 18; top = base - 14; }
       else { w = Math.max(tw, 60); h = 18; top = base - 14; }
       x0 = Math.max(4, Math.min(W - w - 4, x0)); top = Math.max(2, Math.min(H - h - 2, top));
-      if (fields.some(o => Math.abs(o.y - top) < 10 && x0 < o.x + o.w && o.x < x0 + w)) return;
+      // live check 2026-12-14: the text rules and the AI page reading found the same blank with different heights (28 vs 40 pt), the tops
+      // differed by 12 > 10 and the customer's signature was printed twice. The same blank = same printed line (baseline) + overlapping columns.
+      if (fields.some(o => (Math.abs(o.y - top) < 10 || Math.abs((o.base != null ? o.base : o.y + o.h) - base) < 8) && x0 < o.x + o.w && o.x < x0 + w)) return;
       fields.push({ page: pn - 1, type: f.type || 'text', signer: 0, x: x0, y: top, w, h, key: f.key || '', base, cur: !!f.cur, role: f.role || '' }); };
     // printed (drawn) lines: render the page and look for dark horizontal runs
     const SC = 2, cv = document.createElement('canvas'); cv.width = Math.ceil(W * SC); cv.height = Math.ceil(H * SC);
@@ -1529,7 +1531,7 @@ async function autoDetect(bytes, onPage) {
   if (AI.on && unknown.length) { try { const r = await run('aiFields', KEY, unknown.map(u => ({ label: u.label, context: u.context })));
     (r.fields || []).forEach(a => { const u = unknown[a.i]; if (!u || !a.type || a.type === 'skip') return; if (a.type === 'ini' && !/initial/i.test(u.label + ' ' + u.context)) return; const type = a.type === 'date' ? 'date' : a.type === 'sig' ? 'sig' : a.type === 'ini' ? 'ini' : 'text';
       const w = type === 'sig' ? Math.min(Math.max(u.x1 - u.x0, 120), 230) : type === 'ini' ? 64 : Math.max(u.x1 - u.x0, 60), h = type === 'sig' ? 34 : type === 'ini' ? 30 : 18, top = u.base - h + (type === 'text' || type === 'date' ? 4 : 4);
-      if (out.some(o => o.page === u.page && Math.abs(o.y * u.H - top) < 10 && u.x0 < (o.x + o.w) * u.W && o.x * u.W < u.x0 + w)) return;
+      if (out.some(o => o.page === u.page && (Math.abs(o.y * u.H - top) < 10 || Math.abs((o.y + o.h) * u.H - (top + h)) < 8) && u.x0 < (o.x + o.w) * u.W && o.x * u.W < u.x0 + w)) return;
       out.push({ page: u.page, type, signer: 0, role: type === 'text' ? '' : ({ customer: 'customer', additional: 'additional', contractor: 'company', company: 'company' }[a.signer] || 'review'), x: u.x0 / u.W, y: top / u.H, w: w / u.W, h: h / u.H, value: '', fs: 0, key: type === 'text' ? (/^(Contract Amount)?$/.test(a.key || '') && /receipt|payment/i.test(u.context) ? 'Payments Received' : (a.key || '')) : '', ai: true }); }); } catch (e) { } }
   return out;
 }
