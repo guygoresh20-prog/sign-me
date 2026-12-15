@@ -17,6 +17,7 @@
 .code{font-size:26px!important;letter-spacing:8px;text-align:center}
 .banner{width:min(900px,100%);background:#e3f4f4;color:var(--accd);border-radius:10px;padding:12px 16px;font-size:14px}
 .prog{font-size:14px;color:var(--mute)}
+#redoBtn{white-space:nowrap}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spn .7s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes spn{to{transform:rotate(360deg)}}.muted{color:#64748b}
 /* T-008: how the signer's typed text will print (shown under the box while typing) */
 .fitw{position:absolute;left:0;top:100%;margin-top:3px;z-index:6;width:max-content;max-width:min(260px,80vw);background:#b42318;color:#fff;font:600 12px/1.3 system-ui,sans-serif;padding:3px 7px;border-radius:5px;pointer-events:none;white-space:normal}
@@ -42,12 +43,18 @@
     <div class="brand"><i></i><span id="co"></span></div>
     <div class="grow"></div>
     <span class="prog" id="prog"></span>
+    <button class="btn" id="redoBtn" hidden>✎ Redo signature</button>
     <button class="btn pri" id="finishBtn" hidden>Finish</button>
   </div>
 </header>
 <div id="guide" role="region" aria-label="Signing steps"><small id="gTxt"></small><button class="btn pri" id="gBtn"></button></div>
 <main id="main"><div class="card"><p>Loading…</p></div></main>
 
+<div class="mask" id="redoM"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="rdT">
+  <h2 id="rdT">Change your signature</h2>
+  <p class="sub" id="rdSub">A new one replaces the old one in every place you signed. Nothing is sent until you press Finish.</p>
+  <div class="acts" style="flex-wrap:wrap"><button class="btn pri" id="rdSig">Redo signature</button><button class="btn pri" id="rdIni">Redo initials</button><button class="btn" id="rdOff">Remove from this place</button><button class="btn" id="rdNo">Cancel</button></div>
+</div></div>
 <div class="mask" id="finM"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="fnT">
   <h2 id="fnT">Finish signing</h2>
   <p class="sub">Your signature will be applied to the document and recorded with the time and this device.</p>
@@ -625,6 +632,7 @@ async function withSess(fn, ...args) {
     saveProg(); start(); throw new Error('For your security, please confirm the code again. Your signatures on this page are kept.'); }
 }
 function render() {
+  if (SUBMITTED) return;   // after Finish the page shows the receipt; nothing is drawn or saved again
   pages.forEach(p => p.ov.innerHTML = '');
   const color = COLORS[D.me % COLORS.length];
   for (const f of D.fields) {
@@ -649,7 +657,7 @@ function render() {
     pg.ov.append(d);
   }
   const need = mine().filter(f => f.type === 'sig' || f.type === 'ini'), done = need.filter(f => f.done).length;
-  $('#prog').textContent = `${done} of ${need.length} signed`; saveProg();
+  $('#prog').textContent = `${done} of ${need.length} signed`; $('#redoBtn').hidden = !(sig || ini) || SUBMITTED; $('#redoBtn').textContent = sig ? '✎ Redo signature' : '✎ Redo initials'; saveProg();
   guide(need, done);
 }
 /** Bottom bar on phones: "Sign here (2 of 3)" -> jumps to the next place and opens it; "Finish" when all are done. */
@@ -668,10 +676,10 @@ main.addEventListener('click', async e => {
   const tk = e.target.closest('[data-tick]'); if (tk) { const f = D.fields.find(x => x.id == tk.closest('.f').dataset.id); if (f && f.signer === D.me) { f.value = f.value === 'X' ? '' : 'X'; render(); } return; }
   if (!e.target.closest('[data-sign]')) return;
   const f = D.fields.find(x => x.id == e.target.closest('.f').dataset.id); if (!f || f.signer !== D.me) return;
-  if (f.done) { f.done = false; render(); return; }
+  if (f.done) { redoMenu(f); return; }
   const have = f.type === 'sig' ? sig : ini;
   if (!have) {
-    const r = await adopt({ name: D.name, kind: f.type }); if (!r) return;
+    const r = await adopt({ name: D.name, kind: f.type }); if (!r || SUBMITTING || SUBMITTED) return;
     if (f.type === 'sig') { sig = r.img; sigMethod = r.method; if (r.method === 'typed' && !ini && mine().some(x => x.type === 'ini')) { ini = await typed(initials(D.name)); iniMethod = 'typed'; } }
     else { ini = r.img; iniMethod = r.method; }
   }
@@ -681,6 +689,26 @@ main.addEventListener('click', async e => {
   else toast('All set — press Finish');
 });
 
+/** Redo (Guy 2026-12-15): before Finish the signer can replace the adopted signature or initials. One image is used for every place,
+    so a new one replaces it everywhere; nothing reaches the server until Finish, and after Finish nothing can change. */
+async function redo(kind) {
+  if (SUBMITTING || SUBMITTED) return;
+  const r = await adopt({ name: D.name, kind }); if (!r || SUBMITTING || SUBMITTED) return;   // Finish pressed while the pad was open: the submitted one stands
+  if (kind === 'sig') { sig = r.img; sigMethod = r.method; } else { ini = r.img; iniMethod = r.method; }
+  render(); const n = mine().filter(x => x.type === kind && x.done).length;
+  toast(kind === 'sig' ? (n > 1 ? `Signature updated in all ${n} places` : 'Signature updated') : (n > 1 ? `Initials updated in all ${n} places` : 'Initials updated'));
+}
+function redoMenu(f) {   // f: the signed place that was tapped (or null from the header button)
+  const hasSig = !!sig && mine().some(x => x.type === 'sig'), hasIni = !!ini && mine().some(x => x.type === 'ini');
+  if (!f && hasSig !== hasIni) { redo(hasSig ? 'sig' : 'ini'); return; }   // only one kind adopted: straight to the pad
+  $('#rdT').textContent = f ? (f.type === 'sig' ? 'Your signature' : 'Your initials') : 'Change your signature';
+  $('#rdSig').hidden = !(f ? f.type === 'sig' : hasSig); $('#rdIni').hidden = !(f ? f.type === 'ini' : hasIni); $('#rdOff').hidden = !f;
+  const close = () => $('#redoM').classList.remove('show');
+  $('#rdSig').onclick = () => { close(); redo('sig'); }; $('#rdIni').onclick = () => { close(); redo('ini'); };
+  $('#rdOff').onclick = () => { close(); f.done = false; render(); }; $('#rdNo').onclick = close;
+  $('#redoM').classList.add('show');
+}
+$('#redoBtn').onclick = () => redoMenu(null);
 async function blockTooLong() {   // T-008: never seal a signer's text that would be cut off or printed outside its box
   let bad = null; try { bad = await tooLong(); } catch (e) { console.warn('fit check failed', e && e.message); return false; }   // a check that cannot run never traps the signer
   if (!bad) return false;
@@ -695,7 +723,7 @@ $('#finishBtn').onclick = async () => {
   $('#finM').classList.add('show');
 };
 $('#finNo').onclick = () => $('#finM').classList.remove('show');
-let SUBMITTING = false;
+let SUBMITTING = false, SUBMITTED = false;
 $('#finGo').onclick = async () => {
   if (!$('#ok').checked) { toast('Please tick the box to agree to sign electronically'); return; }
   if (SUBMITTING) return; SUBMITTING = true;
@@ -708,7 +736,7 @@ $('#finGo').onclick = async () => {
     try { r = await withSess('signerSubmit', payload, UA); } catch (e) { err = e; if (!/connection|answer/i.test(e.message)) break; await new Promise(z => setTimeout(z, 1500 * (tries + 1))); }
   }
   if (!r) { toast(err ? err.message : 'Could not submit. Try again.'); b.disabled = false; b.textContent = 'Sign document'; SUBMITTING = false; return; }
-  clearProg(); $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = ''; document.body.classList.remove('signing');
+  SUBMITTED = true; $('#redoBtn').hidden = true; clearProg(); $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = ''; document.body.classList.remove('signing');
   // what is true right now: this signature is saved. Whether everyone has signed is the server's answer, not a guess.
   card(`<h1>✓ Signature received</h1><p>Your signature on <b>${esc(D.title)}</b> was saved ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>` +
     (r.allDone ? `<p>All required signatures are complete.</p><p id="finSt" class="muted">Preparing your completed copy…</p>` : `<p>Once everyone has signed, the completed document will be emailed to you. You can close this page.</p>`));
