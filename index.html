@@ -2077,6 +2077,20 @@ async function sendCheck(co, keepS, fin) {
         if (Date.UTC(q[0], q[1] - 1, q[2]) > Date.UTC(p[2], p[0] - 1, p[1])) gate.push({ k: 'The ' + dl.noticeKind + '-day right to cancel from the paper signing (' + paperDate() + ') ended at midnight of ' + dl.value + '. The notice will show those dates.', opts: [['', 'Choose…'], ['fill', 'Go back and check the dates']] });   /* court: never send a notice that says the right already expired — if no notice was given on paper the period never started (Civ. Code 1689.7) */ } }
       if ((S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name)) && !S.fields.some(f => f.noticeKind) && !((CK.notice || {}).sections > 0)) info.push('Notice of Cancellation: Sign Me could not read this form\'s sections — check its date, the seller\'s address and the last day to cancel yourself.');
       if ((S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name)) && !S.fields.some(f => f.noticeKind) && (CK.notice || {}).sections > 0) gate.push({ k: 'The Notice of Cancellation has no last-day-to-cancel date. Fill in the owner\'s age and Cook again, or add the date.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); }
+    // T-037 / audit 2026-12-15 (court CASE-025): every Notice of Cancellation page, also in documents prepared by hand (no Cook). Warn, never block.
+    if (!S.cs) { const sc2 = await nocScan(), anyCook = S.fields.some(f => f.noticeKind) || (typeof CK !== 'undefined' && ((CK.notice || {}).sections > 0));
+      const pd = paperDate(), sr = ckSenior(ownerAge()), dn = s => { const p = String(s).split('/').map(Number); return p.length === 3 ? Date.UTC(p[2] < 100 ? 2000 + p[2] : p[2], p[0] - 1, p[1]) : NaN; };
+      if (sc2.wrong) { for (let g = gate.length - 1; g >= 0; g--) if (/^The Notice of Cancellation has no last-day-to-cancel date/.test(gate[g].k)) gate.splice(g, 1);   // one point, not two
+        gate.push({ k: 'Notice of Cancellation: a signer\'s box (date, name, signature or initials) is on the "not later than midnight of ___" line. It would print the signing day there as the last day to cancel, which shortens the customer\'s right. Remove that box' + (pd ? '' : ' — Sign Me fills the last day when the buyer signs (fill in the owner\'s age and Cook)') + '.', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] }); }
+      else if (sc2.pages && !sc2.filled && !anyCook) {
+        if (sc2.unreadable) info.push('Notice of Cancellation: Sign Me cannot read one of its sections (3-day / 5-day). Check yourself that the section that applies (5-day for an owner 65+) has the last day to cancel.');
+        else gate.push({ k: 'The Notice of Cancellation has no last-day-to-cancel date ("not later than midnight of ___" is empty). ' + (pd ? (sr === null ? 'Fill in the owner\'s age (it decides 3 or 5 business days from the paper signing ' + pd + ').' : 'From the paper signing (' + pd + ') it is ' + cancelByFrom(pd, sr ? 5 : 3) + ' (' + (sr ? 5 : 3) + ' business days) — type it on the ' + (sr ? 5 : 3) + '-day section, or fill in the age and Cook.') : 'Fill in the owner\'s age and Cook: Sign Me then fills the last day when the buyer signs (a date typed now would be a guess).'), opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); }
+      sc2.typed.forEach(t => { const v = dn(t.v); if (isNaN(v)) { gate.push({ k: 'Notice of Cancellation: the last day to cancel reads "' + t.v + '" — not a date (MM/DD/YYYY).', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] }); return; }
+        if (!pd) { info.push('Notice of Cancellation: the last day typed (' + t.v + ') cannot be checked — this contract is signed electronically, so the right runs from the e-signing day. Fill in the age and Cook: Sign Me fills it at signing.'); return; } const from = dn(pd); if (v <= from) { gate.push({ k: 'Notice of Cancellation: the last day to cancel (' + t.v + ') is not after the paper signing (' + pd + '). The customer\'s right would end the same day.', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] }); return; }
+        if (sr === null) return; const n = sr ? 5 : 3, legal = cancelByFrom(pd, n);
+        if (t.kind && t.kind !== n) gate.push({ k: 'Notice of Cancellation: a last day to cancel is typed on the ' + t.kind + '-day section, but the owner\'s age (' + ownerAge() + ') needs the ' + n + '-day section.', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] });
+        else if (v < dn(legal)) gate.push({ k: 'Notice of Cancellation: the last day to cancel (' + t.v + ') is earlier than the law allows (' + n + ' business days from ' + pd + ' = ' + legal + '). It shortens the customer\'s right.', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] });
+        else if (v > dn(legal)) info.push('Notice of Cancellation: the last day typed (' + t.v + ') is later than required (' + legal + '). That gives the customer more time — fine, if intended.'); }); }
     if (!sc.length && S.fields.some(f => f.adfRef || f.adfSection)) gate.push({ k: 'The scope of work is empty, but this package has the contract description box and Additional Description Form(s) for it. Fill in the scope of work.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });   // court r2 #1
     { const empty = adfFirsts().filter(f => !String(f.value || '').trim() || f.adfN === 0).length; if (sc.length && empty) gate.push({ k: empty + ' Additional Description Form(s) in the package carry no scope lines (the scope now has fewer lines or sections). Cook again or remove them.' }); }   // court r2 #2
     if (sc.length && S.fields.some(f => f.adfSection || f.adfRef || f.key === 'Project Description')) { const miss = sc.filter(l => !printed.has(nl(l)));
@@ -3147,6 +3161,31 @@ function cancelByFrom(mdY, n) { const p = mdY.split('/').map(Number); let d = ne
 function ownerAge() { return (S.fields.find(f => f.key === 'Owner Age' && String(f.value || '').trim()) || {}).value || S.info['Owner Age'] || (CK && !CK.done && CK.info || {})['Owner Age'] || ''; }
 function ckSenior(a) { const n = (String(a || '').match(/\b\d{1,3}\b/g) || []).map(Number).filter(v => v >= 18 && v <= 120); return n.length ? n.some(v => v >= 65) : null; }
 /** Text rows of one page of the prepared PDF (pdf.js), each with its characters' x positions — shared by the label readers. */
+/** T-037 (court CASE-025): the "not later than midnight of ___" blanks of every Notice of Cancellation page and what sits on them.
+ *  Only a real blank counts (the row ends at the blank, or a "(Date)" caption sits right under it) — not the HIC sentence "prior to midnight of
+ *  the third business day". A box is ON the line when its vertical centre is on it. Sections whose words are not readable text (our real 5-day
+ *  notice) make the page "unreadable": then a date typed elsewhere on the page may be that section's last day, and Sign Me only informs. */
+async function nocScan() {
+  const out = { pages: 0, filled: false, wrong: false, unreadable: false, typed: [] };
+  try { for (let pn = 0; pn < (S.pages || []).length; pn++) { const P = await pageRows(pn); if (!P) continue; const { W, H, rows } = P;
+      if (!/notice\s+of\s+cancell?ation/i.test(rows.map(r => r.t).join(' '))) continue;
+      const cap = r => rows.some(c => c.y > r.y && c.y - r.y < 20 && /\(\s*date\s*\)/i.test(c.t));
+      const mids = rows.filter(r => /midnight\s+of\s*[_.\s]*$/i.test(r.t) || (/midnight\s+of/i.test(r.t) && cap(r))); if (!mids.length) continue; out.pages++;
+      const dates = rows.filter(r => /^\s*DATE\b/.test(r.t) && r.xs[0] < W * 0.2), unread = dates.length > mids.length; if (unread) out.unreadable = true;   // per page (court CASE-025 r2)
+      const cy = f => (f.y + f.h / 2) * H, onRow = (f, r) => cy(f) >= r.y - r.fs - 1 && cy(f) <= r.y + 4;
+      const kindOf = r => { const d0 = dates.filter(d => d.y < r.y).pop(), d1 = d0 && dates.find(d => d.y > d0.y), body = rows.filter(x => d0 && x.y >= d0.y && (!d1 || x.y < d1.y)).map(x => x.t).join(' ');
+        return /five\s+business\s+days|fifth\s+business\s+day/i.test(body) ? 5 : /three\s+business\s+days|third\s+business\s+day/i.test(body) ? 3 : 0; };
+      for (const r of mids) { const m = r.t.search(/midnight\s+of/i), x0 = (r.xs[m] || 0) - 4;
+        const on = S.fields.filter(f => f.page === pn && (f.x + f.w) * W > x0 && onRow(f, r));
+        if (on.some(f => f.auto || f.noticeKind)) out.filled = true;
+        on.filter(f => !f.auto && !f.noticeKind && f.type === 'text' && String(f.value || '').trim()).forEach(f => { out.filled = true; out.typed.push({ v: String(f.value).trim(), kind: kindOf(r) }); });
+        if (on.some(f => !f.auto && !f.noticeKind && /^(date|sig|ini|name)$/.test(f.type))) out.wrong = true; }
+      if (unread) { const k0 = kindOf(mids[0]), other = k0 === 3 ? 5 : k0 === 5 ? 3 : 0;   // the picture section is the other kind (as noticeFields, sample 77)
+        S.fields.filter(f => f.page === pn && f.type === 'text' && /\d{1,2}\/\d{1,2}\/\d{2,4}/.test(String(f.value || '')) && !dates.some(d => Math.abs(cy(f) - d.y) < 14) && !mids.some(r => onRow(f, r)))
+          .forEach(f => { out.filled = true; out.typed.push({ v: String(f.value).trim(), kind: other }); }); } } }
+  catch (e) { console.warn('nocScan', e && e.message); }
+  return out;
+}
 async function pageRows(pn) { const pdf = $('#vNew').__pdf; if (!pdf) return null; const pg = await pdf.getPage(pn + 1), vp = pg.getViewport({ scale: 1 }), W = vp.width, H = vp.height, tc = await pg.getTextContent(), rows = [];
   for (const it of tc.items) { if (!it.str) continue; const y = H - it.transform[5], fs = Math.hypot(it.transform[2], it.transform[3]) || 10; let r = rows.find(r => Math.abs(r.y - y) < Math.max(2.5, fs * 0.35)); if (!r) rows.push(r = { y, fs, items: [] }); r.items.push({ x: it.transform[4], w: it.width, s: it.str, fs }); }
   rows.forEach(r => { r.items.sort((a, b) => a.x - b.x); let t = '', xs = [], end = null;
