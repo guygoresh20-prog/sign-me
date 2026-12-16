@@ -1878,6 +1878,8 @@ $('#vNew').addEventListener('pointerdown', e => {
 
 /* send */
 $('#sendBtn').onclick = async () => {
+  // T-022: never send a half-built package (Cook's documents are still being joined, the scope split onto the ADF, the empty signer removed)
+  if (typeof CK !== 'undefined' && CK.applyP) { if (CK.sendWait) return; CK.sendWait = true; toast('Finishing the documents — sending continues when they are ready…'); try { await CK.applyP; } catch (e) { } finally { CK.sendWait = false; } }   // a second click while waiting does not start a second send
   if (!S.bytes) { toast('Open a PDF first'); return; }
   if (S.integrityP) { const iv = await S.integrityP, bad = (iv || []).filter(x => !x.soft); if (bad.length) { toast('Cannot send: part of the original (logo, company details or text) is missing on ' + bad.map(x => x.doc + ' page ' + x.page).join(', ') + '. ' + integrityFix(bad)); return; } }
   S.sel = null; renderFields();
@@ -3499,6 +3501,9 @@ $('#ckOut').addEventListener('click', async e => {
   $$('#ckOut .ckReq').forEach(l => l.classList.toggle('need', !$('#ckRev').checked));
   if (errs.length) { $('#ckErr').innerHTML = errs.map(t => '• ' + esc(t)).join('<br>'); if (open.length) open[0].closest('[data-uw]').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const info = {}; $$('#ckOut [data-ck]').forEach(i => { if (i.value.trim()) info[i.dataset.ck] = i.value.trim(); }); info['Project Description'] = $('#ckDesc').value.trim(); CK.info = info;
+  // T-022: from here the documents are rebuilt (up to 7 rounds for the ADF split, then signer cleanup and line fitting); Send waits for this to finish
+  let applyDone; CK.applyP = new Promise(r => applyDone = r);
+  try {
   const company = CK.company; $('#cookM').classList.remove('show');
   TPL.co = company; await useTpls(ids); Object.assign(S.info, info); fillInfo(info);
   // the scope must land in a contract description box; when it is too long for the contract's box, the company's ADF carries it
@@ -3542,6 +3547,7 @@ $('#ckOut').addEventListener('click', async e => {
     if (rm) { S.signers.forEach((sg, j) => sg.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields(); note = (note ? note + ' ' : '') + 'One homeowner signs: the empty additional-customer signer was removed.'; } }
   CK.done = { ids, note }; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } LEARN.snap();   // the employee's own corrections are measured from this prepared state
   toast(note || 'Done. Check every page, then send.');
+  } finally { CK.applyP = null; applyDone(); }
 });
 
 
