@@ -1967,6 +1967,7 @@ function histSnap() {
 }
 function histBtns() { $('#undoBtn').disabled = HIST.at <= 0; $('#redoBtn').disabled = HIST.at >= HIST.list.length - 1; $('#mbUndo').disabled = $('#undoBtn').disabled; $('#mbRedo').disabled = $('#redoBtn').disabled; }
 function histGo(d) {
+  if (typeof CK !== 'undefined' && CK.applyP) { toast('Wait a moment — Cook is still preparing the documents.'); return; }   // T-047: Undo/Redo (buttons, Ctrl+Z/Y, phone menu) never rewrites a half-built package
   const n = HIST.at + d; if (n < 0 || n >= HIST.list.length) return; HIST.at = n; HIST.busy = true;
   S.fields = JSON.parse(HIST.list[n]); S.nextF = S.fields.reduce((m, f) => Math.max(m, f.id), 0) + 1; S.sel = null;
   S.fields.forEach(f => { if (f.key && isTxt(f)) S.info[f.key] = f.value || ''; });
@@ -2411,6 +2412,7 @@ async function csClamp() {
   }
 }
 async function startCountersign(id) {
+  if (!(await ckReady(false))) return;   // T-047: opening a countersignature replaces the document; never while Cook is rebuilding the package
   const src = await run('adminCountersignSource', KEY, id);
   view('new'); reset();
   const co = $('#company'); if (co && COS.includes(src.company)) co.value = src.company;
@@ -2768,7 +2770,8 @@ async function draftPdf(title, body, signers, company, fill) {
     pg.drawText(nline, { x: M, y, size: 11, font: F }); const nx = M + F.widthOfTextAtSize('Printed Name: ', 11);
     fld('name', nx, H - y - 12, F.widthOfTextAtSize(nline, 11) - (nx - M), 15, role); y -= 40; }
   return { bytes: await d.save(), fields }; }
-async function drOpen(asTpl) { micStop(); const title = $('#drTitle').value.trim() || 'Document', body = $('#drBody').value; if (!body.trim()) { toast('The document is empty.'); return; }
+async function drOpen(asTpl) { if (!(await ckReady(false))) return;   // T-047: the AI draft replaces the document; never mid-rebuild
+  micStop(); const title = $('#drTitle').value.trim() || 'Document', body = $('#drBody').value; if (!body.trim()) { toast('The document is empty.'); return; }
   const sig = drSigs().map(s => ({ ...s, label: s.label || DR_PARTY[s.party] }));
   $('#drProg').textContent = 'Making the PDF…';
   try { const r = await draftPdf(title, body, sig, $('#company').value, $('#drFill').checked && !asTpl);
@@ -3693,7 +3696,8 @@ $('#tpGo').onclick = async () => {
 window.__smx = {
   get S() { return S; }, renderFields, renderInfo,
   payload() { return S.fields.map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: '' })); },
-  async open(fileId) { const r = await run('driveRead', KEY, fileId); const b = b64ToBytes(r.b64); reset(); renderSigners(); renderInfo(); await loadDoc(b, r.name.replace(/\.(docx?|pdf)$/i, '') + '.pdf', [], null); this.bytes = b; if (S.autoP) await S.autoP; return { name: r.name, size: b.length, pages: S.pages.length }; },
+  async open(fileId) { if (typeof CK !== 'undefined' && CK.applyP) throw new Error('Wait a moment — Cook is still preparing the documents.');   // T-047: no Drive open over a half-built package
+    const r = await run('driveRead', KEY, fileId); const b = b64ToBytes(r.b64); reset(); renderSigners(); renderInfo(); await loadDoc(b, r.name.replace(/\.(docx?|pdf)$/i, '') + '.pdf', [], null); this.bytes = b; if (S.autoP) await S.autoP; return { name: r.name, size: b.length, pages: S.pages.length }; },
   async thumb() { return await thumbOf(this.bytes, true); },
   async save(fileId, meta) { const th = await this.thumb(); return await run('tplImportDrive', KEY, { ...meta, fileId, pages: th.pages, thumb: th.url, fields: this.payload() }); },
   list: () => run('tplList', KEY),
