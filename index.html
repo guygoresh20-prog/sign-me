@@ -1248,7 +1248,7 @@ $('#fileAdd').onchange = async e => {
   const parts = parts0.concat([{ name: f.name.replace(/\.pdf$/i, ''), start: n0, pages: m.pages - n0, upload: true }]), ck = typeof CK !== 'undefined' ? CK.done : null;
   const keep = S.fields.map(({ _over, _small, _below, ...x }) => x), idMap = new Map(keep.map((x, k) => [x.id, k + 1])), base0 = S._base, act = S.active;
   // court R-508 #2: the re-joined packet is compared page by page with BOTH originals before Send (the earlier pages were copied again)
-  const prevI = S.integrityP; S.integrityP = (async () => { const a = prevI ? (await prevI) || [] : []; const b = await integrityCheck([{ name: parts0.map(p => p.name).join(' + '), bytes: oldBytes, fields: [] }, { name: f.name, bytes: addBytes, fields: [] }], m); return a.concat(b || []); })();
+  const prevI = S.integrityP; S.integrityP = (async () => { const a = prevI ? (await prevI) || [] : []; return await integrityCheck([{ name: parts0.map(p => p.name).join(' + '), bytes: oldBytes, fields: [], upload: parts0.every(p => p.upload) }, { name: f.name, bytes: addBytes, fields: [], upload: true }], m, a); })();
   await loadDoc(m.bytes, S.name, keep, parts, { noAuto: true }); try { if (ck) CK.done = ck; } catch (e2) { }
   if (act < S.signers.length) { S.active = act; renderSigners(); }
   $('#fname').textContent = parts.map(p => p.name).join(' + ');
@@ -1312,7 +1312,13 @@ async function inspectFields(fix) {
 /* ---------- T-002 learning capture: what the employee changed after Sign Me prepared the document ----------
    Only numbers and template / field-key names are recorded — never customer names, values, scope text or the employee's identity. */
 const LEARN = {
-  snap() { S._base = { parts: (S.parts || []).map(p => p.name), fields: S.fields.map(f => ({ id: f.id, page: f.page, type: f.type, key: f.key || '', x: f.x, y: f.y, w: f.w, h: f.h, fs: +f.fs || 0 })) }; },
+  snap() { S._base = { parts: (S.parts || []).map(p => p.name), fields: S.fields.map(f => ({ id: f.id, page: f.page, type: f.type, key: f.key || '', x: f.x, y: f.y, w: f.w, h: f.h, fs: +f.fs || 0, auto: LEARN.auto(f) })) }; },
+  /** T-042: the notice-of-cancellation and HIC initials boxes are rebuilt by Sign Me itself (new ids) when the age changes or a document is added — that is not an employee correction. */
+  auto(f) { return f.notice ? 'n' : f.hicIni ? 'h' : ''; },
+  /** pairs each rebuilt box with the box it replaced (same kind, page and type, in reading order); returns current id -> base entry */
+  rebuilt(b, old) { const now = new Set(S.fields.map(f => f.id)), g = (arr, k) => { const m = {}; arr.forEach(f => (m[k(f)] = m[k(f)] || []).push(f)); Object.values(m).forEach(a => a.sort((p, q) => p.y - q.y || p.x - q.x)); return m; };
+    const cur = g(S.fields.filter(f => LEARN.auto(f) && !old[f.id]), f => LEARN.auto(f) + '|' + f.page + '|' + f.type), gone = g(b.fields.filter(o => o.auto && !now.has(o.id)), o => o.auto + '|' + o.page + '|' + o.type), out = {};
+    Object.keys(cur).forEach(k => cur[k].forEach((f, i) => { if (gone[k] && gone[k][i]) out[f.id] = gone[k][i]; })); out._rebuilt = new Set(Object.keys(cur)); return out; },
   // only names of the company's own templates are ever recorded; uploaded file names (which can contain customer names) never are
   tname(n) { return n && TPL.list.some(t => t.name === n) ? String(n).slice(0, 80) : 'uploaded document'; },
   kname(k) { return !k ? '' : (KEYS.includes(k) ? k : '(custom)'); },
@@ -1323,16 +1329,17 @@ const LEARN = {
     for (let i = 1; i <= x.length; i++) { const cur = [0]; for (let j = 1; j <= y.length; j++) cur[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]); prev = cur; }
     return +(1 - 2 * prev[y.length] / (x.length + y.length)).toFixed(3); },
   summary() {
-    const b = S._base; if (!b) return null; const old = {}; b.fields.forEach(f => old[f.id] = f); const per = {}, P = n => per[n] = per[n] || { moved: 0, dy: [], dx: [], resized: 0, fs: [], keys: [], added: {}, deleted: {}, small: 0, over: 0, fields: 0 };
-    S.fields.forEach(f => { const t = P(LEARN.part(f)), pg = S.pages[f.page] || { w: 612, h: 792 }, o = old[f.id]; t.fields++;
+    const b = S._base; if (!b) return null; const old = {}; b.fields.forEach(f => old[f.id] = f); const reb = LEARN.rebuilt(b, old), per = {}, P = n => per[n] = per[n] || { moved: 0, dy: [], dx: [], resized: 0, fs: [], keys: [], added: {}, deleted: {}, small: 0, over: 0, fields: 0 };
+    S.fields.forEach(f => { const t = P(LEARN.part(f)), pg = S.pages[f.page] || { w: 612, h: 792 }, o = old[f.id] || reb[f.id]; t.fields++;
       if (f._small) t.small++; if (f._over) t.over++;
-      if (!o) { t.added[f.type] = (t.added[f.type] || 0) + 1; return; }
+      if (!o) { if (!LEARN.auto(f)) t.added[f.type] = (t.added[f.type] || 0) + 1; return; }   // a box Sign Me rebuilt itself is not an employee addition (T-042)
       const dx = (f.x - o.x) * pg.w, dy = (f.y - o.y) * pg.h, dw = (f.w - o.w) * pg.w, dh = (f.h - o.h) * pg.h;
       if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) { t.moved++; t.dy.push(+dy.toFixed(1)); t.dx.push(+dx.toFixed(1)); }
       if (Math.abs(dw) > 1.5 || Math.abs(dh) > 1.5) t.resized++;
       if ((+f.fs || 0) !== o.fs) t.fs.push([o.fs, +f.fs || 0]);
       if ((f.key || '') !== o.key) t.keys.push([LEARN.kname(o.key), LEARN.kname(f.key || '')]); });
-    const now = {}; S.fields.forEach(f => now[f.id] = 1); b.fields.forEach(o => { if (!now[o.id]) { const t = P(LEARN.part(o)); t.deleted[o.type] = (t.deleted[o.type] || 0) + 1; } });
+    const now = {}; S.fields.forEach(f => now[f.id] = 1); b.fields.forEach(o => { if (!now[o.id] && !(o.auto && reb._rebuilt.has(o.auto + '|' + o.page + '|' + o.type))) { const t = P(LEARN.part(o));   // an automatic box is 'deleted' only when Sign Me did not rebuild that kind of box there (court T-042 #3)
+      t.deleted[o.type] = (t.deleted[o.type] || 0) + 1; } });
     const out = { v: 1, flow: CK.done ? 'cook' : (S.parts && S.parts.length ? 'templates' : 'upload'), docs: (S.parts || []).map(p => LEARN.tname(p.name)), per };
     if (CK.done && CK.w) { const adfTxt = S.fields.filter(f => f.adfSection && f.value).map(f => f.value).join('\n'); const fin = adfTxt || (S.fields.find(f => f.key === 'Project Description' && f.value) || {}).value || S.info['Project Description'] || '';
       out.scopeEdit = LEARN.ratio(CK.w.text, fin);
@@ -1872,7 +1879,7 @@ $('#vNew').addEventListener('pointerdown', e => {
 /* send */
 $('#sendBtn').onclick = async () => {
   if (!S.bytes) { toast('Open a PDF first'); return; }
-  if (S.integrityP) { const iv = await S.integrityP, bad = (iv || []).filter(x => !x.soft); if (bad.length) { toast('Cannot send: part of the original (logo, company details or text) is missing on ' + bad.map(x => x.doc + ' page ' + x.page).join(', ') + '. Re-open the template; if it repeats, the template file must be replaced.'); return; } }
+  if (S.integrityP) { const iv = await S.integrityP, bad = (iv || []).filter(x => !x.soft); if (bad.length) { toast('Cannot send: part of the original (logo, company details or text) is missing on ' + bad.map(x => x.doc + ' page ' + x.page).join(', ') + '. ' + integrityFix(bad)); return; } }
   S.sel = null; renderFields();
   const rv = S.fields.find(f => f.review); if (rv) { toast('Choose who signs the red field (Signer assignment required).'); $(`.f[data-id="${rv.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   // the company side is signed now (saved signature) or left blank: then the representative is not emailed
@@ -2579,20 +2586,20 @@ $('#selSave').onclick = async () => { if (!TPL.picked.length) { toast('Pick save
 $('#fromLib').onclick = () => { if (COS.includes($('#company').value)) { TPL.co = $('#company').value; TPL.picked = []; } view('tpl'); };
 /** S28 integrity check: every page of the prepared document is drawn next to its ORIGINAL (as the original file shows itself) and compared.
  *  Ink that is in the original but missing in the prepared page (outside the fields) = something got covered or removed → sending is blocked. */
-async function integrityCheck(parts, m) {
-  const out = []; if (!window.pdfjsLib) { if (window.__pdfjsReady) await window.__pdfjsReady; }
+async function integrityCheck(parts, m, prior) {
+  const out = (prior || []).slice(); if (!window.pdfjsLib) { if (window.__pdfjsReady) await window.__pdfjsReady; }   // T-042: an earlier check of the same packet (before 'Add document') stays in the result and in the warning
   const draw = async (pdf, i, s) => { const pg = await pdf.getPage(i + 1), vp = pg.getViewport({ scale: s }), c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); const cx = c.getContext('2d', { willReadFrequently: true }); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: cx, viewport: vp }).promise; return { d: cx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height }; };
   try {
     const merged = await pdfjsLib.getDocument({ data: m.bytes.slice() }).promise; let off = 0;
     for (const p of parts) {
       const src = await pdfjsLib.getDocument({ data: p.bytes.slice() }).promise;
       for (let i = 0; i < src.numPages; i++) {
-        const a = await draw(src, i, 0.5), b = await draw(merged, off + i, 0.5); if (a.w !== b.w || a.h !== b.h) { out.push({ doc: p.name, page: i + 1, why: 'page size changed' }); continue; }
+        const a = await draw(src, i, 0.5), b = await draw(merged, off + i, 0.5); if (a.w !== b.w || a.h !== b.h) { out.push({ doc: p.name, page: i + 1, why: 'page size changed', up: !!p.upload }); continue; }
         const flds = (p.fields || []).filter(f => f.page === i).map(f => [f.x * a.w - 2, f.y * a.h - 2, (f.x + f.w) * a.w + 2, (f.y + f.h) * a.h + 2]);
         let lost = 0, minX = 1e9, minY = 1e9, maxX = 0, maxY = 0;
         for (let y = 0; y < a.h; y += 1) for (let x = 0; x < a.w; x += 1) { const k = (y * a.w + x) * 4, la = a.d[k] + a.d[k + 1] + a.d[k + 2], lb = b.d[k] + b.d[k + 1] + b.d[k + 2];
           if (la < 450 && lb > 735 && !flds.some(r => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3])) { lost++; if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y; } }
-        if (lost > 120) out.push({ doc: p.name, page: i + 1, lost, where: [minX / a.w, minY / a.h, maxX / a.w, maxY / a.h].map(v => Math.round(v * 100)) });
+        if (lost > 120) out.push({ doc: p.name, page: i + 1, lost, up: !!p.upload, where: [minX / a.w, minY / a.h, maxX / a.w, maxY / a.h].map(v => Math.round(v * 100)) });
       }
       off += src.numPages;
     }
@@ -2600,6 +2607,9 @@ async function integrityCheck(parts, m) {
   S.integrity = out; if (out.some(x => !x.soft)) toast('⚠️ Part of the original document is not visible in the prepared version (' + out.filter(x => !x.soft).map(x => x.doc + ' p.' + x.page).join(', ') + '). Sending is blocked until this is fixed.');
   return out;
 }
+/** T-042: what to do about a failed integrity check — a template is re-opened, an uploaded PDF is uploaded again. */
+function integrityFix(bad) { const up = bad.some(x => x.up), tp = bad.some(x => !x.up);
+  return up && tp ? 'Re-open the template and upload the added PDF again; if it repeats, that file must be replaced.' : up ? 'Upload the PDF again; if it repeats, use a fresh copy of the file (this one is damaged or cannot be copied).' : 'Re-open the template; if it repeats, the template file must be replaced.'; }
 /** Opens one or more templates in the editor; several become one package. */
 async function useTpls(ids, edit, extra) {
   toast(ids.length > 1 ? 'Joining ' + ids.length + ' documents…' : 'Opening template…');
