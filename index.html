@@ -1233,10 +1233,10 @@ $('#activeSel').onchange = e => { S.active = +e.target.value; };
 $('#vNew').addEventListener('change', e => { const sg = e.target.closest('[data-sg]'); if (!sg) return; const f = F(e.target.closest('.f').dataset.id); f.signer = +sg.value; f.review = false; f.role = S.signers[f.signer].role || ''; renderFields(); });
 
 /* pdf */
-$('#openBtn').onclick = () => $('#file').click();
+$('#openBtn').onclick = async () => { if (await ckReady(false)) $('#file').click(); };
 /** Guy 2026-12-15 (Jethro): "Add document" — another PDF joins the END of the open packet. Every field, value, signer and Cook result stays
  *  (the earlier pages keep their numbers); fields are found on the new pages only. Never on a countersignature (a signed contract). */
-$('#addDocBtn').onclick = () => { if (S.cs) { toast('A signed contract is never changed: documents cannot be added to a countersignature.'); return; } if (!S.bytes) { toast('Open a PDF first'); return; } $('#fileAdd').click(); };
+$('#addDocBtn').onclick = async () => { if (!(await ckReady(false, 'added to'))) return; if (S.cs) { toast('A signed contract is never changed: documents cannot be added to a countersignature.'); return; } if (!S.bytes) { toast('Open a PDF first'); return; } $('#fileAdd').click(); };
 $('#fileAdd').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || !S.bytes || S.cs) return;
   if (f.size > 15 * 1024 * 1024) { toast('PDF is over 15 MB. Compress it first.'); return; }
@@ -1349,7 +1349,7 @@ const LEARN = {
 };
 async function loadDoc(buf, name, fields, parts, opt) {
   S.cs = (opt && opt.cs) || null; csBar();   // Guy 2026-12-14: countersignature of a completed contract (company signs only)
-  try { CK.done = null; } catch (e) { }   // a new document is not the Cook result any more (the Cook prepare step sets it again afterwards)
+  try { CK.done = null; } catch (e) { } S.ckFail = '';   // T-046 court R1 #2: a newly opened document is not the failed rebuild. A new document is not the Cook result any more (the Cook prepare step sets it again afterwards)
   S.bytes = buf; S.b64 = ''; S.name = name; S.fields = fields.map((f, i) => ({ ...f, id: i + 1 })); S.nextF = S.fields.length + 1; S.parts = parts; S.sel = null;
   if (S.fields.some(f => f.role)) assignRoles(S.fields);
   setTimeout(() => typeof autoMsg === 'function' && autoMsg(), 0);
@@ -1876,10 +1876,21 @@ $('#vNew').addEventListener('pointerdown', e => {
   hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
 });
 
+/* T-046: Cook rebuilds the package in several rounds (join, ADF split, signer cleanup). Nothing may read or change a half-built package:
+   wait=true (Preview/Download, Save draft) waits for the rebuild; wait=false (open, add a document, save as template) refuses while it runs. A rebuild
+   that stopped with an error leaves S.ckFail (cleared by reset()/loadDoc, i.e. when another document is opened); then nothing is sent, downloaded,
+   saved or added to — opening another document stays possible. */
+function ckFailMsg(what) { return 'The documents were not fully prepared (' + S.ckFail + '), so this package cannot be ' + what + '. Open Cook Me a Printed Contract again and press Prepare the documents.'; }
+async function ckReady(wait, what) {
+  if (typeof CK !== 'undefined' && CK.applyP) { if (!wait) { toast('Wait a moment — Cook is still preparing the documents.'); return false; } toast('Finishing the documents — this continues when they are ready…'); try { await CK.applyP; } catch (e) { } }
+  if (S.ckFail && (wait || what)) { toast(ckFailMsg(what || 'used')); return false; }   // court R1 #1: opening another document is the way out, so openers pass
+  return true;
+}
 /* send */
 $('#sendBtn').onclick = async () => {
   // T-022: never send a half-built package (Cook's documents are still being joined, the scope split onto the ADF, the empty signer removed)
   if (typeof CK !== 'undefined' && CK.applyP) { if (CK.sendWait) return; CK.sendWait = true; toast('Finishing the documents — sending continues when they are ready…'); try { await CK.applyP; } catch (e) { } finally { CK.sendWait = false; } }   // a second click while waiting does not start a second send
+  if (S.ckFail) { toast(ckFailMsg('sent')); return; }   // T-046: a rebuild that stopped half-way is never sent
   if (!S.bytes) { toast('Open a PDF first'); return; }
   if (S.integrityP) { const iv = await S.integrityP, bad = (iv || []).filter(x => !x.soft); if (bad.length) { toast('Cannot send: part of the original (logo, company details or text) is missing on ' + bad.map(x => x.doc + ' page ' + x.page).join(', ') + '. ' + integrityFix(bad)); return; } }
   S.sel = null; renderFields();
@@ -2239,6 +2250,7 @@ async function buildFinal() {
   return { bytes: prep.bytes, rep: fin.rep, title };
 }
 $('#pvBtn').onclick = async () => {
+  if (!(await ckReady(true, 'previewed or downloaded'))) return;   // T-046: the paper copy is the finished package, never a half-built one
   try { const b = $('#pvBtn'); b.disabled = true; Object.assign(PV, await buildFinal()); b.disabled = false;
     const miss = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !String(f.value || '').trim()).map(f => f.key);
     $('#prvNote').innerHTML = (miss.length ? `⚠️ Still empty: <b>${esc([...new Set(miss)].join(', '))}</b>. ` : '') + (PV.rep ? `Company signature: <b>${esc(PV.rep.name)}</b> (saved signature). ` : '') + 'Customer signature lines stay empty for signing.';
@@ -2308,12 +2320,13 @@ const DRAFT = { t: 0 };
 async function draftSave(quiet) { ACT.ev('draft');
   if (S.cs) { if (!quiet) toast('A countersignature is not kept as a draft: open it again from Sent → Countersign.'); return; }   // court #3
   if (!S.bytes) { if (!quiet) toast('Open a document first.'); return; }
+  if ((typeof CK !== 'undefined' && CK.applyP) || S.ckFail) { if (!quiet) toast(S.ckFail ? ckFailMsg('saved as a draft') : 'Wait a moment — Cook is still preparing the documents.'); return; }   // T-046: no draft of a half-built package
   S.draftId = S.draftId || 'draft:' + Date.now().toString(36);
   const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, _small, _below, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, extraStages: S.extraStages || [], msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
   await PDFC.put('map', S.draftId, d); if (!quiet) toast('Draft saved on this computer. Find it under Documents → Drafts.');
 }
 function draftSoon() { if (!S.bytes || S.cs) return; clearTimeout(DRAFT.t); DRAFT.t = setTimeout(() => draftSave(true), 4000); }
-$('#draftSaveBtn').onclick = () => draftSave(false);
+$('#draftSaveBtn').onclick = async () => { if (await ckReady(true, 'saved as a draft')) draftSave(false); };
 async function draftList() { const ks = (await PDFC.keys('map')).filter(k => String(k).startsWith('draft:')); const out = []; for (const k of ks) { const d = await PDFC.get('map', k); if (d) out.push(d); } return out.sort((a, b) => b.at - a.at); }
 async function renderDrafts() {
   const box = $('#draftBox'); if (!box) return; const l = await draftList();
@@ -2323,7 +2336,7 @@ async function renderDrafts() {
 document.addEventListener('click', async e => {
   const o = e.target.closest('[data-dopen]'), x = e.target.closest('[data-ddel]');
   if (x) { if (confirm('Delete this draft?')) { await PDFC.del('map', x.dataset.ddel); renderDrafts(); } return; }
-  if (!o) return; const d = await PDFC.get('map', o.dataset.dopen); if (!d) return;
+  if (!o) return; if (!(await ckReady(false))) return; const d = await PDFC.get('map', o.dataset.dopen); if (!d) return;
   view('new'); reset(); S.draftId = d.id; S.info = d.info || {}; S.signers = d.signers && d.signers.length ? d.signers : S.signers; S.co = d.co || null; S.coAuto = d.coAuto || {}; S.extraStages = d.extraStages || [];
   $('#company').value = d.company; coWarn(); $('#title').value = d.title || ''; $('#msg').value = d.msg || ''; $('#subj').value = d.subj || '';
   await loadDoc(d.bytes, d.name, d.fields || [], d.parts || null); renderSigners(); toast('Draft opened. Continue where you stopped.');
@@ -2527,7 +2540,7 @@ $('#tBody').addEventListener('click', async e => {
     if (d.pv) { const tp = TPL.list.find(x => x.id === d.pv); $('#pvT').textContent = tp.name; $('#pvB').innerHTML = '<div class="loading">Loading…</div>'; $('#pvM').classList.add('show');
       const r = await getTpl(d.pv), pdf = await pdfjsLib.getDocument({ data: r.bytes.slice() }).promise; $('#pvB').innerHTML = '';
       for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i), v = pg.getViewport({ scale: 1.4 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; c.style.cssText = 'width:100%;display:block;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15)'; $('#pvB').appendChild(c); await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; } }
-    else if (d.ed) { await useTpls([d.ed], true); }
+    else if (d.ed) { if (await ckReady(false)) await useTpls([d.ed], true); }
     else if (d.more) { const tp = TPL.list.find(x => x.id === d.more);
       const a = (prompt(`"${tp.name}" — type a number:\n1 = Rename\n2 = Change description\n3 = Move to another folder`) || '').trim();
       if (a === '1') { const n = (prompt('New name', tp.name) || '').trim(); if (n) { await run('tplUpdate', KEY, tp.id, { name: n }); loadTpls(); } }
@@ -2575,7 +2588,7 @@ $('#upGo').onclick = async () => {
   TPL.open.add(TPL.co + '|' + folder); TPL.thumbCo = TPL.co; loadTpls();
 };
 $('#selClear').onclick = () => { TPL.picked = []; TPL.extra = []; renderTpls(); };
-$('#selUse').onclick = () => useTpls(TPL.picked.slice(), false, TPL.extra.slice());
+$('#selUse').onclick = async () => (await ckReady(false)) && useTpls(TPL.picked.slice(), false, TPL.extra.slice());
 $('#selList').onclick = e => { const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.mv) { const i = +b.dataset.mv, j = i + +b.dataset.d; if (j < 0 || j >= TPL.picked.length) return; const a = TPL.picked; [a[i], a[j]] = [a[j], a[i]]; }
   if (b.dataset.rm) { const [k, id] = b.dataset.rm.split(':'); if (k === 't') TPL.picked = TPL.picked.filter(x => x !== id); else TPL.extra.splice(+id, 1); }
@@ -2614,7 +2627,7 @@ function integrityFix(bad) { const up = bad.some(x => x.up), tp = bad.some(x => 
   return up && tp ? 'Re-open the template and upload the added PDF again; if it repeats, that file must be replaced.' : up ? 'Upload the PDF again; if it repeats, use a fresh copy of the file (this one is damaged or cannot be copied).' : 'Re-open the template; if it repeats, the template file must be replaced.'; }
 /** Opens one or more templates in the editor; several become one package. */
 async function useTpls(ids, edit, extra) {
-  toast(ids.length > 1 ? 'Joining ' + ids.length + ' documents…' : 'Opening template…');
+  if (!(CK.applyP && CK.sendWait)) toast(ids.length > 1 ? 'Joining ' + ids.length + ' documents…' : 'Opening template…');   // T-046: a waiting Send keeps its own message
   try {
     const parts = [];
     // download the selected templates at the same time (not one after another)
@@ -2629,9 +2642,10 @@ async function useTpls(ids, edit, extra) {
     view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
     if (edit) { S.editTpl = ids[0]; $('#saveTplBtn').textContent = 'Save template'; toast(S.fields.length ? 'The fields are in place. Check them, adjust anything if needed, then press Save template — next time it is ready to send.' : 'Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
     TPL.picked = []; TPL.extra = [];
-    toast(S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.');
+    if (!CK.applyP) toast(S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.');   // T-046: no 'send' prompt while Cook is still building
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  } catch (err) { toast(err.message); }
+    return true;
+  } catch (err) { toast(err.message); return false; }
 }
 
 /* ---------- Company Knowledge Base (owner) ---------- */
@@ -3505,7 +3519,7 @@ $('#ckOut').addEventListener('click', async e => {
   let applyDone; CK.applyP = new Promise(r => applyDone = r);
   try {
   const company = CK.company; $('#cookM').classList.remove('show');
-  TPL.co = company; await useTpls(ids); Object.assign(S.info, info); fillInfo(info);
+  TPL.co = company; if (!(await useTpls(ids))) throw new Error('the documents did not open'); Object.assign(S.info, info); fillInfo(info);
   // the scope must land in a contract description box; when it is too long for the contract's box, the company's ADF carries it
   let note = '';
   const over = () => S.fields.filter(f => f.key === 'Project Description' && f._over);
@@ -3523,7 +3537,7 @@ $('#ckOut').addEventListener('click', async e => {
     const base = ids.filter(id => { const t = TPL.list.find(x => x.id === id); return !(t && isAdfName(t.name)); });
     let chunks = scopeSections(info['Project Description']).map(c => ({ ...c, cont: false })), ok = true;
     for (let round = 0; round < 7; round++) {
-      await useTpls(base.concat(chunks.map(() => adfT.id))); Object.assign(S.info, info); fillInfo(info);
+      if (!(await useTpls(base.concat(chunks.map(() => adfT.id))))) { ok = false; break; } Object.assign(S.info, info); fillInfo(info);
       const adParts = (S.parts || []).filter(q => isAdfName(q.name));
       if (adParts.length !== chunks.length || !adfBoxes(adParts).every(b => b.length)) { ok = false; break; }   // reload failed, or this ADF has no description box
       adfPlace(chunks); renderFields();
@@ -3534,7 +3548,7 @@ $('#ckOut').addEventListener('click', async e => {
     }
     if (ok) { adfDone = true; note = 'The scope is on ' + chunks.length + ' Additional Description Form' + (chunks.length > 1 ? 's (one per section)' : '') + '; the contract says "' + ADF_REF + '".';
       if (S.fields.some(f => f.adfSection && f._over)) note += ' A section still does not fit its form — shorten it or enlarge the box.'; }
-    else { await useTpls(ids); Object.assign(S.info, info); fillInfo(info); note = 'The company\'s Additional Description Form could not take the scope (no description box on it, or it did not load). The scope stays in the contract box — fix the ADF template.'; }
+    else { if (!(await useTpls(ids))) throw new Error('the documents did not open again after the Additional Description Form failed'); Object.assign(S.info, info); fillInfo(info); note = 'The company\'s Additional Description Form could not take the scope (no description box on it, or it did not load). The scope stays in the contract box — fix the ADF template.'; }
   }
   if (adfDone || note) { }
   else if (!S.fields.some(f => f.key === 'Project Description')) note = 'These documents have no description box. Add a Long text box where the scope belongs.';
@@ -3545,9 +3559,10 @@ $('#ckOut').addEventListener('click', async e => {
     if (!add) for (let i = S.signers.length - 1; i > 0; i--) { const sg = S.signers[i]; if (sg.role !== 'company' && !String(sg.name || '').trim() && !String(sg.email || '').trim()) {
       S.fields = S.fields.filter(f => f.signer !== i || f.type === 'oval').map(f => ({ ...f, signer: f.type === 'oval' ? 0 : f.signer > i ? f.signer - 1 : f.signer })); S.signers.splice(i, 1); rm++; } }
     if (rm) { S.signers.forEach((sg, j) => sg.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields(); note = (note ? note + ' ' : '') + 'One homeowner signs: the empty additional-customer signer was removed.'; } }
-  CK.done = { ids, note }; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } LEARN.snap();   // the employee's own corrections are measured from this prepared state
-  toast(note || 'Done. Check every page, then send.');
-  } finally { CK.applyP = null; applyDone(); }
+  CK.done = { ids, note }; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
+  toast(CK.sendWait ? (note ? note + ' ' : '') + 'The documents are ready — sending now.' : (note || 'Done. Check every page, then send.'));   // T-046: no stale 'send' prompt while a Send waits
+  } catch (err) { S.ckFail = String((err && err.message) || err || 'unknown error'); CK.done = null; toast(ckFailMsg('sent')); }   // T-046: a stopped rebuild is marked, never sent / downloaded / saved
+  finally { CK.applyP = null; applyDone(); }
 });
 
 
@@ -3646,7 +3661,7 @@ async function runAuto(loud, mine, minPage) {
     return n; } catch (e) { if (loud) toast('Could not read this PDF automatically.'); return 0; }
 }
 /* save as template */
-$('#saveTplBtn').onclick = async () => {
+$('#saveTplBtn').onclick = async () => { if (!(await ckReady(false, 'saved as a template'))) return;   // T-046 court R1 #3
   if (!S.bytes) { toast('Open a PDF first'); return; }
   if (S.fields.some(f => f.type === 'oval')) toast('Ovals are not saved in a template: each document is circled before it is sent.');   // court R-509 #1 (an oval circles a fact of one document)
   if (S.editTpl) { const b = $('#saveTplBtn'); b.disabled = true;
