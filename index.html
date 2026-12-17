@@ -1216,6 +1216,7 @@ function renderSigners() {
 }
 function renderSel() { $('#activeSel').innerHTML = S.signers.map((s, i) => `<option value="${i}">${esc(sName(i))}</option>`).join(''); $('#activeSel').value = S.active; }
 $('#slist').addEventListener('change', e => { const t = e.target;
+  if ((t.dataset.co !== undefined || t.dataset.k === 'role') && ckBusy()) { renderSigners(); return; }   // T-048: the select shows the real value again
   if (t.dataset.co !== undefined) { const v = t.value; S.co = { company: $('#company').value, mode: v.startsWith('rep:') ? 'rep' : v, repId: v.startsWith('rep:') ? v.slice(4) : '' }; coFill(); renderSigners(); renderInfo(); renderFields(); return; }
   if (t.dataset.k !== 'role') return; S.signers[+t.dataset.i].role = t.value; S.fields.forEach(f => { if (f.signer === +t.dataset.i) f.role = t.value; }); renderSigners(); renderFields(); });
 $('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.k || t.dataset.k === 'role') return; const i = +t.dataset.i, old = S.signers[i][t.dataset.k]; S.signers[i][t.dataset.k] = t.value;
@@ -1224,13 +1225,13 @@ $('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.
   if (key && S.fields.some(f => f.key === key) && (!S.info[key] || S.info[key] === old)) { S.info[key] = t.value; syncKey(key); renderInfo(); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); }
   if (t.dataset.k === 'name') { renderSel(); renderFields(); } });
 $('#slist').addEventListener('click', e => {
-  const d = e.target.dataset.del; if (d == null) return; const i = +d;
+  const d = e.target.dataset.del; if (d == null) return; if (ckBusy()) return; const i = +d;   // T-048
   S.fields = S.fields.filter(f => f.signer !== i || f.type === 'oval').map(f => ({ ...f, signer: f.type === 'oval' ? 0 : f.signer > i ? f.signer - 1 : f.signer }));   // an oval is printed, it belongs to no signer (court R-509 #3)
   S.signers.splice(i, 1); S.signers.forEach((s, j) => s.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields();
 });
-$('#addS').onclick = () => { S.signers.push(mk(S.signers.length)); renderSigners(); $$('#slist input[data-k=name]').pop().focus(); };
+$('#addS').onclick = () => { if (ckBusy()) return; S.signers.push(mk(S.signers.length)); renderSigners(); $$('#slist input[data-k=name]').pop().focus(); };
 $('#activeSel').onchange = e => { S.active = +e.target.value; };
-$('#vNew').addEventListener('change', e => { const sg = e.target.closest('[data-sg]'); if (!sg) return; const f = F(e.target.closest('.f').dataset.id); f.signer = +sg.value; f.review = false; f.role = S.signers[f.signer].role || ''; renderFields(); });
+$('#vNew').addEventListener('change', e => { const sg = e.target.closest('[data-sg]'); if (!sg) return; if (ckBusy()) { renderFields(); return; } const f = F(e.target.closest('.f').dataset.id); f.signer = +sg.value; f.review = false; f.role = S.signers[f.signer].role || ''; renderFields(); });
 
 /* pdf */
 $('#openBtn').onclick = async () => { if (await ckReady(false)) $('#file').click(); };
@@ -1378,7 +1379,7 @@ function setTool(t) { if (S.cs && t && !['sig', 'ini', 'date', 'name', 'block'].
 $('#tools').onclick = e => { const t = e.target.dataset.t; if (!t) return; if (!S.bytes) { toast('Open a PDF first'); return; } setTool(S.tool === t ? null : t); };
 $('#vNew').addEventListener('click', e => {
   const ov = e.target.closest('.ov'); if (ov && !S.tool && e.target === ov && S.sel) { if (S._pdF) { S._pdF = false; return; } S.sel = null; renderFields(); return; }   // a click that STARTED on a field (re-drawn meanwhile) is not an outside click
-  if (!ov || !S.tool || e.target !== ov) return;
+  if (!ov || !S.tool || e.target !== ov) return; if (ckBusy()) return;   // T-048: no new field on a half-built package
   const p = +ov.parentNode.dataset.p, pg = S.pages[p], r = ov.getBoundingClientRect();
   const px = (e.clientX - r.left) / r.width * pg.w, py = (e.clientY - r.top) / r.height * pg.h;
   const add = (type, x, y) => { const [w, h] = SIZE[type]; x = Math.max(0, Math.min(pg.w - w, x)); y = Math.max(0, Math.min(pg.h - h, y));
@@ -1861,7 +1862,7 @@ const F = id => S.fields.find(f => f.id == id);
 $('#vNew').addEventListener('click', e => {
   const cf = e.target.closest('.f'); if (cf && e.detail && S._pdId != null && +cf.dataset.id !== S._pdId) return;   // CI-001: a pointer click belongs to the field its pointerdown hit; if the page moved in between, never select or DELETE a different field
   if (e.target.closest('[data-edit]')) { const f = F(e.target.closest('.f').dataset.id); if (S.sel !== f.id) { S.sel = f.id; renderFields(); } return; }
-  if (!e.target.closest('[data-x]')) return; const f = F(e.target.closest('.f').dataset.id); S.fields = S.fields.filter(x => x !== f); if (S.sel === f.id) S.sel = null; renderFields(); renderInfo(); });
+  if (!e.target.closest('[data-x]')) return; if (ckBusy()) return; const f = F(e.target.closest('.f').dataset.id); S.fields = S.fields.filter(x => x !== f); if (S.sel === f.id) S.sel = null; renderFields(); renderInfo(); });
 $('#vNew').addEventListener('pointerdown', e => { const d = e.target.closest('.ov .f'); S._pdF = !!d; S._pdId = d ? +d.dataset.id : null; if (d && !S.tool && !e.target.closest('.tab,[data-rs]')) selField(+d.dataset.id); });
 document.addEventListener('pointerdown', e => { if (S.sel == null || !S.bytes) return; if (e.target.closest('#vNew .f, .fx, .mask, #mbar, .sheet, .msheet, #toast, select, option')) return; selField(null); }, true);
 $('#cleanBtn').onclick = () => { const on = document.body.classList.toggle('cleanview'); $('#cleanBtn').classList.toggle('on', on); $('#cleanBtn').setAttribute('aria-pressed', on); $('#cleanBtn').textContent = on ? '✏️ Back to editing' : '👁 Clean view'; if (on && S.sel != null) selField(null); };
@@ -1880,6 +1881,9 @@ $('#vNew').addEventListener('pointerdown', e => {
    wait=true (Preview/Download, Save draft) waits for the rebuild; wait=false (open, add a document, save as template) refuses while it runs. A rebuild
    that stopped with an error leaves S.ckFail (cleared by reset()/loadDoc, i.e. when another document is opened); then nothing is sent, downloaded,
    saved or added to — opening another document stays possible. */
+/* T-048: an edit of the fields or signers (add/remove/reassign signer, role, field ×, tick, place, __smx.del) while Cook rebuilds is refused:
+   Cook's last round removes the empty additional-customer signer and renumbers the fields' signers, and each round replaces the fields. */
+function ckBusy() { if (typeof CK !== 'undefined' && CK.applyP) { toast('Wait a moment — Cook is still preparing the documents.'); return true; } return false; }
 function ckFailMsg(what) { return 'The documents were not fully prepared (' + S.ckFail + '), so this package cannot be ' + what + '. Open Cook Me a Printed Contract again and press Prepare the documents.'; }
 async function ckReady(wait, what) {
   if (typeof CK !== 'undefined' && CK.applyP) { if (!wait) { toast('Wait a moment — Cook is still preparing the documents.'); return false; } toast('Finishing the documents — this continues when they are ready…'); try { await CK.applyP; } catch (e) { } }
@@ -1973,7 +1977,7 @@ function histGo(d) {
   S.fields.forEach(f => { if (f.key && isTxt(f)) S.info[f.key] = f.value || ''; });
   renderInfo(); renderFields(); HIST.busy = false; histBtns(); toast(d < 0 ? 'Undone' : 'Redone');
 }
-$('#vNew').addEventListener('click', e => { const t = e.target.closest('[data-tick]'); if (!t) return; const f = S.fields.find(x => x.id == t.closest('.f').dataset.id); if (!f) return; f.value = f.value === 'X' ? '' : 'X'; renderFields(); });
+$('#vNew').addEventListener('click', e => { const t = e.target.closest('[data-tick]'); if (!t) return; if (ckBusy()) return; const f = S.fields.find(x => x.id == t.closest('.f').dataset.id); if (!f) return; f.value = f.value === 'X' ? '' : 'X'; renderFields(); });
 $('#undoBtn').onclick = () => histGo(-1); $('#redoBtn').onclick = () => histGo(1);
 document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || $('#vNew').hidden) return; const t = e.target; if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
   const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); histGo(-1); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); histGo(1); } });
@@ -3702,7 +3706,7 @@ window.__smx = {
   async save(fileId, meta) { const th = await this.thumb(); return await run('tplImportDrive', KEY, { ...meta, fileId, pages: th.pages, thumb: th.url, fields: this.payload() }); },
   list: () => run('tplList', KEY),
   fields() { return S.fields.map(f => ({ id: f.id, page: f.page, type: f.type, key: f.key || '', role: f.review ? 'review' : (S.signers[f.signer] || {}).role, x: Math.round(f.x * 1000) / 1000, y: Math.round(f.y * 1000) / 1000, w: Math.round(f.w * 1000) / 1000, h: Math.round(f.h * 1000) / 1000 })); },
-  del(ids) { S.fields = S.fields.filter(f => !ids.includes(f.id)); renderFields(); return S.fields.length; },
+  del(ids) { if (typeof CK !== 'undefined' && CK.applyP) throw new Error('Wait a moment — Cook is still preparing the documents.'); S.fields = S.fields.filter(f => !ids.includes(f.id)); renderFields(); return S.fields.length; },
   set(id, p) { const f = S.fields.find(x => x.id === id); if (!f) return false; if (p.role) { f.signer = roleIdx(p.role); f.review = false; } ['x', 'y', 'w', 'h', 'type', 'key', 'cur'].forEach(k => { if (p[k] !== undefined) f[k] = p[k]; }); renderSigners(); renderFields(); return true; },
   add(p) { const f = { id: S.nextF++, page: p.page || 0, type: p.type || 'text', signer: p.role ? roleIdx(p.role) : 0, x: p.x, y: p.y, w: p.w, h: p.h, value: '', fs: 0, key: p.key || '', cur: !!p.cur }; S.fields.push(f); renderSigners(); renderFields(); return f.id; },
   async text(page) { const pdf = $('#vNew').__pdf, pg = await pdf.getPage(page + 1), vp = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent();
