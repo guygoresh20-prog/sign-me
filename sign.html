@@ -144,11 +144,11 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 const GS = (() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const COLORS = ['#0f8b8d', '#b7791f', '#6b46c1', '#c53030', '#2b6cb0', '#2f855a'];
-  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text', chk: 'Checkbox', oval: 'Oval' };
+  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text', chk: 'Checkbox', oval: 'Oval', image: 'Picture' };
   /** A tick mark drawn with lines (no font needed), inside the box. */
   function drawTick(pg, f) { const { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, s = Math.min(w, h), ox = x + (w - s) / 2, oy = y + (h - s) / 2, c = PDFLib.rgb(.07, .08, .1), t = Math.max(1, s * .12);
     pg.drawLine({ start: { x: ox + s * .18, y: oy + s * .52 }, end: { x: ox + s * .42, y: oy + s * .22 }, thickness: t, color: c }); pg.drawLine({ start: { x: ox + s * .42, y: oy + s * .22 }, end: { x: ox + s * .85, y: oy + s * .82 }, thickness: t, color: c }); }
-  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150], chk: [16, 16], oval: [90, 28] };
+  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150], chk: [16, 16], oval: [90, 28], image: [200, 150] };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200); };
   const API_URL = 'https://script.google.com/macros/s/AKfycbwQKsfRUqiIpowi5rUJz_9xnnr7vlaP10idLDWMLqV1qqf-iBNzuwSslwOzoNSVNADt/exec';
@@ -389,6 +389,18 @@ const GS = (() => {
       const L = layout(value, f.w * (sz ? sz.width : W), f.h * (sz ? sz.height : H), optsOf(f), m);
       return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow }; });
   }
+  /** 2026-12-17 (Resident File Cover Sheet): a tool that edits a PDF in place can leave the same object number twice, an old
+   *  generation and a newer one (here the catalog: 1 0 and 1 1, the file's root points at 1 1). pdf-lib keeps both and saves two
+   *  objects numbered 1, so the saved file has no valid root: Preview hangs on "Drawing the pages…", the download does not open.
+   *  Only for such a collision: drop the superseded lower generation(s) and keep the newest one as it is. Nothing is renumbered
+   *  (also safe for encrypted files, whose content is keyed to the object number and generation); any other PDF is untouched. */
+  function fixGen(doc) {
+    const ctx = doc.context, by = new Map(); let n = 0;
+    for (const [ref] of ctx.enumerateIndirectObjects()) { const a = by.get(ref.objectNumber) || []; a.push(ref); by.set(ref.objectNumber, a); }
+    for (const a of by.values()) if (a.length > 1) { a.sort((x, y) => y.generationNumber - x.generationNumber); a.slice(1).forEach(r => { ctx.delete(r); n++; }); }
+    return n;
+  }
+  const loadPdf = async bytes => { const d = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true }); fixGen(d); return d; };
   /**
    * Burns the text the sender typed into the PDF before sending, so the signer sees exactly the final text and cannot change it.
    * Text that does not fit continues on added pages when the field allows it.
@@ -396,13 +408,17 @@ const GS = (() => {
    */
   async function preparePdf(bytes, fields, title) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const doc = await loadPdf(bytes);
     const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold), ink = rgb(.07, .08, .1);
     const pages = doc.getPages(), keep = [], overflow = [], extra = [];
     for (const f of fields) {
       if (f.img) {   // a signature already applied before sending (e.g. the company's saved signature): burned in, not signed again
         const pg = pages[f.page]; if (!pg) continue; const im = await doc.embedPng(f.img), { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, k = Math.min(w / im.width, h / im.height);
         pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k }); continue; }
+      if (f.type === 'image') {   // Guy 2026-12-17: a picture the sender put in the box (ID copy, photo), printed before sending, kept inside its box
+        const pg = pages[f.page], v = String(f.value || ''); if (!pg || !/^data:image\/(jpeg|png);base64,/.test(v)) continue;
+        const im = /^data:image\/png/.test(v) ? await doc.embedPng(v) : await doc.embedJpg(v), { width: W, height: H } = pg.getSize(), w = f.w * W, h = f.h * H, k = Math.min(w / im.width, h / im.height);
+        pg.drawImage(im, { x: f.x * W + (w - im.width * k) / 2, y: H - f.y * H - h + (h - im.height * k) / 2, width: im.width * k, height: im.height * k }); continue; }
       if (f.type === 'oval') { const pg = pages[f.page]; if (!pg) continue; const { width: W, height: H } = pg.getSize(), w = f.w * W, h = f.h * H;   // Guy 2026-12-15: circled by the sender, printed before sending
         pg.drawEllipse({ x: f.x * W + w / 2, y: H - f.y * H - h / 2, xScale: Math.max(2, w / 2 - 1), yScale: Math.max(2, h / 2 - 1), borderColor: ink, borderWidth: 1.6 }); continue; }
       if (f.type === 'chk') { if (f.value === 'X') { if (pages[f.page]) drawTick(pages[f.page], f); } else keep.push(f); continue; }   // ticked by the sender: printed; empty: the signer may tick it
@@ -456,13 +472,13 @@ const GS = (() => {
     return removed;
   }
   /** One document: same layer clean-up, so every viewer and printer shows exactly what the original shows. */
-  async function cleanLayers(bytes) { const doc = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true }), n = dropHiddenLayers(doc); return n ? { bytes: await doc.save(), removed: n } : { bytes, removed: 0 }; }
+  async function cleanLayers(bytes) { const doc = await loadPdf(bytes), n = dropHiddenLayers(doc); return n ? { bytes: await doc.save(), removed: n } : { bytes, removed: 0 }; }
   /** Joins several PDFs into one and moves each document's fields to its new page numbers. */
   async function mergePdfs(parts) {
     const { PDFDocument } = PDFLib, out = await PDFDocument.create(), fields = [], index = [];
     let offset = 0, id = 1;
     for (const part of parts) {
-      const src = await PDFDocument.load(part.bytes, { ignoreEncryption: true }); part.hiddenRemoved = dropHiddenLayers(src); const copied = await out.copyPages(src, src.getPageIndices());
+      const src = await loadPdf(part.bytes); part.hiddenRemoved = dropHiddenLayers(src); const copied = await out.copyPages(src, src.getPageIndices());
       copied.forEach(pg => out.addPage(pg));
       (part.fields || []).forEach(f => fields.push({ ...f, id: id++, page: f.page + offset }));
       index.push({ name: part.name, start: offset, pages: copied.length });
@@ -472,7 +488,7 @@ const GS = (() => {
   }
   async function buildSigned(bytes, d) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const doc = await loadPdf(bytes);
     const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold);
     const cache = new Map(), emb = async u => { if (!cache.has(u)) cache.set(u, await doc.embedPng(u)); return cache.get(u); };
     const pages = doc.getPages(), gray = rgb(.42, .45, .48), ink = rgb(.07, .08, .1), n = pages.length;
@@ -525,7 +541,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
+  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, fixGen, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
 })();
 </script>
 

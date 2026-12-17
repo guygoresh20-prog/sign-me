@@ -205,6 +205,7 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
 #vNew .ov .f.sel{background:color-mix(in srgb,var(--c) 12%,transparent);border:1.5px solid var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent);z-index:4}
 #vNew .ov .f.sel .tab{z-index:6}
 #vNew .ov .f.ovalf,#vNew .ov .f.ovalf.sel{background:transparent}
+#vNew .ov .f.picf{background:rgba(255,255,255,.55)}#vNew .ov .f.picf img{object-position:center}
 #vNew .ov .f.ovalf .ph{border:2px solid #111;border-radius:50%;background:transparent}
 #vNew .ov .f .tab select{max-width:112px}
 #vNew .ov .f.sel input,#vNew .ov .f.sel textarea{background:#fff}
@@ -246,7 +247,7 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
     <div class="who">For <select id="activeSel"></select></div>
     <div class="row" id="tools">
       <button class="btn tool" data-t="block">Sign + Name + Date</button><button class="btn tool" data-t="sig">Signature</button><button class="btn tool" data-t="ini">Initials</button>
-      <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button><button class="btn tool" data-t="para">Long text</button><button class="btn tool" data-t="chk">☑ Checkbox</button><button class="btn tool" data-t="oval" title="Circle a printed word, e.g. Increase or Decrease on a change order. Printed on the document before it is sent.">⬭ Oval</button><button class="btn" id="undoBtn" title="Undo (Ctrl+Z)" disabled>↶</button><button class="btn" id="redoBtn" title="Redo (Ctrl+Y)" disabled>↷</button>
+      <button class="btn tool" data-t="name">Name</button><button class="btn tool" data-t="date">Date</button><button class="btn tool" data-t="text">Text</button><button class="btn tool" data-t="para">Long text</button><button class="btn tool" data-t="chk">☑ Checkbox</button><button class="btn tool" data-t="oval" title="Circle a printed word, e.g. Increase or Decrease on a change order. Printed on the document before it is sent.">⬭ Oval</button><button class="btn tool" data-t="image" title="Put a picture (ID copy, photo) in a box. Drag the dot to size it; printed on the document before it is sent.">🖼 Picture</button><button class="btn" id="undoBtn" title="Undo (Ctrl+Z)" disabled>↶</button><button class="btn" id="redoBtn" title="Redo (Ctrl+Y)" disabled>↷</button>
     </div>
     <div class="grow"></div>
     <button class="btn aibtn" id="aiBtn" title="Tell the AI what you need in plain words">✨ AI Assistant</button><button class="btn" id="autoBtn" title="Find blanks like Name, Address, Signature and place the fields">Auto-place fields</button><button class="btn" id="saveTplBtn">Save as template</button>
@@ -522,11 +523,11 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 const GS = (() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const COLORS = ['#0f8b8d', '#b7791f', '#6b46c1', '#c53030', '#2b6cb0', '#2f855a'];
-  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text', chk: 'Checkbox', oval: 'Oval' };
+  const LABEL = { sig: 'Signature', ini: 'Initials', name: 'Name', date: 'Date signed', text: 'Text', para: 'Long text', chk: 'Checkbox', oval: 'Oval', image: 'Picture' };
   /** A tick mark drawn with lines (no font needed), inside the box. */
   function drawTick(pg, f) { const { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, s = Math.min(w, h), ox = x + (w - s) / 2, oy = y + (h - s) / 2, c = PDFLib.rgb(.07, .08, .1), t = Math.max(1, s * .12);
     pg.drawLine({ start: { x: ox + s * .18, y: oy + s * .52 }, end: { x: ox + s * .42, y: oy + s * .22 }, thickness: t, color: c }); pg.drawLine({ start: { x: ox + s * .42, y: oy + s * .22 }, end: { x: ox + s * .85, y: oy + s * .82 }, thickness: t, color: c }); }
-  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150], chk: [16, 16], oval: [90, 28] };
+  const SIZE = { sig: [190, 46], ini: [64, 36], name: [170, 20], date: [100, 20], text: [180, 20], para: [460, 150], chk: [16, 16], oval: [90, 28], image: [200, 150] };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200); };
   const API_URL = 'https://script.google.com/macros/s/AKfycbwQKsfRUqiIpowi5rUJz_9xnnr7vlaP10idLDWMLqV1qqf-iBNzuwSslwOzoNSVNADt/exec';
@@ -767,6 +768,18 @@ const GS = (() => {
       const L = layout(value, f.w * (sz ? sz.width : W), f.h * (sz ? sz.height : H), optsOf(f), m);
       return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow }; });
   }
+  /** 2026-12-17 (Resident File Cover Sheet): a tool that edits a PDF in place can leave the same object number twice, an old
+   *  generation and a newer one (here the catalog: 1 0 and 1 1, the file's root points at 1 1). pdf-lib keeps both and saves two
+   *  objects numbered 1, so the saved file has no valid root: Preview hangs on "Drawing the pages…", the download does not open.
+   *  Only for such a collision: drop the superseded lower generation(s) and keep the newest one as it is. Nothing is renumbered
+   *  (also safe for encrypted files, whose content is keyed to the object number and generation); any other PDF is untouched. */
+  function fixGen(doc) {
+    const ctx = doc.context, by = new Map(); let n = 0;
+    for (const [ref] of ctx.enumerateIndirectObjects()) { const a = by.get(ref.objectNumber) || []; a.push(ref); by.set(ref.objectNumber, a); }
+    for (const a of by.values()) if (a.length > 1) { a.sort((x, y) => y.generationNumber - x.generationNumber); a.slice(1).forEach(r => { ctx.delete(r); n++; }); }
+    return n;
+  }
+  const loadPdf = async bytes => { const d = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true }); fixGen(d); return d; };
   /**
    * Burns the text the sender typed into the PDF before sending, so the signer sees exactly the final text and cannot change it.
    * Text that does not fit continues on added pages when the field allows it.
@@ -774,13 +787,17 @@ const GS = (() => {
    */
   async function preparePdf(bytes, fields, title) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const doc = await loadPdf(bytes);
     const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold), ink = rgb(.07, .08, .1);
     const pages = doc.getPages(), keep = [], overflow = [], extra = [];
     for (const f of fields) {
       if (f.img) {   // a signature already applied before sending (e.g. the company's saved signature): burned in, not signed again
         const pg = pages[f.page]; if (!pg) continue; const im = await doc.embedPng(f.img), { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, k = Math.min(w / im.width, h / im.height);
         pg.drawImage(im, { x, y: y + (h - im.height * k) / 2, width: im.width * k, height: im.height * k }); continue; }
+      if (f.type === 'image') {   // Guy 2026-12-17: a picture the sender put in the box (ID copy, photo), printed before sending, kept inside its box
+        const pg = pages[f.page], v = String(f.value || ''); if (!pg || !/^data:image\/(jpeg|png);base64,/.test(v)) continue;
+        const im = /^data:image\/png/.test(v) ? await doc.embedPng(v) : await doc.embedJpg(v), { width: W, height: H } = pg.getSize(), w = f.w * W, h = f.h * H, k = Math.min(w / im.width, h / im.height);
+        pg.drawImage(im, { x: f.x * W + (w - im.width * k) / 2, y: H - f.y * H - h + (h - im.height * k) / 2, width: im.width * k, height: im.height * k }); continue; }
       if (f.type === 'oval') { const pg = pages[f.page]; if (!pg) continue; const { width: W, height: H } = pg.getSize(), w = f.w * W, h = f.h * H;   // Guy 2026-12-15: circled by the sender, printed before sending
         pg.drawEllipse({ x: f.x * W + w / 2, y: H - f.y * H - h / 2, xScale: Math.max(2, w / 2 - 1), yScale: Math.max(2, h / 2 - 1), borderColor: ink, borderWidth: 1.6 }); continue; }
       if (f.type === 'chk') { if (f.value === 'X') { if (pages[f.page]) drawTick(pages[f.page], f); } else keep.push(f); continue; }   // ticked by the sender: printed; empty: the signer may tick it
@@ -834,13 +851,13 @@ const GS = (() => {
     return removed;
   }
   /** One document: same layer clean-up, so every viewer and printer shows exactly what the original shows. */
-  async function cleanLayers(bytes) { const doc = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true }), n = dropHiddenLayers(doc); return n ? { bytes: await doc.save(), removed: n } : { bytes, removed: 0 }; }
+  async function cleanLayers(bytes) { const doc = await loadPdf(bytes), n = dropHiddenLayers(doc); return n ? { bytes: await doc.save(), removed: n } : { bytes, removed: 0 }; }
   /** Joins several PDFs into one and moves each document's fields to its new page numbers. */
   async function mergePdfs(parts) {
     const { PDFDocument } = PDFLib, out = await PDFDocument.create(), fields = [], index = [];
     let offset = 0, id = 1;
     for (const part of parts) {
-      const src = await PDFDocument.load(part.bytes, { ignoreEncryption: true }); part.hiddenRemoved = dropHiddenLayers(src); const copied = await out.copyPages(src, src.getPageIndices());
+      const src = await loadPdf(part.bytes); part.hiddenRemoved = dropHiddenLayers(src); const copied = await out.copyPages(src, src.getPageIndices());
       copied.forEach(pg => out.addPage(pg));
       (part.fields || []).forEach(f => fields.push({ ...f, id: id++, page: f.page + offset }));
       index.push({ name: part.name, start: offset, pages: copied.length });
@@ -850,7 +867,7 @@ const GS = (() => {
   }
   async function buildSigned(bytes, d) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const doc = await loadPdf(bytes);
     const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold);
     const cache = new Map(), emb = async u => { if (!cache.has(u)) cache.set(u, await doc.embedPng(u)); return cache.get(u); };
     const pages = doc.getPages(), gray = rgb(.42, .45, .48), ink = rgb(.07, .08, .1), n = pages.length;
@@ -903,7 +920,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
+  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, fixGen, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
 })();
 </script>
 
@@ -1154,7 +1171,7 @@ const MOB = (() => {
   function viewSet(v) { cur = v; $$('#bnav [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v || (b.dataset.nav === 'more' && /^(team|kb|act)$/.test(v))));
     $('#secT').textContent = NAMES[v] || ''; document.body.classList.toggle('vnew', v === 'new'); }
   /* editor tools */
-  const TOOLS = [['block', '✍', 'Sign + Name + Date', 'Signature with printed name and date'], ['sig', '✒', 'Signature'], ['ini', 'AB', 'Initials'], ['name', 'Aa', 'Name'], ['date', '📅', 'Date'], ['text', 'T', 'Text'], ['para', '¶', 'Long text', 'Descriptions, scope of work'], ['chk', '☑', 'Checkbox'], ['oval', '⬭', 'Oval', 'Circle a printed word (e.g. Increase / Decrease)']];
+  const TOOLS = [['block', '✍', 'Sign + Name + Date', 'Signature with printed name and date'], ['sig', '✒', 'Signature'], ['ini', 'AB', 'Initials'], ['name', 'Aa', 'Name'], ['date', '📅', 'Date'], ['text', 'T', 'Text'], ['para', '¶', 'Long text', 'Descriptions, scope of work'], ['chk', '☑', 'Checkbox'], ['oval', '⬭', 'Oval', 'Circle a printed word (e.g. Increase / Decrease)'], ['image', '🖼', 'Picture', 'An ID copy or photo, sized to fit its box']];
   $('#mbAdd').onclick = () => {
     if (S.tool) { setTool(null); return; }
     sheet('Add a field', TOOLS.map(([t, ic, n, sub]) => ({ ic, t: n, sub, go: () => { $(`#tools [data-t="${t}"]`).click(); if (S.tool) toast('Tap the page where it goes. Tap ' + n + ' at the top to stop.'); } })), $('#bar .who'));
@@ -1228,7 +1245,7 @@ $('#slist').addEventListener('input', e => { const t = e.target; if (!t.dataset.
   if (t.dataset.k === 'name') { renderSel(); renderFields(); } });
 $('#slist').addEventListener('click', e => {
   const d = e.target.dataset.del; if (d == null) return; if (ckBusy()) return; const i = +d;   // T-048
-  S.fields = S.fields.filter(f => f.signer !== i || f.type === 'oval').map(f => ({ ...f, signer: f.type === 'oval' ? 0 : f.signer > i ? f.signer - 1 : f.signer }));   // an oval is printed, it belongs to no signer (court R-509 #3)
+  S.fields = S.fields.filter(f => f.signer !== i || f.type === 'oval' || f.type === 'image').map(f => ({ ...f, signer: f.type === 'oval' || f.type === 'image' ? 0 : f.signer > i ? f.signer - 1 : f.signer }));   // an oval is printed, it belongs to no signer (court R-509 #3)
   S.signers.splice(i, 1); S.signers.forEach((s, j) => s.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields();
 });
 $('#addS').onclick = () => { if (ckBusy()) return; S.signers.push(mk(S.signers.length)); renderSigners(); $$('#slist input[data-k=name]').pop().focus(); };
@@ -1376,17 +1393,36 @@ async function loadDoc(buf, name, fields, parts, opt) {
   if (!S.fields.length && !(opt && opt.noAuto)) { const mine = S.bytes; toast('Finding the fields…'); S.autoP = runAuto(false, mine); S.autoP.then(() => { if (S.bytes === mine) LEARN.snap(); }, () => { }); }   // fields Sign Me places itself are not employee corrections   // in the background: the page is usable right away
 }
 
+/* Guy 2026-12-17: Picture box — the office puts an ID copy or photo in it; it is shrunk to a sensible size (long side 1600 px) and
+   printed inside the box (whole picture, centred) before the document is sent. Drag the dot to make the box bigger or smaller. */
+function picPick(id) {
+  let inp = document.getElementById('picIn'); if (!inp) { inp = document.createElement('input'); inp.type = 'file'; inp.id = 'picIn'; inp.accept = 'image/*'; inp.hidden = true; document.body.append(inp); }
+  inp.value = ''; inp.onchange = async () => { const file = inp.files[0], f = F(id); if (!file || !f) return;
+    try { f.value = await picShrink(file); S.sel = id; renderFields(); } catch (e) { toast('This picture could not be opened. Use a JPG or PNG photo.'); } };
+  inp.click();
+}
+async function picShrink(file) {
+  const url = URL.createObjectURL(file); try {
+    const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.85);
+  } finally { URL.revokeObjectURL(url); }
+}
 /* fields */
 function setTool(t) { if (S.cs && t && !['sig', 'ini', 'date', 'name', 'block'].includes(t)) { toast('A signed contract is never written on: only the company signature, initials, name and date can be added.'); t = null; } S.tool = t; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('.page').forEach(p => p.classList.toggle('placing', !!t)); if (typeof MOB !== 'undefined') MOB.sync(); }
 $('#tools').onclick = e => { const t = e.target.dataset.t; if (!t) return; if (!S.bytes) { toast('Open a PDF first'); return; } setTool(S.tool === t ? null : t); };
 $('#vNew').addEventListener('click', e => {
+  { const pc = !S.tool && e.target.closest('.ov .f [data-pic]'); if (pc) { if (ckBusy()) return; const id = +pc.closest('.f').dataset.id;
+    if (pc.tagName === 'IMG' && S.sel !== id) { S.sel = id; renderFields(); return; }   // first tap selects (to move/resize); tap again to change the picture
+    picPick(id); return; } }
   const ov = e.target.closest('.ov'); if (ov && !S.tool && e.target === ov && S.sel) { if (S._pdF) { S._pdF = false; return; } S.sel = null; renderFields(); return; }   // a click that STARTED on a field (re-drawn meanwhile) is not an outside click
   if (!ov || !S.tool || e.target !== ov) return; if (ckBusy()) return;   // T-048: no new field on a half-built package
   const p = +ov.parentNode.dataset.p, pg = S.pages[p], r = ov.getBoundingClientRect();
   const px = (e.clientX - r.left) / r.width * pg.w, py = (e.clientY - r.top) / r.height * pg.h;
   const add = (type, x, y) => { const [w, h] = SIZE[type]; x = Math.max(0, Math.min(pg.w - w, x)); y = Math.max(0, Math.min(pg.h - h, y));
-    S.fields.push({ id: S.nextF++, page: p, type, signer: type === 'oval' ? 0 : S.active, x: x / pg.w, y: y / pg.h, w: w / pg.w, h: h / pg.h, value: '', fs: 0, key: '' }); };
+    S.fields.push({ id: S.nextF++, page: p, type, signer: type === 'oval' || type === 'image' ? 0 : S.active, x: x / pg.w, y: y / pg.h, w: w / pg.w, h: h / pg.h, value: '', fs: 0, key: '' }); };
   if (S.tool === 'block') { const x = px - 95, y = py - 23; add('sig', x, y); add('name', x, y + 52); add('date', x + 178, y + 52); }
+  else if (S.tool === 'image') { const [w, h] = SIZE.image; add('image', px - w / 2, py - h / 2); const id = S.nextF - 1; S.sel = id; setTool(null); renderFields(); picPick(id); return; }
   else { const [w, h] = SIZE[S.tool]; add(S.tool, px - w / 2, S.tool === 'para' ? py - 10 : py - h / 2); if (S.tool === 'para') autoLines(S.fields[S.fields.length - 1]); if (S.tool === 'text' || S.tool === 'para') { S.sel = S.nextF - 1; setTool(null); } }
   renderFields();
 });
@@ -1643,13 +1679,14 @@ function renderFields() {
     } else if (coSide(f) && S.co && S.co.mode !== 'esign') { const r = coRep();
       body = S.co.mode === 'rep' && r ? (f.type === 'sig' || f.type === 'ini' ? ((f.type === 'sig' ? r.sig : r.ini) ? `<img src="${f.type === 'sig' ? r.sig : r.ini}" style="max-width:100%;max-height:100%;object-fit:contain;display:block;margin:auto">` : '<div class="ph">No saved initials</div>') : `<div class="ph val" style="text-align:left">${esc(f.type === 'date' ? today() : r.name)}</div>`) : '<div class="ph">Blank — on paper</div>';
       d.classList.add('cofield');
-    } else if (f.type === 'oval') { body = '<div class="ph"></div>'; d.classList.add('ovalf'); }   // Guy 2026-12-15 (Jethro): printed on the document before sending
+    } else if (f.type === 'image') { body = f.value ? `<img data-pic src="${esc(f.value)}" alt="Picture" title="Click to change the picture" style="object-position:center">` : '<div class="ph" data-pic style="cursor:pointer;justify-content:center">🖼 Click to add a picture</div>'; d.classList.add('picf'); }
+    else if (f.type === 'oval') { body = '<div class="ph"></div>'; d.classList.add('ovalf'); }   // Guy 2026-12-15 (Jethro): printed on the document before sending
     else if (f.type === 'chk') body = `<div class="ph" data-tick title="Click to tick now, or leave empty for the signer" style="cursor:pointer;font-weight:700;justify-content:center;border:1.5px solid #333;background:#fff">${f.value === 'X' ? '✓' : ''}</div>`;
     else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : f.auto ? 'Last day to cancel (auto)' : 'Date (auto)'}</div>`;
     const lbl = isTxt(f) && f.key ? f.key : LABEL[f.type];
     if (f.review) d.classList.add('rev'); if (S.sel === f.id) d.classList.add('sel');
     const opts = S.signers.map((x, i) => `<option value="${i}" ${i === f.signer && !f.review ? 'selected' : ''}>${esc(sName(i))}</option>`).join('');
-    d.innerHTML = `<div class="tab" data-drag>${esc(lbl)} · ${f.type === 'oval' ? 'printed before sending' : `<select data-sg aria-label="Who fills this">${f.review ? '<option selected>Signer assignment required</option>' : ''}${opts}</select>`}${warn}<button data-x aria-label="Remove field">×</button></div>${body}<div class="rs" data-rs></div>`;
+    d.innerHTML = `<div class="tab" data-drag>${esc(lbl)} · ${f.type === 'oval' || f.type === 'image' ? 'printed before sending' : `<select data-sg aria-label="Who fills this">${f.review ? '<option selected>Signer assignment required</option>' : ''}${opts}</select>`}${warn}<button data-x aria-label="Remove field">×</button></div>${body}<div class="rs" data-rs></div>`;
     pg.ov.append(d);
     if (S.sel === f.id && isTxt(f)) editBox(f, d, pg);
   }
@@ -1929,7 +1966,7 @@ $('#sendBtn').onclick = async () => {
   if (S.cs) { const cu = (S.cs.customers || []).map(c => String(c.email || '').trim().toLowerCase()).filter(Boolean), dup = keepS.map(i => S.signers[i]).find(s => cu.includes(String(s.email || '').trim().toLowerCase()));
     if (dup) { toast(dup.name + ' already signed as the customer. A countersignature goes to the company representative only.'); return; } }
   const remap = new Map(keepS.map((o, n) => [o, n]));
-  fin.fields = fin.fields.filter(f => f.img || f.type === 'oval' || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim())).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
+  fin.fields = fin.fields.filter(f => f.type === 'image' ? !!f.value : f.img || f.type === 'oval' || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim())).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
   // schedule rows the salesperson did not use stay empty (row 1 is required); a stage's date is printed only when the original gives one
   const payUsed = n => S.fields.some(g => new RegExp('^Payment ' + n + ' (Amount|Work|Date)$').test(g.key || '') && String(g.value || '').trim()), optKey = k => { const m = /^Payment (\d) (Amount|Work|Date)$/.exec(k || ''); return !!m && (m[2] === 'Date' || (m[1] !== '1' && !payUsed(m[1]))); };
   const missing = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !optKey(f.key) && !String(f.value || '').trim()).map(f => f.key);
@@ -1975,11 +2012,13 @@ $('#sentOk').onclick = () => $('#sentM').classList.remove('show');
 $('#sentLinks').addEventListener('click', async e => { const c = e.target.dataset.copy; if (!c) return; try { await navigator.clipboard.writeText(c); toast('Link copied'); } catch (x) { toast(c); } });
 
 /* ---------- Undo / Redo: every change to the fields is a step (add, move, resize, delete, text, signer) ---------- */
-const HIST = { list: [], at: -1, busy: false, doc: null };
-const histKey = () => JSON.stringify(S.fields.map(({ _over, _small, _below, ...f }) => f));
+const HIST = { list: [], at: -1, busy: false, doc: null, pk: new Map(), pv: new Map() };
+/* A picture is kept once per document, not in every one of the 100 undo steps (court 2026-12-17: memory on phones). */
+const picRef = v => { let k = HIST.pk.get(v); if (!k) { k = 'pic:' + (HIST.pk.size + 1); HIST.pk.set(v, k); HIST.pv.set(k, v); } return k; };
+const histKey = () => JSON.stringify(S.fields.map(({ _over, _small, _below, ...f }) => f.type === 'image' && f.value ? { ...f, value: picRef(f.value) } : f));
 function histSnap() {
   if (HIST.busy || !S.bytes) return;
-  if (HIST.doc !== S.bytes) { HIST.doc = S.bytes; HIST.list = []; HIST.at = -1; }   // a new document starts a new history
+  if (HIST.doc !== S.bytes) { HIST.doc = S.bytes; HIST.list = []; HIST.at = -1; HIST.pk = new Map(); HIST.pv = new Map(); }   // a new document starts a new history
   const k = histKey(); if (HIST.list[HIST.at] === k) return;
   HIST.list = HIST.list.slice(0, HIST.at + 1); HIST.list.push(k); if (HIST.list.length > 100) HIST.list.shift(); HIST.at = HIST.list.length - 1; histBtns();
 }
@@ -1987,7 +2026,7 @@ function histBtns() { $('#undoBtn').disabled = HIST.at <= 0; $('#redoBtn').disab
 function histGo(d) {
   if (typeof CK !== 'undefined' && CK.applyP) { toast('Wait a moment — Cook is still preparing the documents.'); return; }   // T-047: Undo/Redo (buttons, Ctrl+Z/Y, phone menu) never rewrites a half-built package
   const n = HIST.at + d; if (n < 0 || n >= HIST.list.length) return; HIST.at = n; HIST.busy = true;
-  S.fields = JSON.parse(HIST.list[n]); S.nextF = S.fields.reduce((m, f) => Math.max(m, f.id), 0) + 1; S.sel = null;
+  S.fields = JSON.parse(HIST.list[n]); S.fields.forEach(f => { if (f.type === 'image' && HIST.pv.has(f.value)) f.value = HIST.pv.get(f.value); }); S.nextF = S.fields.reduce((m, f) => Math.max(m, f.id), 0) + 1; S.sel = null;
   S.fields.forEach(f => { if (f.key && isTxt(f)) S.info[f.key] = f.value || ''; });
   renderInfo(); renderFields(); HIST.busy = false; histBtns(); toast(d < 0 ? 'Undone' : 'Redone');
 }
@@ -2402,7 +2441,7 @@ function showDocs(list) {
 function learnCopy() { try {
   const docs = (S.parts || []).map(p => p.name || p.title || '').filter(Boolean);
   const fields = S.fields.map(f => ({ page: f.page, type: f.type, key: f.key || '', role: (S.signers[f.signer] || {}).role || f.role || '', x: f.x, y: f.y, w: f.w, h: f.h,
-    value: f.type === 'sig' || f.type === 'ini' ? '' : f.type === 'chk' ? (f.value ? 'x' : '') : String(f.value || '').slice(0, 6000) }));
+    value: f.type === 'sig' || f.type === 'ini' || f.type === 'image' ? '' : f.type === 'chk' ? (f.value ? 'x' : '') : String(f.value || '').slice(0, 6000) }));
   const info = {}; Object.keys(S.info || {}).forEach(k => { if (!/#|^_/.test(k)) info[k] = String(S.info[k] == null ? '' : S.info[k]).slice(0, 6000); });
   const cook = (typeof CK !== 'undefined' && CK.done) ? { note: CK.done.note || '', ids: (CK.done.ids || []).length } : null;
   return { v: 1, docs, fields, info, gates: (typeof CK !== 'undefined' && CK.sendDecisions) || [], cook };
@@ -3578,7 +3617,7 @@ $('#ckOut').addEventListener('click', async e => {
   // T-025 (Guy: one homeowner signs): the company templates carry a second-customer signer; with no second signer on the original, the empty row goes
   { const add = String(S.info['Additional Signer'] || (CK.info || {})['Additional Signer'] || '').trim(); let rm = 0;
     if (!add) for (let i = S.signers.length - 1; i > 0; i--) { const sg = S.signers[i]; if (sg.role !== 'company' && !String(sg.name || '').trim() && !String(sg.email || '').trim()) {
-      S.fields = S.fields.filter(f => f.signer !== i || f.type === 'oval').map(f => ({ ...f, signer: f.type === 'oval' ? 0 : f.signer > i ? f.signer - 1 : f.signer })); S.signers.splice(i, 1); rm++; } }
+      S.fields = S.fields.filter(f => f.signer !== i || f.type === 'oval' || f.type === 'image').map(f => ({ ...f, signer: f.type === 'oval' || f.type === 'image' ? 0 : f.signer > i ? f.signer - 1 : f.signer })); S.signers.splice(i, 1); rm++; } }
     if (rm) { S.signers.forEach((sg, j) => sg.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields(); note = (note ? note + ' ' : '') + 'One homeowner signs: the empty additional-customer signer was removed.'; } }
   CK.done = { ids, note }; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
   toast(CK.sendWait ? (note ? note + ' ' : '') + 'The documents are ready — sending now.' : (note || 'Done. Check every page, then send.'));   // T-046: no stale 'send' prompt while a Send waits
@@ -3687,9 +3726,9 @@ async function runAuto(loud, mine, minPage) {
 /* save as template */
 $('#saveTplBtn').onclick = async () => { if (!(await ckReady(false, 'saved as a template'))) return;   // T-046 court R1 #3
   if (!S.bytes) { toast('Open a PDF first'); return; }
-  if (S.fields.some(f => f.type === 'oval')) toast('Ovals are not saved in a template: each document is circled before it is sent.');   // court R-509 #1 (an oval circles a fact of one document)
+  if (S.fields.some(f => f.type === 'oval' || f.type === 'image')) toast('Ovals and pictures are not saved in a template: they are added to each document before it is sent.');   // court R-509 #1 (an oval circles a fact of one document)
   if (S.editTpl) { const b = $('#saveTplBtn'); b.disabled = true;
-    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.filter(f => f.type !== 'oval').map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: key ? '' : value })) });
+    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.filter(f => f.type !== 'oval' && f.type !== 'image').map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: key ? '' : value })) });
       toast('Template saved. It is ready in Templates.'); TPL.list = []; } catch (e) { toast(e.message); }
     b.disabled = false; return; }
   if (!TPL.list.length && !Object.keys(TPL.folders).length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; } catch (e) { } }
@@ -3707,7 +3746,7 @@ $('#tpGo').onclick = async () => {
   const keep = $('#tpKeep').checked, b = $('#tpGo'); b.disabled = true;
   try {
     await run('tplSave', KEY, { name, folder, company: $('#tpCo').value, pdf: bytesToB64(S.bytes), pages: S.pages.length,
-      fields: S.fields.filter(f => f.type !== 'oval').map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: keep && !key ? value : '' })) });
+      fields: S.fields.filter(f => f.type !== 'oval' && f.type !== 'image').map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: keep && !key ? value : '' })) });
     $('#tplM').classList.remove('show'); toast('Saved in ' + $('#tpCo').value + ' › ' + folder); TPL.list = []; 
   } catch (e) { toast(e.message); }
   b.disabled = false;
