@@ -1178,7 +1178,7 @@ const MOB = (() => {
   document.addEventListener('focusout', () => setTimeout(() => { const a = document.activeElement; if (!a || !a.matches('input,textarea,select')) document.body.classList.remove('typing'); }, 80));
   /* long text in full screen */
   function fullText(f, ta) { $('#fsH').textContent = f.key || 'Long text'; $('#fsN').textContent = 'Type freely. The document updates as you type; spacing and size stay as you set them.';
-    const T = $('#fsT'); T.value = ta.value; T.oninput = () => { ta.value = T.value; ta.dispatchEvent(new Event('input')); };
+    const T = $('#fsT'); T.value = ta.value; T.onbeforeinput = e => { if (ckBusy()) e.preventDefault(); }; T.oninput = () => { ta.value = T.value; ta.dispatchEvent(new Event('input')); if (T.value !== ta.value) T.value = ta.value; };   // T-051: refused while Cook rebuilds; text the field did not take is not kept here either
     $('#fsM').classList.add('show'); setTimeout(() => T.focus(), 60);
     $('#fsDone').onclick = () => { $('#fsM').classList.remove('show'); renderFields(); }; }
   mq.addEventListener('change', () => { if (!phone()) { panels(false); close(); } });
@@ -1754,7 +1754,9 @@ function editBox(f, d, pg) {
         toast('Done. Read it carefully before sending.' + (a.missing && a.missing.length ? ' Still needed: ' + a.missing.join(', ') : '')); } catch (err) { toast(err.message); } return; }
     if (o === 'lines') { if (f.free && (f.lg || f.ls)) { f.free = false; f.sp = 0; toast('Text follows the printed lines again.'); renderFields(); return; } if (f.lg) { f.lg = 0; f.fb = 0; f.ls = null; f.nl = true; } else { f.nl = false; const r = detectLines(f, pg); if (!r) { toast('No printed lines found inside this box. Make the box cover the lines.'); return; } f.lg = r.lg; f.fb = r.fb; f.ls = r.ls; toast(`Found ${r.count} lines. Each line of text now sits on its printed line.`); } renderFields(); }
   };
-  ta.addEventListener('input', () => { f.value = ta.value; if (f.key) { S.info[f.key] = ta.value; syncKey(f.key, f.id); } else if (f.adfSection) { adfToInfo(); const i = document.querySelector('#infoF [data-key="Project Description"]'); if (i) i.value = S.info['Project Description']; } });
+  ta.addEventListener('beforeinput', e => { if (ckBusy()) e.preventDefault(); });   // T-051: no typing into a field of a half-built package (Cook's rounds replace the fields and S.info)
+  ta.addEventListener('input', () => { if (typeof CK !== 'undefined' && CK.applyP) { ta.value = f.value || ''; ckBusy(); return; }   // T-051: an input that was not cancellable (IME, autofill) is undone, nothing reaches S.info
+    f.value = ta.value; if (f.key) { S.info[f.key] = ta.value; syncKey(f.key, f.id); } else if (f.adfSection) { adfToInfo(); const i = document.querySelector('#infoF [data-key="Project Description"]'); if (i) i.value = S.info['Project Description']; } });
   ta.addEventListener('blur', e => { setTimeout(() => { if (!d.isConnected) return; if (!document.activeElement || !d.parentNode.contains(document.activeElement)) { const t = textHtml(f, pg, f.value); d.querySelectorAll('.ln,.ph.empty').forEach(n => n.remove()); d.insertAdjacentHTML('afterbegin', f.value ? t.html : ''); } }, 0); });
   if (document.activeElement === document.body || !document.activeElement) { if (innerWidth >= 600) ta.focus({ preventScroll: true }); }   /* CI-001: on a phone the first tap only selects the box (no keyboard, the page never moves under the finger); tapping the text box itself starts typing */   // CI-001: never move the page under the finger (the tap's click would land on another field)
 }
@@ -1875,10 +1877,12 @@ $('#vNew').addEventListener('pointerdown', e => {
   if (ckBusy()) { e.preventDefault(); return; }   // T-050: no moving or resizing a field on a half-built package
   const d = hd.closest('.f'), f = F(d.dataset.id), r = d.parentNode.getBoundingClientRect(), rs = hd.hasAttribute('data-rs'), sx = e.clientX, sy = e.clientY, o = { ...f };
   hd.setPointerCapture(e.pointerId); e.preventDefault();
-  const mv = ev => { const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
+  const stop = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); try { hd.releasePointerCapture(e.pointerId); } catch (x) { } };
+  const busy = () => { if (!(typeof CK !== 'undefined' && CK.applyP)) return false; stop(); Object.assign(f, { x: o.x, y: o.y, w: o.w, h: o.h }); if (d.isConnected) place(d, f); ckBusy(); return true; };   // T-051: Cook started during a drag/resize: the field goes back to where it was, the drag ends
+  const mv = ev => { if (busy()) return; const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
     if (rs) { f.w = Math.max(.03, Math.min(1 - f.x, o.w + dx)); f.h = Math.max(.012, Math.min(1 - f.y, o.h + dy)); }
     else { f.x = Math.max(0, Math.min(1 - f.w, o.x + dx)); f.y = Math.max(0, Math.min(1 - f.h, o.y + dy)); } place(d, f); };
-  const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); if (f.type === 'para') { autoLines(f); renderFields(); } else if (rs) renderFields(); };
+  const up = () => { if (busy()) return; stop(); if (f.type === 'para') { autoLines(f); renderFields(); } else if (rs) renderFields(); };
   hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
 });
 
@@ -1888,7 +1892,8 @@ $('#vNew').addEventListener('pointerdown', e => {
    saved or added to — opening another document stays possible. */
 /* T-048: an edit of the fields or signers (add/remove/reassign signer, role, field ×, tick, place, __smx.del) while Cook rebuilds is refused
    (T-049 adds Auto-place fields, the AI Assistant's Do it, __smx.set/__smx.add; T-050 the selected field's toolbar — Copy to…, information tag,
-   format, Write with AI (also checked again after the AI answers), Lines — and drag/resize):
+   format, Write with AI (also checked again after the AI answers), Lines — and drag/resize; T-051 typing in the field's text box and a drag/resize
+   already in progress when Cook starts — the field goes back to where it was):
    Cook's last round removes the empty additional-customer signer and renumbers the fields' signers, and each round replaces the fields. */
 function ckBusy() { if (typeof CK !== 'undefined' && CK.applyP) { toast('Wait a moment — Cook is still preparing the documents.'); return true; } return false; }
 function ckFailMsg(what) { return 'The documents were not fully prepared (' + S.ckFail + '), so this package cannot be ' + what + '. Open Cook Me a Printed Contract again and press Prepare the documents.'; }
