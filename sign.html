@@ -130,7 +130,8 @@ main{padding:24px max(3vw,12px) 80px;display:flex;flex-direction:column;align-it
 <div class="mask" id="adoptM"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="adT">
   <h2 id="adT">Adopt your signature</h2>
   <p class="sub" id="adSub"></p>
-  <div class="seg"><button id="mDraw" class="on" type="button">Draw</button><button id="mType" type="button">Type</button></div>
+  <div class="seg" hidden><button id="mDraw" class="on" type="button">Draw</button><button id="mType" type="button" hidden disabled>Type</button></div>
+  <p class="sub" id="adHand" style="margin:0 0 8px">Sign by hand with your finger or mouse. A typed name is not accepted.</p>
   <div class="pad" id="drawPad"><div class="base"></div><div class="x">×</div><canvas id="cv"></canvas><button class="btn sm clr" id="clr" type="button">Clear</button></div>
   <div class="pad typed" id="typePad" hidden></div>
   <div class="acts" style="margin-top:16px"><button class="btn" id="adCancel" type="button">Cancel</button><button class="btn pri" id="adGo" type="button">Adopt</button></div>
@@ -320,14 +321,14 @@ const GS = (() => {
   }
   /* ---- signature pad ---- */
   const cv = $('#cv'), cx = cv.getContext('2d');
-  let mode = 'draw', inked = false, last = null, cur = null;
-  function sizePad() { const r = cv.getBoundingClientRect(), k = 2; cv.width = r.width * k; cv.height = r.height * k; cx.setTransform(k, 0, 0, k, 0, 0); cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#1a2b6d'; cx.fillStyle = '#1a2b6d'; cx.lineWidth = 2.4; inked = false; }
+  let mode = 'draw', inked = false, last = null, cur = null, inkLen = 0;
+  function sizePad() { const r = cv.getBoundingClientRect(), k = 2; cv.width = r.width * k; cv.height = r.height * k; cx.setTransform(k, 0, 0, k, 0, 0); inkLen = 0; cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#1a2b6d'; cx.fillStyle = '#1a2b6d'; cx.lineWidth = 2.4; inked = false; }
   function setMode(m) { mode = m; $('#mDraw').classList.toggle('on', m === 'draw'); $('#mType').classList.toggle('on', m === 'type'); $('#drawPad').hidden = m !== 'draw'; $('#typePad').hidden = m !== 'type'; if (m === 'draw') requestAnimationFrame(sizePad); }
-  $('#mDraw').onclick = () => setMode('draw'); $('#mType').onclick = () => setMode('type');
-  $('#clr').onclick = () => { cx.clearRect(0, 0, cv.width, cv.height); inked = false; };
-  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); last = { x: e.clientX - r.left, y: e.clientY - r.top }; cx.beginPath(); cx.arc(last.x, last.y, 1.1, 0, 7); cx.fill(); inked = true; });
+  $('#mDraw').onclick = () => setMode('draw');   // Guy 2026-12-17: signature and initials are always drawn by hand; typing a name is no longer offered
+  $('#clr').onclick = () => { cx.clearRect(0, 0, cv.width, cv.height); inked = false; inkLen = 0; };
+  cv.addEventListener('pointerdown', e => { try { cv.setPointerCapture(e.pointerId); } catch (x) { } const r = cv.getBoundingClientRect(); last = { x: e.clientX - r.left, y: e.clientY - r.top }; cx.beginPath(); cx.arc(last.x, last.y, 1.1, 0, 7); cx.fill(); inked = true; });
   cv.addEventListener('pointermove', e => { if (!last) return; const r = cv.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top }, m = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
-    cx.beginPath(); cx.moveTo(last.mx ?? last.x, last.my ?? last.y); cx.quadraticCurveTo(last.x, last.y, m.x, m.y); cx.stroke(); last = { ...p, mx: m.x, my: m.y }; });
+    cx.beginPath(); cx.moveTo(last.mx ?? last.x, last.my ?? last.y); cx.quadraticCurveTo(last.x, last.y, m.x, m.y); cx.stroke(); inkLen += Math.hypot(p.x - last.x, p.y - last.y); last = { ...p, mx: m.x, my: m.y }; });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => cv.addEventListener(t, () => last = null));
   function trim(c) {
     const g = c.getContext('2d'), W = c.width, H = c.height, d = g.getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = -1, y1 = -1;
@@ -353,10 +354,10 @@ const GS = (() => {
   $('#adGo').onclick = async () => {
     if (!cur) return;
     let img;
-    if (mode === 'draw') { if (!inked) { toast('Draw in the box first'); return; } img = trim(cv); }
-    else img = await typed(cur.kind === 'ini' ? initials(cur.name) : cur.name);
+    if (!inked || inkLen < (cur.kind === 'ini' ? 25 : 60)) { toast('Sign by hand in the box (finger or mouse)'); return; }
+    img = trim(cv);
     if (!img) { toast('Nothing to adopt'); return; }
-    $('#adoptM').classList.remove('show'); cur.res({ img, method: mode === 'draw' ? 'drawn' : 'typed' }); cur = null;
+    $('#adoptM').classList.remove('show'); cur.res({ img, method: 'drawn' }); cur = null;
   };
 
   /* ---- build the signed PDF ---- */
@@ -504,18 +505,19 @@ const GS = (() => {
       .forEach(([k, v]) => { const lines = wrap(v, hv, 9, 386); nl(12); cp.drawText(k, { x: 56, y: cy, size: 9, font: hb, color: gray }); lines.forEach((ln, i) => { if (i) cy -= 12; cp.drawText(ln, { x: 170, y: cy, size: 9, font: hv, color: ink }); }); cy -= 16; });
     cy -= 10; txt('Signers', { size: 13, bold: true, gap: 20 });
     for (const s of d.signers) {
-      nl(128);
+      nl(160);   // room for a device line of up to 4 lines (IP, 2026-12-17)
       txt(s.name + '  <' + s.email + '>', { bold: true, size: 11, gap: 14 });
       txt(s.verifiedAt ? 'Authentication: one-time code emailed to ' + s.email + ', entered ' + stamp(s.verifiedAt, d.tz)
         : 'Authentication: personal signing link emailed to ' + s.email + ' (no code required). Opened ' + stamp(s.viewedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
       txt('Consent to electronic signature: ' + stamp(s.consentAt, d.tz) + '   ·   Signed: ' + stamp(s.signedAt, d.tz), { size: 8.5, color: gray, gap: 12 });
-      txt('Adopted: ' + (s.method || 'n/a') + '   ·   Device: ' + String(s.ua || '').slice(0, 90), { size: 7.5, color: gray, gap: 8 });
+      txt('Adopted: ' + (s.method || 'n/a') + '   ·   Device: ' + String(s.ua || '').slice(0, 300), { size: 7.5, color: gray, gap: 8 });   // Guy 2026-12-17: full device line incl. IP / time zone / screen
       if (s.sig) { const im = await emb(s.sig), k = Math.min(180 / im.width, 40 / im.height); cp.drawImage(im, { x: 56, y: cy - 42, width: im.width * k, height: im.height * k }); }
       if (s.ini) { const im = await emb(s.ini), k = Math.min(70 / im.width, 34 / im.height); cp.drawImage(im, { x: 260, y: cy - 40, width: im.width * k, height: im.height * k }); }
       cy -= 56; cp.drawLine({ start: { x: 56, y: cy + 6 }, end: { x: 556, y: cy + 6 }, thickness: .5, color: rgb(.85, .86, .87) }); cy -= 8;
     }
     cy -= 6; txt('Event history (' + d.tz + ')', { size: 13, bold: true, gap: 18 });
-    for (const e of d.events) txt(stamp(e.t, d.tz) + '   ' + e.actor + ': ' + e.event + (e.detail ? ' - ' + e.detail : ''), { size: 7.5, gap: 11 });
+    const ipOf = u => { const m = /\| IP ([^|]+)/.exec(String(u || '')); return m ? m[1].trim() : ''; };
+    for (const e of d.events) { const ip = /Opened|Signed|verified|Consented/i.test(e.event || '') ? ipOf(e.ua) : ''; txt(stamp(e.t, d.tz) + '   ' + e.actor + ': ' + e.event + (e.detail ? ' - ' + e.detail : '') + (ip ? ' (IP ' + ip + ')' : ''), { size: 7.5, gap: 11 }); }
     cy -= 8;
     txt('Each signer consented to use electronic records and signatures under the U.S. ESIGN Act and the Uniform Electronic Transactions Act.', { size: 7.5, color: gray, gap: 10 });
     txt('The sender keeps the SHA-256 fingerprint of this signed file. Any later change to the file changes the fingerprint.', { size: 7.5, color: gray });
@@ -532,7 +534,21 @@ const GS = (() => {
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 document.getElementById('co').textContent = 'Sign Me';
 const { $, $$, COLORS, LABEL, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, textHtml, fitSigned } = GS;
-const UA = navigator.userAgent;
+/** Guy 2026-12-17: the audit trail records who signed from where — public IP (as seen by an IP echo service, the Apps Script
+ *  backend cannot see it), time zone, screen and language next to the full browser string. Never blocks signing: no answer in
+ *  2.5 s = "IP unknown". Kept as one string so it rides on the existing `ua` argument (works with the live backend unchanged). */
+const UA0 = navigator.userAgent;
+let NET_IP = '';
+const NET0 = (async () => { try { const c = new AbortController(), tm = setTimeout(() => c.abort(), 2500);
+  const r = await fetch('https://api.ipify.org?format=json', { signal: c.signal, credentials: 'omit', cache: 'no-store' });
+  const j = await r.json(); clearTimeout(tm); if (/^[0-9a-fA-F.:]{3,45}$/.test(String(j && j.ip || ''))) NET_IP = j.ip; } catch (e) { } })();
+const NET = Promise.race([NET0, new Promise(z => setTimeout(z, 2700))]);   // the IP lookup never holds up opening or signing
+const devInfo = () => { let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { }
+  return ' | IP ' + (NET_IP || 'unknown') + ' | TZ ' + tz + ' | Screen ' + screen.width + 'x' + screen.height + '@' + (window.devicePixelRatio || 1) + ' | Lang ' + (navigator.language || ''); };
+/** The server keeps 300 characters: the device info (with the IP) always fits, a very long browser string is shortened instead. */
+const mkUA = () => { const d = devInfo(); return UA0.slice(0, Math.max(0, 300 - d.length)) + d; };
+let UA = mkUA();
+NET.then(() => { UA = mkUA(); });
 let sess = null, D = null, pages = [], sig = null, ini = null, sigMethod = 'drawn', iniMethod = 'drawn';
 const main = $('#main');
 const card = html => { main.innerHTML = `<div class="card">${html}</div>`; };
@@ -581,14 +597,14 @@ async function openDoc(pre) {
     try { const full = await FULL; PDFBYTES = b64ToBytes(full.pdf); const y = window.scrollY;
       main.querySelectorAll('.page, #moreP').forEach(n => n.remove()); pages = await renderPdf(PDFBYTES, main); render(); window.scrollTo(0, y); $('#finishBtn').hidden = false; render(); }
     catch (e) { const n = $('#moreP'); if (n) n.textContent = 'Could not load the whole document. Reload the page.'; }
-    try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerViewed', args: [TOKEN, UA] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { }
+    NET.then(() => { UA = mkUA(); try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerViewed', args: [TOKEN, UA] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { } });
     return;
   }
   PDFBYTES = b64ToBytes(D.pdf); D.pdf = null;   // kept once, in memory: used again to seal the final copy without downloading it twice
   (D.fields || []).forEach(f => { if ((f.type === 'text' || f.type === 'para') && String(f.value || '').trim()) f.pre = true; });   // filled in by the sender: shown, not editable
   main.innerHTML = `<div class="banner">Hi ${esc(D.name)} — tap each <b>Sign here</b> and <b>Initial</b> box, fill any text boxes, then press <b>Finish</b>.</div>`;
   pages = await renderPdf(PDFBYTES, main);
-  try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerViewed', args: [TOKEN, UA] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { }   // audit: opened (not waited for)
+  NET.then(() => { UA = mkUA(); try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerViewed', args: [TOKEN, UA] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { } });   // audit: opened (not waited for)
   $('#finishBtn').hidden = false; render();
   const first = $('.f.mine'); if (first) first.scrollIntoView({ block: 'center' });
 }
@@ -621,7 +637,7 @@ const progKey = async () => { if (PKEY) return PKEY; try { const h = await crypt
 function saveProg() { try { if (!D || !PKEY) return; const m = mine(); localStorage.setItem(PKEY, JSON.stringify({ t: Date.now(), sig, ini, sigMethod, iniMethod,
   done: m.filter(f => f.done).map(f => f.id), values: Object.fromEntries(m.filter(f => !f.pre && (f.type === 'text' || f.type === 'para' || f.type === 'chk')).map(f => [f.id, f.value || ''])) })); } catch (e) { } }
 function loadProg() { try { if (!PKEY) return; const p = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (!p || Date.now() - p.t > 14 * 864e5) { localStorage.removeItem(PKEY); return; }
-  sig = p.sig || sig; ini = p.ini || ini; sigMethod = p.sigMethod || sigMethod; iniMethod = p.iniMethod || iniMethod;
+  if (p.sigMethod === 'drawn') { sig = p.sig || sig; sigMethod = 'drawn'; } if (p.iniMethod === 'drawn') { ini = p.ini || ini; iniMethod = 'drawn'; }   // a typed signature saved before 2026-12-17 is not restored: it is drawn again
   mine().forEach(f => { if (p.done.indexOf(f.id) >= 0 && ((f.type === 'sig' && sig) || (f.type === 'ini' && ini))) f.done = true; if (p.values && f.id in p.values && !f.pre) f.value = p.values[f.id]; });
   if (p.done.length) toast('Welcome back — your progress was kept'); } catch (e) { } }
 const clearProg = () => { try { if (PKEY) localStorage.removeItem(PKEY); } catch (e) { } };
@@ -682,7 +698,7 @@ main.addEventListener('click', async e => {
   const have = f.type === 'sig' ? sig : ini;
   if (!have) {
     const r = await adopt({ name: D.name, kind: f.type }); if (!r || SUBMITTING || SUBMITTED) return;
-    if (f.type === 'sig') { sig = r.img; sigMethod = r.method; if (r.method === 'typed' && !ini && mine().some(x => x.type === 'ini')) { ini = await typed(initials(D.name)); iniMethod = 'typed'; } }
+    if (f.type === 'sig') { sig = r.img; sigMethod = r.method; }   // initials are drawn too (Guy 2026-12-17): never generated from a typed name
     else { ini = r.img; iniMethod = r.method; }
   }
   f.done = true; render();
@@ -734,6 +750,7 @@ $('#finGo').onclick = async () => {
   const values = {}; mine().filter(f => f.type === 'text' || f.type === 'para' || f.type === 'chk').forEach(f => values[f.id] = f.value || '');
   const payload = { consent: true, sig: mine().some(f => f.type === 'sig') ? sig : null, ini: mine().some(f => f.type === 'ini') ? ini : null, sigMethod, iniMethod, values };
   let r = null, err = null;
+  await NET; UA = mkUA();   // the IP lookup started on page load; it never waits more than 2.5 s
   for (let tries = 0; tries < 3 && !r; tries++) {   // a dropped connection is retried with the same submission
     try { r = await withSess('signerSubmit', payload, UA); } catch (e) { err = e; if (!/connection|answer/i.test(e.message)) break; await new Promise(z => setTimeout(z, 1500 * (tries + 1))); }
   }
