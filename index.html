@@ -1361,9 +1361,9 @@ const LEARN = {
     const now = {}; S.fields.forEach(f => now[f.id] = 1); b.fields.forEach(o => { if (!now[o.id] && !(o.auto && reb._rebuilt.has(o.auto + '|' + o.page + '|' + o.type))) { const t = P(LEARN.part(o));   // an automatic box is 'deleted' only when Sign Me did not rebuild that kind of box there (court T-042 #3)
       t.deleted[o.type] = (t.deleted[o.type] || 0) + 1; } });
     const out = { v: 1, flow: CK.done ? 'cook' : (S.parts && S.parts.length ? 'templates' : 'upload'), docs: (S.parts || []).map(p => LEARN.tname(p.name)), per };
-    if (CK.done && CK.w) { const adfTxt = S.fields.filter(f => f.adfSection && f.value).map(f => f.value).join('\n'); const fin = adfTxt || (S.fields.find(f => f.key === 'Project Description' && f.value) || {}).value || S.info['Project Description'] || '';
-      out.scopeEdit = LEARN.ratio(CK.w.text, fin);
-      const rec = CK.ch && CK.ch.rec >= 0 && CK.ch.opts[CK.ch.rec] ? CK.ch.opts[CK.ch.rec].ids : null, nm = id => LEARN.tname((TPL.list.find(t => t.id === id) || {}).name);
+    if (CK.done && ckDone('w')) { const adfTxt = S.fields.filter(f => f.adfSection && f.value).map(f => f.value).join('\n'); const fin = adfTxt || (S.fields.find(f => f.key === 'Project Description' && f.value) || {}).value || S.info['Project Description'] || '';
+      out.scopeEdit = LEARN.ratio(ckDone('w').text, fin); const ch = ckDone('ch');
+      const rec = ch && ch.rec >= 0 && ch.opts[ch.rec] ? ch.opts[ch.rec].ids : null, nm = id => LEARN.tname((TPL.list.find(t => t.id === id) || {}).name);
       if (rec) { out.docsAddedVsAi = CK.done.ids.filter(id => !rec.includes(id)).map(nm); out.docsRemovedVsAi = rec.filter(id => !CK.done.ids.includes(id)).map(nm); } }
     return out; }
 };
@@ -2220,8 +2220,8 @@ async function sendCheck(co, keepS, fin) {
     if (sc.length && S.fields.some(f => f.adfSection || f.adfRef || f.key === 'Project Description')) { const miss = sc.filter(l => !printed.has(nl(l)));
       if (miss.length) gate.push({ k: 'Scope not printed: ' + miss.length + ' line(s) of the scope are on no document (first: "' + miss[0].slice(0, 60) + '"). Check the Additional Description Forms.' }); } }
   if (typeof CK !== 'undefined' && CK.done) {
-    (CK.scopeOpen || []).forEach(t => gate.push({ k: 'Difference job site vs. contract: ' + t }));
-    const vo = (window.__COOKLAST && __COOKLAST.verify && __COOKLAST.verify.open || []);
+    (ckDone('scopeOpen') || []).forEach(t => gate.push({ k: 'Difference job site vs. contract: ' + t }));
+    const last = ckDone('last'), vo = (last && last.verify && last.verify.open || []);
     vo.filter(i => i && i.severity === 'critical').forEach(i => gate.push({ k: 'Scope check: ' + i.problem }));
     vo.filter(i => i && i.severity === 'major').forEach(i => info.push('Scope check: ' + i.problem));
   }
@@ -2247,8 +2247,8 @@ async function sendCheck(co, keepS, fin) {
   if (dp !== null && ca !== null && ca > 0 && /home improvement|full contract/i.test((S.parts || []).map(q => q.name).join(' ') + ' ' + ($('#title').value || ''))) {
     const lim = Math.min(1000, Math.round(ca * 10) / 100); if (dp > lim + 0.005) warn.push('California check: the down payment (' + S.info['Down Payment'] + ') is more than the legal maximum for this contract ($' + lim.toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' = $1,000 or 10% of the price, whichever is less; Bus. & Prof. Code §7159.5(a)(3)). Internal check — confirm with management before sending.'); }
   // T-010 / CA-002: the payment schedule Cook read from the original (warnings only; no work-value model, nothing changed or calculated)
-  if (/home improvement|full contract/i.test((S.parts || []).map(q => q.name).join(' ') + ' ' + ($('#title').value || '')) && typeof CK !== 'undefined' && CK.done && CK.x && Array.isArray(CK.x.schedule))   // CK.done: cleared when another document is loaded, so a stale Cook never warns
-    try { warn.push(...cslbScheduleWarn(CK.x.schedule, ca, dp)); } catch (e) { }
+  if (/home improvement|full contract/i.test((S.parts || []).map(q => q.name).join(' ') + ' ' + ($('#title').value || '')) && typeof CK !== 'undefined' && CK.done && ckDone('x') && Array.isArray(ckDone('x').schedule))   // CK.done: cleared when another document is loaded, so a stale Cook never warns
+    try { warn.push(...cslbScheduleWarn(ckDone('x').schedule, ca, dp)); } catch (e) { }
   if (af !== null && ca !== null && af > ca + 0.005) warn.push('Amount Financed (' + S.info['Amount Financed'] + ') is more than the Contract Amount (' + S.info['Contract Amount'] + '). Check both.');
   // Guy 2026-12-13: Sign Me is the company's compliance officer — it never stops a Production member from working. Every open point is shown
   // plainly and needs one answer; 'send as it is' is always available and is recorded with the document (CK.sendDecisions).
@@ -3290,6 +3290,8 @@ function cancelByFrom(mdY, n) { const p = mdY.split('/').map(Number); let d = ne
     return (m === 1 && day === nth(1, 3, 1)) || (m === 4 && day === last(4, 1)) || (m === 8 && day === nth(8, 1, 1)) || (m === 9 && day === nth(9, 2, 1)) || (m === 10 && day === nth(10, 4, 4)); };
   while (left > 0) { d = new Date(d.getTime() + 864e5); if (!hol(d)) left--; }
   return ('0' + (d.getUTCMonth() + 1)).slice(-2) + '/' + ('0' + d.getUTCDate()).slice(-2) + '/' + d.getUTCFullYear(); }
+/** T-054: what the prepared document's own Cook read (snapshot in CK.done). An older CK.done without the snapshot key falls back to the live CK value. */
+function ckDone(k) { const d = typeof CK !== 'undefined' ? CK.done : null; if (!d) return null; return typeof d === 'object' && k in d ? d[k] : k === 'last' ? window.__COOKLAST || null : CK[k]; }
 function ownerAge() { return (S.fields.find(f => f.key === 'Owner Age' && String(f.value || '').trim()) || {}).value || S.info['Owner Age'] || (CK && !CK.done && CK.info || {})['Owner Age'] || ''; }
 function ckSenior(a) { const n = (String(a || '').match(/\b\d{1,3}\b/g) || []).map(Number).filter(v => v >= 18 && v <= 120); return n.length ? n.some(v => v >= 65) : null; }
 /** Text rows of one page of the prepared PDF (pdf.js), each with its characters' x positions — shared by the label readers. */
@@ -3623,9 +3625,10 @@ $('#ckOut').addEventListener('click', async e => {
     if (!add) for (let i = S.signers.length - 1; i > 0; i--) { const sg = S.signers[i]; if (sg.role !== 'company' && !String(sg.name || '').trim() && !String(sg.email || '').trim()) {
       S.fields = S.fields.filter(f => f.signer !== i || f.type === 'oval' || f.type === 'image').map(f => ({ ...f, signer: f.type === 'oval' || f.type === 'image' ? 0 : f.signer > i ? f.signer - 1 : f.signer })); S.signers.splice(i, 1); rm++; } }
     if (rm) { S.signers.forEach((sg, j) => sg.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields(); note = (note ? note + ' ' : '') + 'One homeowner signs: the empty additional-customer signer was removed.'; } }
-  CK.done = { ids, note }; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
+  // T-054: the open document keeps the Cook reading that PREPARED it. A later Cook (opened, not prepared) replaces CK.x / CK.w / CK.ch / CK.scopeOpen / __COOKLAST, but never this snapshot
+  CK.done = { ids, note, x: CK.x || null, w: CK.w || null, ch: CK.ch || null, scopeOpen: CK.scopeOpen || [], last: window.__COOKLAST || null }; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
   toast(CK.sendWait ? (note ? note + ' ' : '') + 'The documents are ready — sending now.' : (note || 'Done. Check every page, then send.'));   // T-046: no stale 'send' prompt while a Send waits
-  } catch (err) { S.ckFail = String((err && err.message) || err || 'unknown error'); CK.done = null; toast(ckFailMsg('sent')); }   // T-046: a stopped rebuild is marked, never sent / downloaded / saved
+  } catch (err) { S.ckFail = String((err && err.message) || err || 'unknown error'); CK.done = null; CK.info = null; toast(ckFailMsg('sent')); }   // T-055: a failed prepare leaves no Owner Age / Signed-on-paper behind for a document opened later. T-046: a stopped rebuild is marked, never sent / downloaded / saved
   finally { CK.applyP = null; applyDone(); }
 });
 
