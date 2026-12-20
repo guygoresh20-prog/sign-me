@@ -549,12 +549,23 @@ const GS = (() => {
   /** Shows a PDF fast: every page gets its real size at once, but only the pages on or near the screen are drawn.
    *  Pages far away are released again, so long documents do not eat memory. Same page sizes and coordinates as before. */
   async function renderPdf(bytes, main) {
+    // T-062: a newer renderPdf into the same element supersedes this one: a late result never lands on it (no page divs, no __pdf/__io swap)
+    const tok = main.__rtok = (main.__rtok || 0) + 1, stale = () => main.__rtok !== tok;
+    main.__rbusy = tok;   // T-063 court note 1: cancelRender only stops a render that is still running
+    const gone = pdf => { if (pdf) try { pdf.destroy(); } catch (e) { } const e = new Error('superseded by a newer render'); e.stale = true; return e; };
+    // T-063: whatever await it was in (getDocument, getPage, drawing page 1), a superseded render cleans up after itself and throws .stale,
+    // also when the newer render destroyed its pdf under it (pdf.js's own error is replaced)
+    let pdf = null, near = null, far = null; const pages = [];
+    try {
     if (window.__pdfjsReady) await window.__pdfjsReady;
+    if (stale()) throw gone();
     if (main.__pdf) { try { main.__io.forEach(o => o.disconnect()); main.__pdf.destroy(); } catch (e) { } }
-    const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pages = [];
+    pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+    if (stale()) throw gone(pdf);
     main.__pdf = pdf;
     const dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.min(900, main.clientWidth - 24);
     const info = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1).then(pg => ({ pg, v1: pg.getViewport({ scale: 1 }) }))));
+    if (stale()) throw gone(pdf);
     info.forEach(({ v1 }, i) => {
       const wrap = document.createElement('div'); wrap.className = 'page'; wrap.style.aspectRatio = v1.width + '/' + v1.height; wrap.dataset.p = i;
       const c = document.createElement('canvas'); c.width = 0; c.height = 0;
@@ -563,20 +574,32 @@ const GS = (() => {
       wrap.append(c, ov, pn); main.append(wrap); pages.push({ w: v1.width, h: v1.height, el: wrap, ov });
     });
     const draw = i => { const P = pages[i]; if (P.job) return P.job;
-      P.job = (async () => { const { pg, v1 } = info[i], vp = pg.getViewport({ scale: cw / v1.width * dpr }), c = P.el.querySelector('canvas');
+      const job = P.job = (async () => { const { pg, v1 } = info[i], vp = pg.getViewport({ scale: cw / v1.width * dpr }), c = P.el.querySelector('canvas');
         const off = document.createElement('canvas'); off.width = vp.width; off.height = vp.height;   // draw off-screen, then swap in one step (no white flash)
         const x = off.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, off.width, off.height);
         await pg.render({ canvasContext: x, viewport: vp }).promise;
         if (P.gone) return; c.width = vp.width; c.height = vp.height; c.getContext('2d').drawImage(off, 0, 0); off.width = 0; })();
-      return P.job; };
-    const free = i => { const P = pages[i]; if (!P.job || P.near) return; P.job.then(() => { if (P.near) return; const c = P.el.querySelector('canvas'); c.width = 0; c.height = 0; P.job = null; }); };
-    const near = new IntersectionObserver(es => es.forEach(e => { const i = +e.target.dataset.p; pages[i].near = e.isIntersecting; if (e.isIntersecting) draw(i); }), { rootMargin: '1200px 0px' });
-    const far = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting && pages.length > 4) free(+e.target.dataset.p); }), { rootMargin: '5000px 0px' });
+      job.catch(() => { if (P.job === job) P.job = null; });   // T-063: a failed draw (pdf destroyed mid-draw) is handled here, and the next draw of that page tries again
+      return job; };
+    const free = i => { const P = pages[i]; if (!P.job || P.near) return; P.job.then(() => { if (P.near) return; const c = P.el.querySelector('canvas'); c.width = 0; c.height = 0; P.job = null; }, () => { }); };
+    near = new IntersectionObserver(es => es.forEach(e => { const i = +e.target.dataset.p; pages[i].near = e.isIntersecting; if (e.isIntersecting && !stale()) draw(i); }), { rootMargin: '1200px 0px' });
+    far = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting && pages.length > 4) free(+e.target.dataset.p); }), { rootMargin: '5000px 0px' });
     pages.forEach(P => { near.observe(P.el); far.observe(P.el); }); main.__io = [near, far];
     pages.draw = draw;
     await draw(0);
+    if (stale()) throw gone(pdf);
+    if (main.__rbusy === tok) main.__rbusy = 0;
     return pages;
+    } catch (err) {
+      if (main.__rbusy === tok) main.__rbusy = 0;
+      if (!stale()) throw err;   // a genuine failure of the newest render is reported as before
+      try { if (near) near.disconnect(); if (far) far.disconnect(); } catch (e) { } pages.forEach(P => { P.gone = true; P.el.remove(); });
+      if (main.__pdf === pdf && pdf) main.__pdf = null;   // cancelled (reset) with no newer render: the element does not keep a destroyed document
+      throw err && err.stale ? err : gone(pdf);
+    }
   }
+  /** T-063: the element's in-flight render (if any; a finished one is left alone) is cancelled: it adds no pages and throws .stale. Used when the editor is cleared. */
+  function cancelRender(main) { if (main && main.__rbusy && main.__rbusy === main.__rtok) { main.__rtok++; main.__rbusy = 0; } }   // a finished render keeps drawing pages as they scroll into view
 
 
   /* ---- text engine: one layout used by the editor, the signing page and the PDF, so all three match ---- */
@@ -920,7 +943,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, fixGen, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
+  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, cancelRender, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, fixGen, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
 })();
 </script>
 
@@ -949,7 +972,7 @@ const DC = (() => { let m = {}; try { m = JSON.parse(sessionStorage.getItem('sig
   let t = 0; const save = () => { clearTimeout(t); t = setTimeout(() => { try { sessionStorage.setItem('signme_dc', JSON.stringify(m)); } catch (e) { m = {}; } }, 300); };
   return { get: k => m[k] && m[k].d, age: k => m[k] ? Date.now() - m[k].at : 1e12, set: (k, d) => { m[k] = { at: Date.now(), d }; save(); }, stale: () => { Object.values(m).forEach(x => x.at = 0); save(); }, clear: () => { m = {}; try { sessionStorage.removeItem('signme_dc'); } catch (e) { } } }; })();
 const FRESH_MS = 30000;
-let S;
+let S; let DOC_SEQ = 0;   // T-060: bumped whenever a document is opened (loadDoc) or the editor is reset; a late result for an older document is dropped
 const mk = (i, role) => ({ name: '', email: '', phone: '', via: null, smsText: '', role: role || '', color: COLORS[i % COLORS.length] });
 const ROLES = { customer: 'Customer / Homeowner', additional: 'Additional customer', company: 'Company representative', landlord: 'Landlord', tenant: 'Tenant', other: 'Other' };
 /** Contractual role -> signer. Creates the signer when the document needs one that is not there yet. */
@@ -964,7 +987,8 @@ function assignRoles(list) {
   if (list.some(f => f.role === 'tenant') && !list.some(f => f.role === 'customer') && !S.signers.some(s => s.role === 'tenant')) {
     const i0 = S.signers.findIndex(s => s.role === 'customer' || !s.role); if (i0 >= 0 && !S.fields.some(f => f.signer === i0 && !list.includes(f))) S.signers[i0].role = 'tenant'; }
   list.forEach(f => { if (f.role === 'review') { f.review = true; f.signer = roleIdx('customer'); } else if (f.role && ROLES[f.role]) { f.signer = roleIdx(f.role); f.review = false; } }); }
-function reset() { const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; { const cb = document.getElementById('csBar'); if (cb) cb.hidden = true; const ip = document.getElementById('infoP'); if (ip) ip.style.display = ''; const ad = document.getElementById('addS'); if (ad) ad.style.display = ''; } S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
+function reset() { DOC_SEQ++; try { GS.cancelRender(document.getElementById('vNew')); } catch (e) { }   // T-063: a render still running for the cleared document adds nothing afterwards
+  const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; { const cb = document.getElementById('csBar'); if (cb) cb.hidden = true; const ip = document.getElementById('infoP'); if (ip) ip.style.display = ''; const ad = document.getElementById('addS'); if (ad) ad.style.display = ''; } S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
 reset();
 function blocked(msg) {
   document.querySelectorAll('main, #bar, #tabs').forEach(x => x.hidden = true);
@@ -1269,7 +1293,7 @@ $('#fileAdd').onchange = async e => {
   const keep = S.fields.map(({ _over, _small, _below, ...x }) => x), idMap = new Map(keep.map((x, k) => [x.id, k + 1])), base0 = S._base, act = S.active;
   // court R-508 #2: the re-joined packet is compared page by page with BOTH originals before Send (the earlier pages were copied again)
   const prevI = S.integrityP; S.integrityP = (async () => { const a = prevI ? (await prevI) || [] : []; return await integrityCheck([{ name: parts0.map(p => p.name).join(' + '), bytes: oldBytes, fields: [], upload: parts0.every(p => p.upload) }, { name: f.name, bytes: addBytes, fields: [], upload: true }], m, a); })();
-  await loadDoc(m.bytes, S.name, keep, parts, { noAuto: true }); try { if (ck) CK.done = ck; } catch (e2) { }
+  if ((await loadDoc(m.bytes, S.name, keep, parts, { noAuto: true })) === false) return; try { if (ck) CK.done = ck; } catch (e2) { }   // T-062: another document was opened meanwhile -> the Cook result is not that document's
   if (act < S.signers.length) { S.active = act; renderSigners(); }
   $('#fname').textContent = parts.map(p => p.name).join(' + ');
   toast('Added ' + f.name + ' (' + (m.pages - n0) + ' page' + (m.pages - n0 === 1 ? '' : 's') + '). Finding its fields…');
@@ -1368,6 +1392,7 @@ const LEARN = {
     return out; }
 };
 async function loadDoc(buf, name, fields, parts, opt) {
+  const seq = ++DOC_SEQ; try { CK.notice = null; } catch (e) { }   // T-060: the previous document's notice reading never describes this one (a countersignature never computes its own)
   S.cs = (opt && opt.cs) || null; csBar();   // Guy 2026-12-14: countersignature of a completed contract (company signs only)
   try { CK.done = null; } catch (e) { } S.ckFail = '';   // T-046 court R1 #2: a newly opened document is not the failed rebuild. A new document is not the Cook result any more (the Cook prepare step sets it again afterwards)
   S.bytes = buf; S.b64 = ''; S.name = name; S.fields = fields.map((f, i) => ({ ...f, id: i + 1 })); S.nextF = S.fields.length + 1; S.parts = parts; S.sel = null;
@@ -1377,20 +1402,23 @@ async function loadDoc(buf, name, fields, parts, opt) {
   S.active = 0; renderSigners();
   $('#fname').textContent = name; $('#addDocBtn').hidden = !!S.cs; if (!$('#title').value) $('#title').value = name.replace(/\.pdf$/i, '');
   $$('#vNew .page').forEach(p => p.remove()); const host = $('#pages'); host.innerHTML = '<div class="loading">Rendering pages…</div>';
-  try { S.pages = await renderPdf(buf, $('#vNew')); host.innerHTML = ''; }
-  catch (err) { host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }
-  try { await labelKeys(); } catch (e) { }   // S31: unkeyed blanks get their key from the printed label next to them
+  try { const pg = await renderPdf(buf, $('#vNew')); if (seq !== DOC_SEQ) return false; S.pages = pg; host.innerHTML = ''; }   // T-062: a late render of an older document never becomes this one's pages
+  catch (err) { if (seq !== DOC_SEQ || err.stale) return false; host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }   // T-062: nor does its late failure message
+  try { await labelKeys(); } catch (e) { } if (seq !== DOC_SEQ) return false;   // T-061: another document was opened meanwhile; that open does the rest for its own document   // S31: unkeyed blanks get their key from the printed label next to them
   // S31: long text follows the printed lines — pages whose description box has no saved lines are drawn now and the lines measured
   const noLn = S.fields.filter(f => f.type === 'para' && !f.lg && !(f.ls && f.ls.length) && !f.nl);
-  for (const pn of [...new Set(noLn.map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn); noLn.filter(f => f.page === pn).forEach(autoLines); } catch (e) { } }
-  if (!S.cs) try { const nf = await noticeFields(ownerAge()); CK.notice = nf; nf.hicIni = await hicInitials(); } catch (e) { CK.notice = { error: String(e) }; }   // a signed contract gets no new notice blanks
+  for (const pn of [...new Set(noLn.map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn); if (seq !== DOC_SEQ) return false; noLn.filter(f => f.page === pn).forEach(autoLines); } catch (e) { } }
+  if (seq !== DOC_SEQ) return false;
+  if (!S.cs) try { const nf = await noticeFields(ownerAge(), seq); if (nf && seq === DOC_SEQ) { CK.notice = nf; nf.hicIni = await hicInitials(seq); } } catch (e) { if (seq === DOC_SEQ) CK.notice = { error: String(e) }; }   // a signed contract gets no new notice blanks
+  if (seq !== DOC_SEQ) return false;   // T-061: a stale open never touches the document opened after it (no inkFreeLines, syncKey, auto field search on it)
   // Guy's sample 2: nothing is written on a line that already has printed words in it (captions under a form's own lines)
-  for (const pn of [...new Set(S.fields.filter(f => f.type === 'para' && f.ls && f.ls.length > 1 && (f.adfSection || f.adfRef || f.key === 'Project Description')).map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn);
+  for (const pn of [...new Set(S.fields.filter(f => f.type === 'para' && f.ls && f.ls.length > 1 && (f.adfSection || f.adfRef || f.key === 'Project Description')).map(f => f.page))]) { try { if (S.pages.draw) await S.pages.draw(pn); if (seq !== DOC_SEQ) return false;
     S.fields.filter(f => f.page === pn && f.type === 'para' && f.ls && f.ls.length > 1 && (f.adfSection || f.adfRef || f.key === 'Project Description')).forEach(f => { const ok = inkFreeLines(f, S.pages[f.page], f.ls0 || f.ls); if (ok && ok.length && ok.length < (f.ls0 || f.ls).length) { f.ls0 = f.ls0 || f.ls; f.ls = ok; } }); } catch (e) { } }
   Object.keys(S.info).forEach(k => { if (S.info[k]) syncKey(k); });
   coDefault(); coFill(); renderSigners();
   renderInfo(); renderFields(); LEARN.snap();
   if (!S.fields.length && !(opt && opt.noAuto)) { const mine = S.bytes; toast('Finding the fields…'); S.autoP = runAuto(false, mine); S.autoP.then(() => { if (S.bytes === mine) LEARN.snap(); }, () => { }); }   // fields Sign Me places itself are not employee corrections   // in the background: the page is usable right away
+  return true;
 }
 
 /* Guy 2026-12-17: Picture box — the office puts an ID copy or photo in it; it is shrunk to a sensible size (long side 1600 px) and
@@ -1800,7 +1828,7 @@ function editBox(f, d, pg) {
   if (document.activeElement === document.body || !document.activeElement) { if (innerWidth >= 600) ta.focus({ preventScroll: true }); }   /* CI-001: on a phone the first tap only selects the box (no keyboard, the page never moves under the finger); tapping the text box itself starts typing */   // CI-001: never move the page under the finger (the tap's click would land on another field)
 }
 /* customer information: one input per tag, fills every field with that tag */
-function syncKey(k, except) { if (k === 'Full Name') setTimeout(() => { splitName(); renderFields(); }, 0); if (k === 'Owner Age' || k === 'Contract Date' || k === 'Signed On Paper') setTimeout(() => noticeFields(ownerAge()).then(r => { CK.notice = r; renderFields(); }).catch(() => { }), 0); if (k === 'Project Description' && S.fields.some(f => f.adfSection)) adfResync(S.info[k] || ''); S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
+function syncKey(k, except) { if (k === 'Full Name') setTimeout(() => { splitName(); renderFields(); }, 0); if (k === 'Owner Age' || k === 'Contract Date' || k === 'Signed On Paper') { const sq = DOC_SEQ; setTimeout(() => { if (sq !== DOC_SEQ) return; noticeFields(ownerAge(), sq).then(r => { if (!r || sq !== DOC_SEQ) return; CK.notice = r; renderFields(); }).catch(() => { }); }, 0); }   /* T-060: a rebuild for a document that is no longer open is dropped */ if (k === 'Project Description' && S.fields.some(f => f.adfSection)) adfResync(S.info[k] || ''); S.fields.forEach(x => { if (x.key === k && x.id !== except) { let v = S.info[k] || ''; if (x.cur) v = v.replace(/^(-?)\$\s*/, '$1'); x.value = v; } }); }
 /** Phone keyboard + autofill hint for a customer detail (numbers pad for amounts, @ keyboard for email…). */
 function kbdAttr(k) { if (/^Phone/i.test(k)) return ' inputmode="tel" autocomplete="tel"'; if (/E-?mail/i.test(k)) return ' inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false"';
   if (k === 'Full Name') return ' autocomplete="name" autocapitalize="words"'; if (/Property Address|^Address/i.test(k)) return ' autocomplete="street-address" autocapitalize="words"';
@@ -2189,7 +2217,7 @@ async function sendCheck(co, keepS, fin) {
       // never the amount financed (price minus down payment): 2 of 4 real financed contracts had it there (signed-contracts audit 2026-12-15).
       { const fc = S.fields.filter(f => f.key === 'Finance Charge' && isHic(f)), fcv = fc.map(f => String(f.value || '').trim()).filter(Boolean).join(' ');
         // financed only from structured signals (court CASE-029 #1/#2): Cook's own reading, the finance boxes / info, a finance part, or APR / financing words in the box itself
-        const cx = typeof CK !== 'undefined' && CK.x ? CK.x : null, val = k => String((S.fields.find(x => x.key === k && String(x.value || '').trim()) || {}).value || S.info[k] || '').trim();
+        const cx = typeof CK !== 'undefined' && CK.done && CK.x ? CK.x : null, val = k => String((S.fields.find(x => x.key === k && String(x.value || '').trim()) || {}).value || S.info[k] || '').trim();   // T-043: CK.done is cleared when another document opens, so an earlier document's Cook reading never decides this one
         const financed = !!(FIN_KEYS.some(k => val(k)) || (S.parts || []).some(q => /financ/i.test(q.name)) || /\bAPR\b|\bfinanc(ed|ing)\b/.test(fcv) || (cx && cx.financed !== false && ckFinanced(cx)));   // court R2: an earlier Cook never overrides this document's own boxes
         const mv = k => { const m = val(k).replace(/,/g, '').match(/\d+(?:\.\d{1,2})?/); return m ? +m[0] : null; };
         const price = mv('Contract Amount'), down = mv('Down Payment') || 0, fcm = (fcv.replace(/,/g, '').match(/\d+(?:\.\d{1,2})?/g) || []).find(n => price != null && Math.abs(+n - (price - down)) < 0.005);
@@ -2480,7 +2508,7 @@ async function startCountersign(id) {
   S.signers = [mk(0, 'company')]; S.co = { company: src.company, mode: 'esign', repId: '' };
   const blanks = (src.coBlank || []).map(f => ({ ...f, signer: 0, value: '', key: '', role: 'company' }));
   $('#title').value = 'Countersignature - ' + src.title;
-  await loadDoc(b64ToBytes(src.pdf), src.fileName, blanks, null, { cs: { of: src.id, customers: src.customers || [], companySigned: src.companySigned || '' } });
+  if ((await loadDoc(b64ToBytes(src.pdf), src.fileName, blanks, null, { cs: { of: src.id, customers: src.customers || [], companySigned: src.companySigned || '' } })) === false) return;   // T-062: another document opened meanwhile
   S.co = { company: src.company, mode: 'esign', repId: '' };
   if (!blanks.length && S.autoP) { try { await S.autoP; } catch (e) { } }
   // only the company's own boxes stay: the customer's are already signed, and nothing else is written on an executed contract
@@ -3346,10 +3374,10 @@ async function pageRows(pn) { const pdf = $('#vNew').__pdf; if (!pdf) return nul
  *  "I hereby cancel this transaction" signature and date stay EMPTY: the buyer signs that line only to cancel. Returns what it did. */
 /** Guy (sample 4): the owner initials the allowances clause of the Home Improvement Contract ("…estimated amounts herein ____"), right under the
  *  schedule of progress payments. Our template has no box there, so Sign Me adds one for the customer — only when nothing is on that blank yet. */
-async function hicInitials() {
+async function hicInitials(seq) { const gone = () => seq != null && seq !== DOC_SEQ;   // T-061: another document opened while a page was read -> stop, add nothing to it
   S.fields = S.fields.filter(f => !f.hicIni); let added = 0;
   const pages = (S.parts && S.parts.length ? S.parts.filter(q => isHicPart(q.name) && !q.upload).flatMap(q => Array.from({ length: q.pages }, (_, i) => q.start + i)) : (isHicPart(S.name || '') && CK && CK.info && !CK.done ? [0] : []));   // a PDF uploaded by hand is never changed
-  for (const pn of pages) { if (pn >= (S.pages || []).length) continue; const P = await pageRows(pn); if (!P) continue; const { W, H, rows } = P;
+  for (const pn of pages) { if (pn >= (S.pages || []).length) continue; const P = await pageRows(pn); if (gone()) return null; if (!P) continue; const { W, H, rows } = P;
     for (const r of rows) { const m = r.t.match(/estimated\s+amounts\s+herein/i); if (!m) continue;
       const x0 = r.xs[m.index + m[0].length - 1] + r.fs * 0.6 + 4, x1 = Math.min(W * 0.95, x0 + 90); if (x1 - x0 < 30) continue;
       const box = { x: x0 / W, y: (r.y + 2 - 11) / H, w: (x1 - x0) / W, h: 11 / H };
@@ -3367,16 +3395,16 @@ async function hicInitials() {
 }
 let NF_Q = Promise.resolve();
 /** One at a time (Cook and an age edit can both ask): each run starts from the previous run's result, so the notice is never doubled. */
-function noticeFields(age) { const run = NF_Q.then(() => noticeFields0(age)); NF_Q = run.catch(() => { }); return run; }
-async function noticeFields0(age) {
+function noticeFields(age, seq) { const run = NF_Q.then(() => seq != null && seq !== DOC_SEQ ? null : noticeFields0(age, seq)); NF_Q = run.catch(() => { }); return run; }
+async function noticeFields0(age, seq) { const gone = () => seq != null && seq !== DOC_SEQ;   // T-060: another document was opened while this one's pages were read -> stop, touch nothing
   const senior = ckSenior(age), out = { added: 0, sections: 0, kind: null }; if (senior === null) { S.fields = S.fields.filter(f => !f.notice);   // no age: nothing is guessed, but say whether this notice is one Sign Me can fill (then the send waits for the age)
-    for (const q of (S.parts || []).filter(q => !q.upload && /notice\s+of\s+cancell?ation/i.test(q.name))) for (let pn = q.start; pn < q.start + q.pages && pn < (S.pages || []).length; pn++) { const P = await pageRows(pn); if (P) out.sections += P.rows.filter(r => /^\s*DATE\b/.test(r.t) && r.xs[0] < P.W * 0.2).length; }
+    for (const q of (S.parts || []).filter(q => !q.upload && /notice\s+of\s+cancell?ation/i.test(q.name))) for (let pn = q.start; pn < q.start + q.pages && pn < (S.pages || []).length; pn++) { const P = await pageRows(pn); if (gone()) return null; if (P) out.sections += P.rows.filter(r => /^\s*DATE\b/.test(r.t) && r.xs[0] < P.W * 0.2).length; }
     return out; }
   S.fields = S.fields.filter(f => !f.notice);   // court 2026-12-13 #1: rebuilt from the CURRENT age every time (an age corrected later switches 3-day ↔ 5-day)
   const parts = (S.parts && S.parts.length ? S.parts : [{ name: (TPL.list.find(t => t.id === (CK.done || {}).ids?.[0]) || {}).name || '', start: 0, pages: S.pages.length }]).filter(q => !q.upload && /notice\s+of\s+cancell?ation/i.test(q.name));
   const cust = 0, want = senior ? 5 : 3;
   for (const q of parts) for (let pn = q.start; pn < q.start + q.pages; pn++) {
-    if (pn >= (S.pages || []).length) continue; const P = await pageRows(pn); if (!P) continue; const { W, H, rows } = P;
+    if (pn >= (S.pages || []).length) continue; const P = await pageRows(pn); if (gone()) return null; if (!P) continue; const { W, H, rows } = P;
     const starts = rows.map((r, i) => /^\s*DATE\b/.test(r.t) && r.xs[0] < W * 0.2 ? i : -1).filter(i => i >= 0); if (!starts.length) continue;
     const secs = starts.map((si, k) => rows.slice(si, k + 1 < starts.length ? starts[k + 1] : rows.length)), kinds = secs.map(sec => { const body = sec.map(r => r.t).join(' ').normalize('NFKC');
       return /five\s+business\s+days|fifth\s+business\s+day/i.test(body) ? 5 : /three\s+business\s+days|third\s+business\s+day/i.test(body) ? 3 : 0; });
@@ -3398,7 +3426,9 @@ async function noticeFields0(age) {
   if (out.added) { try { coFill(); ['Company Name', 'Company Address'].forEach(k => { if (S.info[k]) syncKey(k); }); } catch (e) { } }   // seller name and address come from the company settings
   return out;
 }
-function ckFinanced(x) { return x.financed === true || (x.financed !== false && (/financ|\bapr\b|lender|\bmo(nths?)?\b/i.test(x.finance || '') || /financ|\bapr\b|lender/i.test((x.schedule || []).map(s => s.label).join(' ')))); }   // main T-005: \bapr\b ("April" is not APR); a schedule label like "Final - 2 months" is not financing
+function ckFinanced(x) { const L = ckSchedLabels(x); return x.financed === true || (x.financed !== false && (/financ|\bapr\b|lender|\bmo(nths?)?\b/i.test(x.finance || '') || /financ|lender/i.test(L) || /\bAPR\b/.test(L) || /\d\s*%\s*apr\b|\bapr\.?\s*:?\s*\d+(?:\.\d+)?\s*%/i.test(L))); }   // main T-005: \bapr\b ("April" is not APR); a schedule label like "Final - 2 months" is not financing
+// T-043: schedule labels are dates and milestones ("Due Apr 1", "APR 15 - final"): a month with a day is a date, never APR; APR itself is matched in capitals only
+function ckSchedLabels(x) { return (x.schedule || []).map(s => String((s && s.label) || '')).join(' | ').replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*(?:[12]\d|3[01]|0?[1-9])(?:st|nd|rd|th)?\b(?![.,]?\d|\s*%)/gi, ' ').replace(/(?<![\d.,])\b(?:[12]\d|3[01]|0?[1-9])(?:st|nd|rd|th)?\s+(?:of\s+)?apr(?:il)?\b(?!\s*\d+(?:\.\d+)?\s*%)/gi, ' '); }
 const FIN_KEYS = ['Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment'];
 /** Financing exactly as the original states it: the AI's separate readings first, then the "finance" text it copied. Never computed. */
 function finOf(x) { const t = String(x.finance || ''), money = v => v == null || v === '' || isNaN(+v) ? '' : fmtMoney(+v);
@@ -3583,7 +3613,12 @@ $('#ckOut').addEventListener('click', async e => {
   const info = {}; $$('#ckOut [data-ck]').forEach(i => { if (i.value.trim()) info[i.dataset.ck] = i.value.trim(); }); info['Project Description'] = $('#ckDesc').value.trim(); CK.info = info;
   // T-022: from here the documents are rebuilt (up to 7 rounds for the ADF split, then signer cleanup and line fitting); Send waits for this to finish
   let applyDone; CK.applyP = new Promise(r => applyDone = r);
-  const info0 = {}; Object.keys(info).forEach(k => { if (k in S.info) info0[k] = S.info[k]; });   // T-057: the values this prepare overwrites, put back if it fails
+  // T-057: the values this prepare overwrites are put back if it fails. T-059: also everything the prepare DERIVES from them — First/Last Name (splitName), calculated amounts (calcMoney, S.auto), the first signer's name/email — so a failed prepare leaves S exactly as before
+  const all0 = Object.assign({}, S.info), auto0 = Object.assign({}, S.auto || {}), nameAuto0 = Object.assign({}, S.nameAuto || {}), sg0 = S.signers[0] ? { name: S.signers[0].name || '', email: S.signers[0].email || '' } : null;
+  const undo = () => { const I = S.info, ch = new Set(Object.keys(I).concat(Object.keys(all0)).filter(k => I[k] !== all0[k]));   // only the keys this prepare changed: other field values (company details, template defaults) are never touched
+    ch.forEach(k => { if (k in all0) I[k] = all0[k]; else delete I[k]; });
+    S.auto = Object.assign({}, auto0); S.nameAuto = Object.assign({}, nameAuto0); if (sg0 && S.signers[0]) { S.signers[0].name = sg0.name; S.signers[0].email = sg0.email; }
+    (S.fields || []).forEach(f => { if (f.key && ch.has(f.key)) { let v = I[f.key] || ''; if (f.cur) v = v.replace(/^(-?)\$\s*/, '$1'); f.value = v; } }); };
   try {
   const company = CK.company; $('#cookM').classList.remove('show');
   TPL.co = company; if (!(await useTpls(ids))) throw new Error('the documents did not open'); Object.assign(S.info, info); fillInfo(info);
@@ -3630,7 +3665,7 @@ $('#ckOut').addEventListener('click', async e => {
   CK.done = { ids, note, x: CK.x || null, w: CK.w || null, ch: CK.ch || null, scopeOpen: CK.scopeOpen || [], last: window.__COOKLAST || null, models: CK.models || [] };   // T-058: the sent record names the models of THIS document's Cook
   CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
   toast(CK.sendWait ? (note ? note + ' ' : '') + 'The documents are ready — sending now.' : (note || 'Done. Check every page, then send.'));   // T-046: no stale 'send' prompt while a Send waits
-  } catch (err) { S.ckFail = String((err && err.message) || err || 'unknown error'); CK.done = null; CK.info = null; try { Object.keys(info).forEach(k => { if (k in info0) S.info[k] = info0[k]; else delete S.info[k]; }); } catch (e) { } toast(ckFailMsg('sent')); }   // T-057: a prepare that fails AFTER filling S.info takes its values (Owner Age, Signed On Paper, …) back out, so a document opened next (#file, no reset) never reads them   // T-055: a failed prepare leaves no Owner Age / Signed-on-paper behind for a document opened later. T-046: a stopped rebuild is marked, never sent / downloaded / saved
+  } catch (err) { S.ckFail = String((err && err.message) || err || 'unknown error'); CK.done = null; CK.info = null; try { undo(); setTimeout(() => { try { undo(); renderSigners(); renderInfo(); renderFields(); } catch (e) { } }, 0); renderSigners(); renderInfo(); renderFields(); } catch (e) { } toast(ckFailMsg('sent')); }   // T-059: S.info as it was before the prepare (incl. derived First/Last Name and calculated amounts), S.auto / S.nameAuto / first signer back; again after a queued splitName runs   // T-057: a prepare that fails AFTER filling S.info takes its values (Owner Age, Signed On Paper, …) back out, so a document opened next (#file, no reset) never reads them   // T-055: a failed prepare leaves no Owner Age / Signed-on-paper behind for a document opened later. T-046: a stopped rebuild is marked, never sent / downloaded / saved
   finally { CK.applyP = null; applyDone(); }
 });
 
