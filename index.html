@@ -438,7 +438,7 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
 </div></div>
 <div class="mask" id="sentM"><div class="modal" role="dialog" aria-modal="true">
   <h2>Sent</h2><p class="sub" id="sentSub"></p><div id="sentLinks"></div>
-  <div class="acts"><button class="btn pri" id="sentOk">Done</button></div>
+  <div class="acts"><button class="btn" id="sentDl">⬇ Download PDF</button><button class="btn pri" id="sentOk">Done</button></div>
 </div></div>
 
 <style>
@@ -2053,6 +2053,7 @@ $('#sendBtn').onclick = async () => {
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto })),   /* auto: Notice of Cancellation last day, filled at signing */ signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
     SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
+    SENT.bytes = prep.bytes; SENT.name = ($('#title').value.trim() || S.name || r.id).replace(/\.pdf$/i, '') + '.pdf';   // the exact PDF that was sent, for Download
     $('#sentSub').textContent = `${r.id} · sent as ${co}. ✓ Accepted.` + (seqOn ? ' The first signer gets it now; the others when it is their turn.' : '');
     const chan = (l, st) => { const d = st || {}, line = (c, x, word) => { const v = (l.via || ['email']).includes(c); if (!v) return ''; const s2 = x && x.status;
         return `<div class="dl ${!s2 ? 'wait' : /fail|undeliv/.test(s2) ? 'bad' : 'ok'}">${c === 'email' ? '✉' : '💬'} ${!s2 ? word + '…' : /fail|undeliv/.test(s2) ? (c === 'email' ? 'Email' : 'Text') + ' not sent' + (x.err ? ': ' + esc(x.err) : '') : (c === 'email' ? 'Email sent' : /delivered/.test(s2) ? 'Text delivered' : 'Text sent')}</div>`; };
@@ -2069,9 +2070,12 @@ $('#sendBtn').onclick = async () => {
   } catch (err) { toast(err.message); }
   b.disabled = false; b.textContent = 'Send for signature';
 };
-$('#sentOk').onclick = () => $('#sentM').classList.remove('show');
+function dlPdf(bytes, name) { const u = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), a = document.createElement('a'); a.href = u; a.download = String(name || 'document.pdf').replace(/[\\/:*?"<>|]+/g, ' ').trim(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+$('#sentDl').onclick = () => { if (SENT.bytes) dlPdf(SENT.bytes, SENT.name); };
+$('#sentOk').onclick = () => { $('#sentM').classList.remove('show'); SENT.bytes = null; };
 $('#sentLinks').addEventListener('click', async e => { const c = e.target.dataset.copy; if (!c) return; try { await navigator.clipboard.writeText(c); toast('Link copied'); } catch (x) { toast(c); } });
 
+const SENT = { bytes: null, name: '' };
 /* ---------- Undo / Redo: every change to the fields is a step (add, move, resize, delete, text, signer) ---------- */
 const HIST = { list: [], at: -1, busy: false, doc: null, pk: new Map(), pv: new Map() };
 /* A picture is kept once per document, not in every one of the 100 undo steps (court 2026-12-17: memory on phones). */
@@ -2497,7 +2501,7 @@ function showDocs(list) {
         ${s.status !== 'signed' && d.status === 'sent' ? `<span class="row" style="gap:6px"><a class="btn sm" href="${esc(s.link)}" target="_blank">Sign in person</a><button class="btn sm" data-copy="${esc(s.link)}">Copy link</button></span><button class="btn sm" data-resend="${i}">Resend</button>` : '<span></span><span></span>'}</div>`).join('')}
       <div class="row" style="margin-top:10px">
         ${d.signedUrl ? `<a class="btn sm pri" href="${esc(d.signedUrl)}" target="_blank">Signed PDF</a>` : ''}
-        <a class="btn sm" href="${esc(d.originalUrl || '#')}" target="_blank">Original</a><a class="btn sm" href="${esc(d.folderUrl || '#')}" target="_blank">Drive folder</a>
+        <button class="btn sm" data-dlpdf title="Download this document as a PDF (the signed copy once it is signed)">⬇ Download PDF</button>        <a class="btn sm" href="${esc(d.originalUrl || '#')}" target="_blank">Original</a><a class="btn sm" href="${esc(d.folderUrl || '#')}" target="_blank">Drive folder</a>
         ${d.status === 'finalizing' ? '<button class="btn sm pri" data-final>Finalize</button>' : ''}
         <button class="btn sm" data-hist>History</button>${d.status === 'sent' ? '<button class="btn sm" data-void>Void</button>' : ''}
         ${d.status === 'completed' && !d.countersignOf && !list.some(x => x.countersignOf === d.id && x.status !== 'voided') ? '<button class="btn sm" data-cs title="Send the signed contract to the company representative to sign. The customer is not asked again; they get the fully signed copy.">Countersign</button>' : ''}
@@ -2578,6 +2582,8 @@ $('#vDocs').addEventListener('click', async e => {
     if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Link copied'); } catch (x) { toast(t.dataset.copy); } }
     else if (t.dataset.resend != null) { const d = (DOCS || []).find(x => x.id === id), s = d && d.signers[+t.dataset.resend]; resendMenu(id, +t.dataset.resend, s || {}); }
     else if (t.hasAttribute('data-cs')) { t.disabled = true; t.textContent = 'Opening…'; try { await startCountersign(id); } finally { t.disabled = false; t.textContent = 'Countersign'; } }
+    else if (t.hasAttribute('data-dlpdf')) { t.disabled = true; const was = t.textContent; t.textContent = 'Downloading…';
+      try { const r = await run('adminPdf', KEY, id); dlPdf(b64ToBytes(r.pdf), r.name); } finally { t.disabled = false; t.textContent = was; } }
     else if (t.hasAttribute('data-hist')) { t.disabled = true; try { await showHistory(id); } finally { t.disabled = false; } }
     else if (t.hasAttribute('data-void')) { if (t.dataset.sure) { await run('adminVoid', KEY, id); loadDocs(); } else { t.dataset.sure = 1; t.textContent = 'Tap again to void'; } }
     else if (t.hasAttribute('data-final')) { t.disabled = true; t.textContent = 'Building…'; const d = await run('adminFinalData', KEY, id); const out = await buildSigned(b64ToBytes(d.pdf), d); await run('adminFinalize', KEY, id, bytesToB64(out)); toast('Completed and emailed'); loadDocs(); }
