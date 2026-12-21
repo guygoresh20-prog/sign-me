@@ -429,9 +429,38 @@ const GS = (() => {
    * Text that does not fit continues on added pages when the field allows it.
    * Returns { bytes, fields (the ones still to be filled by signers), pages, overflow: [field ids that do not fit] }.
    */
-  async function preparePdf(bytes, fields, title) {
+  /**
+   * T-040: a template made by printing an image from a browser carries the browser's own print header/footer
+   * (date and time, the image file name, a blob/file URL, "1/1") in the page margins - on every contract (7 of 7 real packages).
+   * Pure: items = [{ s, x, y (top), w, h }] in PDF points of one page; returns the boxes to cover, as page fractions, y from the top.
+   * Only margin text (top or bottom 5 %) and only when a date-time AND a second browser mark (file name, URL, page counter) are both there:
+   * printed contract wording is never in that shape, so nothing of the form itself is covered.
+   */
+  function printHeaderBoxes(items, W, H) {
+    // a separator may come out as a private-use glyph when the browser's font has no text mapping ("3\uE092 27 PM"): accepted as / or :
+    const Q = '[\\uE000-\\uF8FF]', DT = new RegExp(`^\\d{1,2}(\\/|${Q})\\d{1,2}(\\/|${Q})\\d{2,4},?\\s*\\d{1,2}(:|${Q})\\s?\\d{2}((:|${Q})\\d{2})?\\s*([AP]\\.?M\\.?)?$`, 'i'),
+      FILE = /^[^\n]{1,160}\.(png|jpe?g|gif|webp|bmp|heic|heif|tiff?|pdf)(\s*\S?\d[\d,]*\s*\S\s*\d[\d,]*\S?)?$/i, URL = /^(https?|file|blob|data|about|content):\S+$/i,
+      PAGE = new RegExp(`^\\d{1,3}\\s*(\\/|${Q})\\s*\\d{1,3}$`);
+    const band = it => it.y < H * 0.05 || it.y + it.h > H * 0.95;
+    // a viewer may split one mark into several text pieces ("12/20/26," "3:26" "PM"): pieces on one line with a small gap form one run
+    const runs = [], inB = (items || []).filter(it => it && String(it.s || '').trim() && band(it)).sort((p, q) => p.y - q.y || p.x - q.x);
+    for (const it of inB) { const r = runs.find(r => Math.abs(r.y - it.y) < Math.max(2, it.h * 0.3) && it.x >= r.x + r.w - 1 && it.x - (r.x + r.w) < it.h * 1.2);
+      if (r) { r.s += (it.x - (r.x + r.w) > it.h * 0.12 ? ' ' : '') + it.s; r.w = it.x + it.w - r.x; r.h = Math.max(r.h, it.h); r.y = Math.min(r.y, it.y); } else runs.push({ ...it }); }
+    const marks = runs.map(it => ({ it, s: String(it.s || '').trim() }))
+      .map(m => ({ ...m, k: DT.test(m.s) ? 'dt' : FILE.test(m.s) ? 'file' : URL.test(m.s) ? 'url' : PAGE.test(m.s) ? 'page' : '' })).filter(m => m.k);
+    if (!marks.some(m => m.k === 'dt') || !marks.some(m => m.k !== 'dt')) return [];
+    return marks.map(({ it }) => { const p = Math.max(1, it.h * 0.35), x = Math.max(0, it.x - p), y = Math.max(0, it.y - p);
+      return { x: x / W, y: y / H, w: Math.min(W - x, it.w + 2 * p) / W, h: Math.min(H - y, it.h + 2 * p) / H }; });
+  }
+  async function preparePdf(bytes, fields, title, covers) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const doc = await loadPdf(bytes);
+    for (const c of covers || []) { const pg = doc.getPages()[c.page]; if (!pg) continue; const { width: W, height: H } = pg.getSize();   // T-040: under every field, so typed text always stays on top
+      // court CASE-049: the boxes were measured in the viewer's frame (rotation + CropBox); drawn only where that frame IS the page's own frame, else skipped (fail safe: the header stays)
+      const mb = pg.getMediaBox(), cb = pg.getCropBox(), same = (a, b) => Math.abs(a - b) < 1;
+      if ((pg.getRotation().angle || 0) % 360 || (+c.rot || 0) % 360 || !same(mb.x, 0) || !same(mb.y, 0) || !same(cb.x, mb.x) || !same(cb.y, mb.y) || !same(cb.width, mb.width) || !same(cb.height, mb.height)
+        || !(c.W > 0 && c.H > 0) || !same(c.W, W) || !same(c.H, H)) continue;
+      pg.drawRectangle({ x: c.x * W, y: H - (c.y + c.h) * H, width: c.w * W, height: c.h * H, color: rgb(1, 1, 1) }); }
     const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold), ink = rgb(.07, .08, .1);
     const pages = doc.getPages(), keep = [], overflow = [], extra = [];
     for (const f of fields) {
@@ -564,7 +593,7 @@ const GS = (() => {
     return await doc.save();
   }
 
-  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, cancelRender, adopt, typed, initials, buildSigned, preparePdf, mergePdfs, cleanLayers, fixGen, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
+  return { API_URL, $, $$, COLORS, LABEL, SIZE, esc, toast, run, b64ToBytes, bytesToB64, fontPx, place, renderPdf, cancelRender, adopt, typed, initials, buildSigned, preparePdf, printHeaderBoxes, mergePdfs, cleanLayers, fixGen, layout, textHtml, detectLines, inkFreeLines, clean, fitSigned };
 })();
 </script>
 
