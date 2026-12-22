@@ -917,6 +917,22 @@ const GS = (() => {
     }
     return { bytes: await out.save(), fields, index, pages: offset, hiddenRemoved: parts.reduce((a, p) => a + (p.hiddenRemoved || 0), 0) };
   }
+  /** T-065: the Sign Me footers ALREADY printed on each page of a PDF (a signed copy sent again), as [{x0, x1, y}] in PDF points.
+   *  Only our own footer lines count (bottom 40 pt, 'Sign Me · Doc ID …' or 'Countersignature Doc ID …'); template text is never moved around.
+   *  No pdf.js or an unreadable file: [] for every page, so the footer prints exactly where it always did. */
+  async function priorFooters(bytes) {
+    const out = [];
+    try { if (window.__pdfjsReady) await window.__pdfjsReady; if (!window.pdfjsLib) return out;
+      // court CASE-052 note 2: a stuck pdf.js never holds up a signing: after 8 s the footer goes where it always went
+      const task = pdfjsLib.getDocument({ data: bytes.slice() }), late = new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000));
+      const pdf = await Promise.race([task.promise, late]).catch(e => { try { task.destroy(); } catch (x) { } throw e; });
+      try { for (let n = 1; n <= pdf.numPages; n++) { const pg = await pdf.getPage(n), tc = await pg.getTextContent(), view = pg.view || [0, 0];
+          out[n - 1] = tc.items.filter(it => it.transform && it.transform[5] - view[1] < 40 && /Sign Me\s+\u00b7\s+Doc ID|Countersignature Doc ID/.test(it.str || ''))
+            .map(it => ({ x0: it.transform[4], x1: it.transform[4] + (it.width || 0), y: it.transform[5] })); } }
+      finally { try { pdf.destroy(); } catch (e) { } }
+    } catch (e) { console.warn('priorFooters', e && e.message); }
+    return out;
+  }
   async function buildSigned(bytes, d) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const doc = await loadPdf(bytes);
@@ -937,8 +953,17 @@ const GS = (() => {
     }
     // a countersignature is built on the sealed signed copy, which already carries its own footer: the new one never goes over it
     // on the right end of the same footer line: measured free on all real Prestige templates (the line above is not free on Change Order / ADF)
-    pages.forEach((pg, i) => { if (!d.countersignOf) { pg.drawText(`Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`, { x: 18, y: 9, size: 6.5, font: hv, color: gray }); return; }
-      const t = `Countersignature Doc ID ${d.id} (of ${d.countersignOf})  ·  Page ${i + 1} of ${n}`; pg.drawText(t, { x: pg.getSize().width - 18 - hv.widthOfTextAtSize(t, 6.5), y: 9, size: 6.5, font: hv, color: gray }); });
+    // T-065 (real use 12-16, J30): an already signed copy re-uploaded as a NEW document got its second footer printed over the first.
+    // The original's own Sign Me footers are found (text, bottom band) and the new footer goes to a free slot: left, right, then one row up.
+    const prior = await priorFooters(bytes);
+    pages.forEach((pg, i) => {
+      const t = d.countersignOf ? `Countersignature Doc ID ${d.id} (of ${d.countersignOf})  ·  Page ${i + 1} of ${n}` : `Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`;
+      const W = pg.getSize().width, tw = hv.widthOfTextAtSize(t, 6.5), busy = prior[i] || [];
+      const free = (x, y) => !busy.some(b => x < b.x1 + 6 && x + tw > b.x0 - 6 && Math.abs(y - b.y) < 7);
+      const slots = d.countersignOf ? [[W - 18 - tw, 9], [18, 9]] : [[18, 9], [W - 18 - tw, 9]];
+      for (let r = 1; r <= 4; r++) slots.push([18, 9 + 8 * r], [W - 18 - tw, 9 + 8 * r]);
+      const [x, y] = slots.find(([x, y]) => free(x, y)) || slots[0];
+      pg.drawText(t, { x, y, size: 6.5, font: hv, color: gray }); });
     let cp = doc.addPage([612, 792]), cy = 736;
     const nl = need => { if (cy - need < 56) { cp = doc.addPage([612, 792]); cy = 736; } };
     const wrap = (t, font, size, max) => { const words = safe(t).split(' '), lines = []; let cur = '';
