@@ -653,7 +653,7 @@ async function start() {
     $('#co').textContent = o.company;
     if (o.logo) { const im = document.createElement('img'); im.src = o.logo; im.alt = ''; im.style.cssText = 'height:40px;max-width:160px;object-fit:contain;border-radius:4px'; const b = document.querySelector('.brand'); b.querySelector('i').replaceWith(im); }
     const msg = {
-      signed: o.final === 'completed' ? ['Signed by everyone', 'All parties have signed this document. <button class="btn pri" id="getCopy" style="width:100%;margin-top:14px">Download the signed copy</button>'] : ['Already signed', 'You have already signed this document. The completed copy is sent to everyone once all parties sign.'],
+      signed: o.final === 'completed' ? (o.coOpen ? ['Signed', 'You have signed this document. This copy does not carry the company signature. <button class="btn pri" id="getCopy" style="width:100%;margin-top:14px">Download the signed copy</button>'] : ['Signed by everyone', 'All parties have signed this document. <button class="btn pri" id="getCopy" style="width:100%;margin-top:14px">Download the signed copy</button>']) : ['Already signed', 'You have already signed this document. The completed copy is sent to everyone once all parties sign.'],   // T-064: company side left blank -> not 'everyone'
       voided: ['Cancelled', 'The sender cancelled this document. Contact them if you think this is a mistake.'],
       expired: ['Link expired', 'This signing link has expired. Ask the sender to send it again.'],
       waiting: ['Not your turn yet', 'Someone else needs to sign first. You will get a message when it is your turn.']
@@ -851,13 +851,13 @@ $('#finGo').onclick = async () => {
   SUBMITTED = true; $('#redoBtn').hidden = true; clearProg(); $('#finM').classList.remove('show'); $('#finishBtn').hidden = true; $('#prog').textContent = ''; document.body.classList.remove('signing');
   // what is true right now: this signature is saved. Whether everyone has signed is the server's answer, not a guess.
   card(`<h1>✓ Signature received</h1><p>Your signature on <b>${esc(D.title)}</b> was saved ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>` +
-    (r.allDone ? `<p>All required signatures are complete.</p><p id="finSt" class="muted">Preparing your completed copy…</p>` : `<p>Once everyone has signed, the completed document will be emailed to you. You can close this page.</p>`));
+    (r.allDone ? (r.coOpen ? `<p>Your signature is complete. This copy does not carry the company signature.</p><p id="finSt" class="muted">Preparing your signed copy…</p>` : `<p>All required signatures are complete.</p><p id="finSt" class="muted">Preparing your completed copy…</p>`) : `<p>Once everyone has signed, the completed document will be emailed to you. You can close this page.</p>`));
   try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerAfter', args: [TOKEN, sess] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { }   // e-mails + next signer, without waiting
   if (r.allDone && r.final) {   // seal the final copy from the PDF already on this device; if this page is closed, Sign Me finishes it on the company side
     try { const out = await buildSigned(PDFBYTES, r.final); const z = await run('signerFinalize', TOKEN, sess, bytesToB64(out));
-      const st = $('#finSt'); if (st) st.textContent = '✓ Completed copy created. It is being emailed to you now. You can close this page.'; }
-    catch (e) { const st = $('#finSt'); if (st) st.textContent = 'Your completed copy will be emailed to you shortly. You can close this page.'; }
-  } else if (r.allDone) { const st = $('#finSt'); if (st) st.textContent = 'Your completed copy will be emailed to you shortly. You can close this page.'; }
+      const st = $('#finSt'); if (st) st.textContent = r.coOpen ? '✓ Signed copy created. It is being emailed to you now. You can close this page.' : '✓ Completed copy created. It is being emailed to you now. You can close this page.'; }
+    catch (e) { const st = $('#finSt'); if (st) st.textContent = (r.coOpen ? 'Your signed copy' : 'Your completed copy') + ' will be emailed to you shortly. You can close this page.'; }
+  } else if (r.allDone) { const st = $('#finSt'); if (st) st.textContent = (r.coOpen ? 'Your signed copy' : 'Your completed copy') + ' will be emailed to you shortly. You can close this page.'; }
 };
 start();
 }

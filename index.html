@@ -2517,11 +2517,11 @@ function showDocs(list) {
   try {
     if (!list.length) { v.innerHTML = '<div id="draftBox" class="panel" style="margin-bottom:12px"></div><div class="empty">Nothing sent yet.</div>'; renderDrafts(); return; }
     const q = (DOCQ.q || '').toLowerCase(), st = DOCQ.st || '';
-    const hay = d => [d.id, d.title, d.company, ...(d.signers || []).flatMap(s => [s.name, s.email])].join(' ').toLowerCase();
+    const hay = d => [d.id, d.title, d.company, d.sender, ...(d.signers || []).flatMap(s => [s.name, s.email])].join(' ').toLowerCase();
     const shown = list.filter(d => (!q || hay(d).includes(q)) && (!st || (st === 'sent' ? d.status === 'sent' : st === 'part' ? d.status === 'sent' && (d.signers || []).some(s => s.status === 'signed') : d.status === st)));
     v.innerHTML = `<div id="draftBox" class="panel" style="margin-bottom:12px"></div><div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><input class="inp grow" id="docQ" placeholder="Search by customer, email, title or Doc ID" value="${esc(DOCQ.q || '')}" style="min-width:220px"><select class="inp" id="docSt" style="width:auto">${[['', 'All'], ['sent', 'Out for signature'], ['part', 'Partly signed'], ['finalizing', 'Finalizing'], ['completed', 'Completed'], ['voided', 'Voided']].map(([v, l]) => `<option value="${v}" ${v === st ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="muted" style="font-size:13px">${shown.length} of ${list.length}</span></div>` + (shown.length ? '' : '<div class="empty">No document matches.</div>') + shown.map(d => `<div class="doc" data-id="${esc(d.id)}">
       <div class="row"><h4 class="grow">${esc(d.title)}</h4><span class="pill ${esc(d.status)}">${esc(d.status === 'sent' ? 'out for signature' : d.status)}</span></div>
-      <div class="meta">${esc(d.company || '')} · ${esc(d.id)} · sent ${esc(fmt(d.created))}${OWNER && d.sender ? ' by ' + esc(d.sender) : ''}${d.completedAt ? ' · completed ' + esc(fmt(d.completedAt)) : ''}</div>
+      <div class="meta">${esc(d.company || '')} · ${esc(d.id)} · sent ${esc(fmt(d.created))}${d.sender ? ' by ' + esc(d.sender) : ''}${d.completedAt ? ' · completed ' + esc(fmt(d.completedAt)) : ''}</div>
       ${d.signers.map((s, i) => `<div class="sg"><div>${esc(s.name)}<small>${esc([s.email, s.phone && SV.pretty(s.phone)].filter(Boolean).join(' · '))} · ${s.status === 'signed' ? 'signed ' + esc(fmt(s.signedAt)) : s.viewedAt ? 'opened ' + esc(fmt(s.viewedAt)) : esc(s.status)}</small>${dBadges(s)}</div>
         ${s.status !== 'signed' && d.status === 'sent' ? `<span class="row" style="gap:6px"><a class="btn sm" href="${esc(s.link)}" target="_blank">Sign in person</a><button class="btn sm" data-copy="${esc(s.link)}">Copy link</button></span><button class="btn sm" data-resend="${i}">Resend</button>` : '<span></span><span></span>'}</div>`).join('')}
       <div class="row" style="margin-top:10px">
@@ -2599,7 +2599,7 @@ function resendMenu(id, i, s) {
 /** Delivery and signing history of one document. */
 async function showHistory(id) {
   const h = await run('adminDelivery', KEY, id), ic = ev => /Text|texted|SMS/i.test(ev) ? '💬' : /mail/i.test(ev) ? '✉' : /Opened/i.test(ev) ? '👁' : /sign|Signed/i.test(ev) ? '✍' : /sealed|completed/i.test(ev) ? '✅' : '•';
-  MOB.sheet('History', h.events.slice().reverse().map(e => ({ ic: ic(e.event), t: e.event + ' · ' + fmt(e.t), sub: e.detail, ro: true })));
+  MOB.sheet('History', h.events.slice().reverse().map(e => ({ ic: ic(e.event), t: e.event + (e.actor && !/^system$/i.test(e.actor) ? ' · ' + e.actor : '') + ' · ' + fmt(e.t), sub: e.detail, ro: true })));
 }
 $('#vDocs').addEventListener('click', async e => {
   const card = e.target.closest('.doc'); if (!card) return; const id = card.dataset.id, t = e.target;
