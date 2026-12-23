@@ -723,7 +723,7 @@ async function tooLong() {
     fits = list.map(f => { const L = textHtml(f, pages[f.page], f.value).L; return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow, none: !!L.none }; }); }
   const bad = fits.filter(x => x.overflow);
   fits.forEach(x => { const d = $(`.f[data-id="${x.id}"]`), f = D.fields.find(y => y.id == x.id); if (d && f) showFit(d, f, x); });
-  return bad.length ? { f: D.fields.find(y => y.id == bad[0].id), n: bad.length, none: !!bad[0].none } : null;
+  return bad.length ? { f: D.fields.find(y => y.id == bad[0].id), n: bad.length, none: !!bad[0].none, nNone: bad.filter(x => x.none).length } : null;
 }
 /* Signing progress is kept on this device until the signature is confirmed (P0 2026-12-11): a reload, a second tab,
    an expired session or a dropped connection never makes the signer start over. Cleared after a confirmed submit. */
@@ -822,10 +822,19 @@ function redoMenu(f) {   // f: the signed place that was tapped (or null from th
   $('#redoM').classList.add('show');
 }
 $('#redoBtn').onclick = () => redoMenu(null);
+/** CASE-054 follow-up 2 (T-029): with several bad boxes the message covers all of them, not only the first one:
+ *  boxes too small for any text are to be cleared, boxes with too much text are to be shortened. */
+function tooLongMsg(bad) {
+  const k = bad.nNone != null ? bad.nNone : (bad.none ? 1 : 0), m = bad.n - k;
+  if (bad.n === 1) return k ? NONE_MSG : 'Your text is too long to fit its box. Shorten it so all of it prints.';
+  if (!k) return `Your text in ${bad.n} boxes is too long to fit. Shorten it so all of it prints.`;
+  if (!m) return `${k} boxes are too small for any text to print. Clear them to finish, and ask the sender if something must go there.`;
+  return `Your text in ${bad.n} boxes cannot print: ${k === 1 ? '1 box is' : k + ' boxes are'} too small for any text (clear ${k === 1 ? 'it' : 'them'}), ${m === 1 ? '1 is' : m + ' are'} too long (shorten ${m === 1 ? 'it' : 'them'}).`;
+}
 async function blockTooLong() {   // T-008: never seal a signer's text that would be cut off or printed outside its box
   let bad = null; try { bad = await tooLong(); } catch (e) { console.warn('fit check failed', e && e.message); return false; }   // a check that cannot run never traps the signer
   if (!bad) return false;
-  toast(bad.none ? NONE_MSG : bad.n > 1 ? `Your text in ${bad.n} boxes is too long to fit. Shorten it so all of it prints.` : 'Your text is too long to fit its box. Shorten it so all of it prints.');
+  toast(tooLongMsg(bad));
   const el = $(`.f[data-id="${bad.f.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('need'); void el.offsetWidth; el.classList.add('need'); }
   return true;
 }
