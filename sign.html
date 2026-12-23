@@ -258,7 +258,7 @@ const GS = (() => {
    * opts: multi (bool), fs (fixed size, 0 = auto), lg/fb/ls (printed writing lines), cont (may continue on a new page),
    *       sp (line spacing ×, 0 = default), pg (blank line = this many lines: 0, .5, 1; default 1 free / 0 on printed lines),
    *       al ('left'|'center'|'right'), pad (inner margin, points), free (ignore printed lines).
-   * Returns { size, lh, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow }.
+   * Returns { size, lh, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow, none (no text fits at all) }.
    */
   function layout(text, w, h, opts, measure) {
     opts = opts || {}; text = clean(text);
@@ -268,7 +268,7 @@ const GS = (() => {
       let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
       if (!opts.fs) while (size > 6 && measure(t, size) > w - pad * 2) size -= 0.25;
       // CASE-001: shrinking to fit is allowed down to 6 pt, but anything auto-sized below the readable floor (7 pt) is reported as `small`
-      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE, below: !!t && size < TARGET - 0.01 };
+      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, none: !!t && measure(t.charAt(0), size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE, below: !!t && size < TARGET - 0.01 };
     }
     // printed writing lines: every text baseline sits just above its own line, clear of descenders
     const clear = sz => Math.max(2, sz * 0.24 + 1.2);
@@ -305,7 +305,7 @@ const GS = (() => {
     });
     while (over.length && !over[over.length - 1]) over.pop();
     const lh = ls ? (ls.length > 1 ? ls[1] - ls[0] : size * sp) : size * sp;
-    return { size, lh, rows, over, overflow: over.length > 0, below: rows.length > 0 && size < TARGET - 0.01 };
+    return { size, lh, rows, over, overflow: over.length > 0, none: over.length > 0 && !rows.length, below: rows.length > 0 && size < TARGET - 0.01 };   // none (T-029): the box cannot hold even one line, so shortening never helps
   }
   let _cx = null;
   /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
@@ -410,7 +410,7 @@ const GS = (() => {
     const m = measurePdf(_fitFont);
     return items.filter(x => String(x.value || '').trim()).map(({ f, value, W, H }) => { const sz = _fitDoc && bytes && _fitDoc.sizes[f.page];
       const L = layout(value, f.w * (sz ? sz.width : W), f.h * (sz ? sz.height : H), optsOf(f), m);
-      return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow }; });
+      return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow, none: !!L.none }; });
   }
   /** 2026-12-17 (Resident File Cover Sheet): a tool that edits a PDF in place can leave the same object number twice, an old
    *  generation and a newer one (here the catalog: 1 0 and 1 1, the file's root points at 1 1). pdf-lib keeps both and saves two
@@ -703,7 +703,9 @@ async function openDoc(pre) {
 }
 const mine = () => D.fields.filter(f => f.signer === D.me);
 /** T-008: tells the signer, while typing, when their text will not fit its box or will print very small (same layout as the signed PDF). */
-function fitMsg(fit) { return !fit ? '' : fit.overflow ? 'Too long to fit this box. Shorten it so all of it prints.' : fit.small ? `Prints very small (${Math.floor(fit.size * 10) / 10} pt). Shorten it if you can.` : ''; }
+/** T-029 (CASE-011): a box too small for any text gets its own message: "shorten it" can never help there. */
+const NONE_MSG = 'This box is too small for any text to print. Clear it to finish, and ask the sender if something must go here.';
+function fitMsg(fit) { return !fit ? '' : fit.none ? NONE_MSG : fit.overflow ? 'Too long to fit this box. Shorten it so all of it prints.' : fit.small ? `Prints very small (${Math.floor(fit.size * 10) / 10} pt). Shorten it if you can.` : ''; }
 function showFit(d, f, fit) {
   let n = d.querySelector('.fitw'); const m = fitMsg(fit);
   if (!m) { if (n) n.remove(); d.classList.remove('toolong'); return; }
@@ -718,10 +720,10 @@ async function tooLong() {
   let fits;
   try { fits = await fitSigned(list.map(f => ({ f, value: f.value, W: pages[f.page].w, H: pages[f.page].h })), PDFBYTES); }
   catch (e) { console.warn('fit check (pdf-lib) failed, using the on-screen measurement', e && e.message);   // fail safe: never leave Finish dead
-    fits = list.map(f => { const L = textHtml(f, pages[f.page], f.value).L; return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow }; }); }
+    fits = list.map(f => { const L = textHtml(f, pages[f.page], f.value).L; return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow, none: !!L.none }; }); }
   const bad = fits.filter(x => x.overflow);
   fits.forEach(x => { const d = $(`.f[data-id="${x.id}"]`), f = D.fields.find(y => y.id == x.id); if (d && f) showFit(d, f, x); });
-  return bad.length ? { f: D.fields.find(y => y.id == bad[0].id), n: bad.length } : null;
+  return bad.length ? { f: D.fields.find(y => y.id == bad[0].id), n: bad.length, none: !!bad[0].none } : null;
 }
 /* Signing progress is kept on this device until the signature is confirmed (P0 2026-12-11): a reload, a second tab,
    an expired session or a dropped connection never makes the signer start over. Cleared after a confirmed submit. */
@@ -823,7 +825,7 @@ $('#redoBtn').onclick = () => redoMenu(null);
 async function blockTooLong() {   // T-008: never seal a signer's text that would be cut off or printed outside its box
   let bad = null; try { bad = await tooLong(); } catch (e) { console.warn('fit check failed', e && e.message); return false; }   // a check that cannot run never traps the signer
   if (!bad) return false;
-  toast(bad.n > 1 ? `Your text in ${bad.n} boxes is too long to fit. Shorten it so all of it prints.` : 'Your text is too long to fit its box. Shorten it so all of it prints.');
+  toast(bad.none ? NONE_MSG : bad.n > 1 ? `Your text in ${bad.n} boxes is too long to fit. Shorten it so all of it prints.` : 'Your text is too long to fit its box. Shorten it so all of it prints.');
   const el = $(`.f[data-id="${bad.f.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('need'); void el.offsetWidth; el.classList.add('need'); }
   return true;
 }

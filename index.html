@@ -637,7 +637,7 @@ const GS = (() => {
    * opts: multi (bool), fs (fixed size, 0 = auto), lg/fb/ls (printed writing lines), cont (may continue on a new page),
    *       sp (line spacing ×, 0 = default), pg (blank line = this many lines: 0, .5, 1; default 1 free / 0 on printed lines),
    *       al ('left'|'center'|'right'), pad (inner margin, points), free (ignore printed lines).
-   * Returns { size, lh, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow }.
+   * Returns { size, lh, rows:[{t, x, y}] (y = baseline from box top), over:[remaining text lines], overflow, none (no text fits at all) }.
    */
   function layout(text, w, h, opts, measure) {
     opts = opts || {}; text = clean(text);
@@ -647,7 +647,7 @@ const GS = (() => {
       let size = opts.fs || Math.min(11, Math.max(MIN, h * 0.62)), t = text.replace(/\n+/g, ' ');
       if (!opts.fs) while (size > 6 && measure(t, size) > w - pad * 2) size -= 0.25;
       // CASE-001: shrinking to fit is allowed down to 6 pt, but anything auto-sized below the readable floor (7 pt) is reported as `small`
-      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE, below: !!t && size < TARGET - 0.01 };
+      return { size, rows: t ? [{ t, x: ax(t, size, pad), y: (h + size * 0.7) / 2 }] : [], over: [], overflow: measure(t, size) > w - pad * 2 + 0.5, none: !!t && measure(t.charAt(0), size) > w - pad * 2 + 0.5, small: !opts.fs && !!t && size < READABLE, below: !!t && size < TARGET - 0.01 };
     }
     // printed writing lines: every text baseline sits just above its own line, clear of descenders
     const clear = sz => Math.max(2, sz * 0.24 + 1.2);
@@ -684,7 +684,7 @@ const GS = (() => {
     });
     while (over.length && !over[over.length - 1]) over.pop();
     const lh = ls ? (ls.length > 1 ? ls[1] - ls[0] : size * sp) : size * sp;
-    return { size, lh, rows, over, overflow: over.length > 0, below: rows.length > 0 && size < TARGET - 0.01 };
+    return { size, lh, rows, over, overflow: over.length > 0, none: over.length > 0 && !rows.length, below: rows.length > 0 && size < TARGET - 0.01 };   // none (T-029): the box cannot hold even one line, so shortening never helps
   }
   let _cx = null;
   /** Browser measurement with Helvetica/Arial (same widths as the PDF font). */
@@ -789,7 +789,7 @@ const GS = (() => {
     const m = measurePdf(_fitFont);
     return items.filter(x => String(x.value || '').trim()).map(({ f, value, W, H }) => { const sz = _fitDoc && bytes && _fitDoc.sizes[f.page];
       const L = layout(value, f.w * (sz ? sz.width : W), f.h * (sz ? sz.height : H), optsOf(f), m);
-      return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow }; });
+      return { id: f.id, size: L.size, small: !!L.small, overflow: !!L.overflow, none: !!L.none }; });
   }
   /** 2026-12-17 (Resident File Cover Sheet): a tool that edits a PDF in place can leave the same object number twice, an old
    *  generation and a newer one (here the catalog: 1 0 and 1 1, the file's root points at 1 1). pdf-lib keeps both and saves two
