@@ -267,6 +267,7 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
 
 <main id="vNew">
   <div class="warnbox" id="csBar" hidden style="margin-bottom:12px"></div>
+  <div class="warnbox" id="fixBar" hidden style="margin-bottom:12px"></div>
   <div class="panel" id="infoP">
     <h3>Customer information <span class="muted" style="font-weight:400;font-size:13px">— optional, fill it first and the documents fill themselves</span></h3>
     <p class="muted" style="margin:-6px 0 12px;font-size:14px">Type each detail once. It goes into every matching place in every document you open.</p>
@@ -938,7 +939,7 @@ const GS = (() => {
     const doc = await loadPdf(bytes);
     const hv = await doc.embedFont(StandardFonts.Helvetica), hb = await doc.embedFont(StandardFonts.HelveticaBold);
     const cache = new Map(), emb = async u => { if (!cache.has(u)) cache.set(u, await doc.embedPng(u)); return cache.get(u); };
-    const pages = doc.getPages(), gray = rgb(.42, .45, .48), ink = rgb(.07, .08, .1), n = pages.length;
+    const pages = doc.getPages(), gray = rgb(.42, .45, .48), ink = rgb(.07, .08, .1), spill = [];
     for (const f of d.fields) {
       const pg = pages[f.page]; if (!pg) continue;
       const { width: W, height: H } = pg.getSize(), x = f.x * W, w = f.w * W, h = f.h * H, y = H - f.y * H - h, s = d.signers[f.signer];
@@ -949,14 +950,46 @@ const GS = (() => {
         const im = await emb(src), cap = f.type === 'ini' ? 15 : 30, k = Math.min(w / im.width, h / im.height, cap / im.height), ih = im.height * k;
         pg.drawImage(im, { x, y: h > ih + 4 ? y + 1.5 : y + (h - ih) / 2, width: im.width * k, height: ih });
       } else if (f.type === 'chk') { if (f.value === 'X') drawTick(pg, f); }
-      else if (f.value) drawField(pg, f, f.value, hv, ink);
+      else if (f.value) {
+        // T-029 part 1 (CASE-011 known limit): the signing page refuses text that does not fit, but a stale cached signing page (or a check that
+        // could not run) can still submit it, and sealing used to drop the lines that did not fit (long text) or print past the box over the
+        // document (one line). Now nothing the signer typed is lost or printed over the form: a single line keeps the part that fits + "...",
+        // and the FULL text is printed on an added page right after the document, naming the page and the signer.
+        // court CASE-056: text/long text only (what the signer typed); a name or date Sign Me filled is drawn exactly as before and only listed
+        // on the added page. The longest start that fits is found by binary search (a value may be up to 20,000 characters), and a cut long
+        // text ends in "..." too, so the page itself shows the text goes on.
+        const o = optsOf(f), mp = measurePdf(hv), L0 = layout(f.value, w, h, o, mp), typedBy = f.type === 'text' || f.type === 'para';
+        if (L0.overflow && typedBy) { const v = o.multi ? clean(f.value) : clean(f.value).replace(/\n/g, ' '), cut = k => v.slice(0, k).trimEnd() + '...';
+          let lo = 0, hi = v.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (layout(cut(mid), w, h, o, mp).overflow) hi = mid - 1; else lo = mid; }
+          if (lo > 0 && !layout(cut(lo), w, h, o, mp).overflow) drawField(pg, f, cut(lo), hv, ink); }
+        else drawField(pg, f, f.value, hv, ink);
+        if (L0.overflow) spill.push(f);
+      }
     }
+    if (spill.length) {   // full text of every answer that did not fit its box, on added page(s) before the footers, so they are numbered and stamped too
+      let p = doc.addPage([612, 792]), y = 736;
+      const tail = ' - text that did not fit its box', t0 = safe(d.title || 'Document'); let tt = t0;   // a long title is shortened, never printed past the margin
+      while (tt.length > 1 && hb.widthOfTextAtSize(tt + (tt === t0 ? '' : '...') + tail, 11) > 500) tt = tt.slice(0, -1);
+      const ht = tt + (tt === t0 ? '' : '...') + tail;
+      const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(ht, { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
+      head();
+      for (const f of spill) {
+        if (y < 110) { p = doc.addPage([612, 792]); head(); }
+        const who = d.signers[f.signer] && d.signers[f.signer].name;
+        const what = (f.type === 'text' || f.type === 'para') ? (who ? ', typed by ' + who : '') : ', ' + (f.type === 'date' ? 'Date' : LABEL[f.type] || 'Field') + (who ? ' of ' + who : '');   // court CASE-056: a date box may hold the last day to cancel, not the signing date: plain "Date"
+        p.drawText(safe('Page ' + (f.page + 1) + what + ' (full text):'), { x: 56, y, size: 9, font: hb, color: gray }); y -= 15;
+        const lines = wrapAll(f.value, 10, 500, measurePdf(hv)), hang = lines.hang || {};
+        lines.forEach((ln, i) => { if (y < 60) { p = doc.addPage([612, 792]); head(); } const t = ln.replace('\u0000', ''); if (t) p.drawText(t, { x: 56 + (hang[i] || 0), y, size: 10, font: hv, color: ink }); y -= 12.8; });
+        y -= 14;
+      }
+    }
+    const all = doc.getPages(), n = all.length;
     // a countersignature is built on the sealed signed copy, which already carries its own footer: the new one never goes over it
     // on the right end of the same footer line: measured free on all real Prestige templates (the line above is not free on Change Order / ADF)
     // T-065 (real use 12-16, J30): an already signed copy re-uploaded as a NEW document got its second footer printed over the first.
     // The original's own Sign Me footers are found (text, bottom band) and the new footer goes to a free slot: left, right, then one row up.
     const prior = await priorFooters(bytes);
-    pages.forEach((pg, i) => {
+    all.forEach((pg, i) => {
       const t = d.countersignOf ? `Countersignature Doc ID ${d.id} (of ${d.countersignOf})  ·  Page ${i + 1} of ${n}` : `Sign Me  ·  Doc ID ${d.id}  ·  Page ${i + 1} of ${n}`;
       const W = pg.getSize().width, tw = hv.widthOfTextAtSize(t, 6.5), busy = prior[i] || [];
       const free = (x, y) => !busy.some(b => x < b.x1 + 6 && x + tw > b.x0 - 6 && Math.abs(y - b.y) < 7);
@@ -2074,12 +2107,13 @@ $('#sendBtn').onclick = async () => {
       const { PDFDocument } = PDFLib, one = await PDFDocument.create(), jpg = await one.embedJpg(await (await fetch(cv.toDataURL('image/jpeg', 0.88))).arrayBuffer()), pgx = one.addPage([v1.width, v1.height]); pgx.drawImage(jpg, { x: 0, y: 0, width: v1.width, height: v1.height });
       first = bytesToB64(await one.save()); pd.destroy(); } catch (e) { first = ''; }
     let sha = ''; try { sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', prep.bytes))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { }   // fingerprint here (fast); the server re-checks it right after
-    const r = await run('adminCreate', KEY, { learn: S.cs ? null : (() => { try { return LEARN.summary(); } catch (e) { return null; } })(), aiModels: S.cs ? [] : ckDone('models') || [], reviewNotes: S.cs ? [] : (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, coBlank: S.cs ? [] : coBlank, countersignOf: S.cs ? S.cs.of : '', lc: S.cs ? null : learnCopy(), message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
+    const r = await run('adminCreate', KEY, { learn: S.cs ? null : (() => { try { return LEARN.summary(); } catch (e) { return null; } })(), aiModels: S.cs ? [] : ckDone('models') || [], reviewNotes: S.cs ? [] : (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, coBlank: S.cs ? [] : coBlank, countersignOf: S.cs ? S.cs.of : '', replaces: !S.cs && FIX ? FIX.id : '', lc: S.cs ? null : learnCopy(), message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto })),   /* auto: Notice of Cancellation last day, filled at signing */ signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
+    const fixed = !S.cs && FIX ? FIX.id : ''; if (fixed) { FIX = null; fixBar(); }
     SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
     SENT.bytes = prep.bytes; SENT.name = ($('#title').value.trim() || S.name || r.id).replace(/\.pdf$/i, '') + '.pdf';   // the exact PDF that was sent, for Download
-    $('#sentSub').textContent = `${r.id} · sent as ${co}. ✓ Accepted.` + (seqOn ? ' The first signer gets it now; the others when it is their turn.' : '');
+    $('#sentSub').textContent = `${r.id} · sent as ${co}. ✓ Accepted.` + (fixed ? (r.replaced === 'voided' ? ` The earlier document ${fixed} is voided.` : r.replaced === 'was-voided' ? ` The earlier document ${fixed} was already voided; both are in one History.` : /^other:/.test(r.replaced || '') ? ` Careful: ${fixed} was already replaced by ${r.replaced.slice(6)}. Two corrected documents are out: void the one you do not want.` : r.replaced === 'signed' ? ` The earlier document ${fixed} was signed in the meantime and stays valid: check which one you want and void the other.` : ` The earlier document ${fixed} could not be voided: void it in Documents.`) : '') + (seqOn ? ' The first signer gets it now; the others when it is their turn.' : '');
     const chan = (l, st) => { const d = st || {}, line = (c, x, word) => { const v = (l.via || ['email']).includes(c); if (!v) return ''; const s2 = x && x.status;
         return `<div class="dl ${!s2 ? 'wait' : /fail|undeliv/.test(s2) ? 'bad' : 'ok'}">${c === 'email' ? '✉' : '💬'} ${!s2 ? word + '…' : /fail|undeliv/.test(s2) ? (c === 'email' ? 'Email' : 'Text') + ' not sent' + (x.err ? ': ' + esc(x.err) : '') : (c === 'email' ? 'Email sent' : /delivered/.test(s2) ? 'Text delivered' : 'Text sent')}</div>`; };
       return line('email', d.dEmail, 'Emailing ' + esc(l.email)) + line('sms', d.dSms, 'Texting ' + esc(SV.pretty(l.phone))); };
@@ -2324,6 +2358,8 @@ async function sendCheck(co, keepS, fin) {
   const QOPT = [['', 'Choose…'], ['fill', 'Go back and fill it in'], ['empty', 'Send with it empty on purpose']];
   const emp = {}; S.fields.filter(f => f.type === 'text' && f.key && REQ.includes(f.key) && !String(f.value || S.info[f.key] || '').trim()).forEach(f => { (emp[f.key] = emp[f.key] || new Set()).add(partOf(f)); });
   Object.keys(emp).forEach(k => gate.push({ k: 'Empty: ' + k + ' (' + [...emp[k]].join(', ') + ')', opts: QOPT, back: true }));
+  // Guy 2026-12-22 (T-068): nobody signs for the company on a contract — say it before sending. Last in the list, so the other points keep their order. A warning only; "send as it is" is recorded.
+  if (!S.cs && noCoSig()) gate.push({ k: 'Nobody signs for the company on this document: there is no company signature box (not even one left blank for later). The customer would get a contract with the contractor line empty. Add the company signature (Company side), or send as it is.', opts: [['', 'Choose…'], ['fill', 'Go back and add the company signature'], ['ok', 'I checked — send as it is (recorded)']] });
   S.fields.filter(f => f._small).forEach(f => warn.push('Text printed at ' + f._small + ' pt (too small to read)' + (f.key ? ' in ' + f.key : '') + ' on ' + partOf(f) + ' — enlarge the box or shorten the text.'));
   { const bl = S.fields.filter(f => f._below); if (bl.length) warn.push(bl.length + ' filled value' + (bl.length > 1 ? 's print' : ' prints') + ' below the 10-pt readability target (smallest ' + Math.min(...bl.map(f => f._below)) + ' pt): ' + [...new Set(bl.map(f => (f.key || 'text') + ' on ' + partOf(f)))].slice(0, 6).join('; ') + '. Enlarge the box or shorten the text if you can. Nothing was cut.'); }
   S.fields.filter(f => f._over).forEach(f => warn.push('Text does not fit its box' + (f.key ? ' (' + f.key + ')' : '') + ' on ' + partOf(f) + ' — it would print too small or cut. Shorten it or enlarge the box.'));
@@ -2356,6 +2392,12 @@ async function sendCheck(co, keepS, fin) {
 const CO_KEYS = ['Company Name', 'Company Representative', 'Representative Title', 'Company License', 'Company Address', 'Company Phone', 'Company Email'];
 const CO_ROLES = ['company', 'landlord'];
 const coIdx = () => S.signers.map((s, i) => CO_ROLES.includes(s.role) ? i : -1).filter(i => i >= 0);
+/** T-068: a contract-type document with no company signature box and the company side not deliberately left blank.
+ *  A company box that is placed and left blank for a later countersignature counts as a box (T-064 handles it).
+ *  "Contract-type" = a package part or the title that names a contract, agreement, change order or lease (the forms that print a contractor/owner line). */
+const noCoSig = () => { const ci = coIdx(); if (S.fields.some(f => f.type === 'sig' && ci.includes(f.signer))) return false;
+  const names = ((S.parts || []).map(q => q.name).concat([($('#title') || {}).value || '', S.name || ''])).join(' | ');
+  return /\bcontract|\bagreement|\bchange\s*order|\bHIC\b|\blease\b|\baddendum/i.test(names) };
 const coSide = f => coIdx().includes(f.signer) && ['sig', 'ini', 'date', 'name'].includes(f.type);
 const coReps = () => ((PROF[$('#company').value] || {}).reps || []).filter(r => r.canUse && r.sig);
 function coDefault(force) {
@@ -2528,9 +2570,9 @@ function showDocs(list) {
         ${d.signedUrl ? `<a class="btn sm pri" href="${esc(d.signedUrl)}" target="_blank">Signed PDF</a>` : ''}
         <button class="btn sm" data-dlpdf title="Download this document as a PDF (the signed copy once it is signed)">⬇ Download PDF</button>        <a class="btn sm" href="${esc(d.originalUrl || '#')}" target="_blank">Original</a><a class="btn sm" href="${esc(d.folderUrl || '#')}" target="_blank">Drive folder</a>
         ${d.status === 'finalizing' ? '<button class="btn sm pri" data-final>Finalize</button>' : ''}
-        <button class="btn sm" data-hist>History</button>${d.status === 'sent' ? '<button class="btn sm" data-void>Void</button>' : ''}
+        <button class="btn sm" data-hist>History</button>${d.status === 'sent' ? '<button class="btn sm" data-void>Void</button>' : ''}${d.status === 'sent' && !d.countersignOf ? '<button class="btn sm" data-fix title="Something in this document is wrong: prepare the corrected document and send it. This one is voided when the corrected one goes out, and both stay in one History.">Correct &amp; send again</button>' : ''}
         ${d.status === 'completed' && !d.countersignOf && !list.some(x => x.countersignOf === d.id && x.status !== 'voided') ? '<button class="btn sm" data-cs title="Send the signed contract to the company representative to sign. The customer is not asked again; they get the fully signed copy.">Countersign</button>' : ''}
-      </div>${d.countersignOf ? `<div class="meta" style="margin:8px 0 0">Countersignature of ${esc(d.countersignOf)} · the customer gets the fully signed copy when the company has signed</div>` : ''}${list.filter(x => x.countersignOf === d.id).map(x => `<div class="meta" style="margin:8px 0 0">Countersignature ${esc(x.id)}: ${esc(x.status === 'sent' ? 'waiting for the company' : x.status)}</div>`).join('')}${d.signedHash ? `<div class="meta" style="margin:8px 0 0;overflow-wrap:anywhere">Signed SHA-256: ${esc(d.signedHash)}</div>` : ''}</div>`).join('');
+      </div>${d.replaces ? `<div class="meta" style="margin:8px 0 0">Corrected version of ${esc(d.replaces)}</div>` : ''}${d.replacedBy ? `<div class="meta" style="margin:8px 0 0">Replaced by the corrected document ${esc(d.replacedBy)}</div>` : ''}${d.countersignOf ? `<div class="meta" style="margin:8px 0 0">Countersignature of ${esc(d.countersignOf)} · the customer gets the fully signed copy when the company has signed</div>` : ''}${list.filter(x => x.countersignOf === d.id).map(x => `<div class="meta" style="margin:8px 0 0">Countersignature ${esc(x.id)}: ${esc(x.status === 'sent' ? 'waiting for the company' : x.status)}</div>`).join('')}${d.signedHash ? `<div class="meta" style="margin:8px 0 0;overflow-wrap:anywhere">Signed SHA-256: ${esc(d.signedHash)}</div>` : ''}</div>`).join('');
     renderDrafts();
   } catch (err) { v.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
@@ -2547,7 +2589,7 @@ function learnCopy() { try {
 } catch (e) { return null; } }
 /** Guy 2026-12-14: countersignature. The sealed signed copy opens with the company representative as the only signer; the company's
  *  boxes go back where the company side was left blank (remembered at sending) or where the printed form has them (read from the page). */
-function csBar() { const b = $('#csBar'); if (!b) return; const c = S.cs; b.hidden = !c; const ip = $('#infoP'); if (ip) ip.style.display = c ? 'none' : '';   /* style, not the hidden attribute: .panel CSS overrides [hidden] */   // customer details do not apply to a signed contract
+function csBar() { try { fixBar(); } catch (e) { } const b = $('#csBar'); if (!b) return; const c = S.cs; b.hidden = !c; const ip = $('#infoP'); if (ip) ip.style.display = c ? 'none' : '';   /* style, not the hidden attribute: .panel CSS overrides [hidden] */   // customer details do not apply to a signed contract
   const ad = $('#addS'); if (ad) ad.style.display = c ? 'none' : ''; $$('#slist .rl').forEach(x => x.hidden = !!c); $$('.tool').forEach(x => { if (!['sig', 'ini', 'date', 'name', 'block'].includes(x.dataset.t)) x.disabled = !!c; });
   if (c) b.innerHTML = `<b>Countersignature of ${esc(c.of)}</b>: the customer already signed (${esc((c.customers || []).map(x => x.name).join(', '))}). Only the company representative signs this; the customer is not asked again and gets the fully signed copy by email when the company has signed. Check the company signature boxes, add the representative's name and email, then Send.${c.companySigned ? ' <b>Note: the audit trail shows the company already signed this contract (' + esc(c.companySigned) + ').</b> Check before sending a second time.' : ''}`; }
 /** Rendered pixels: a company box placed from the printed form must not reach over printed words on its row (an executed contract
@@ -2597,9 +2639,17 @@ function resendMenu(id, i, s) {
     ...(s.phone && s.link ? [{ ic: '📱', t: 'Text it from my phone', sub: 'Opens your Messages app with the link', go: () => { location.href = smsHref(s.phone, 'Your documents are ready for your review and signature: ' + s.link); } }] : [])]);
 }
 /** Delivery and signing history of one document. */
+/** Guy 2026-12-22: "Correct & send again" — the document being corrected. Kept until the corrected one is sent or the correction is cancelled
+ *  (a draft or a template may be opened meanwhile). The old document is voided by the server only when the new one has gone out. */
+let FIX = null; try { FIX = JSON.parse(sessionStorage.getItem('signme_fix') || 'null'); if (FIX && !(FIX.id && Array.isArray(FIX.signers))) FIX = null; } catch (e) { FIX = null; }   // court CASE-055 #3: a reload must not drop the correction silently
+function fixBar() { const b = $('#fixBar'); if (!b) return; try { FIX ? sessionStorage.setItem('signme_fix', JSON.stringify(FIX)) : sessionStorage.removeItem('signme_fix'); } catch (e) { }
+  b.hidden = !FIX || !!S.cs; if (!FIX) { b.innerHTML = ''; return; }
+  b.innerHTML = `<b>Correcting ${esc(FIX.id)}</b> · ${esc(FIX.title)}${FIX.sender ? ' · sent by ' + esc(FIX.sender) : ''} ${esc(fmt(FIX.created))}<div style="margin-top:4px">Signer(s): ${FIX.signers.map(x => esc([x.name, x.email, x.phone && SV.pretty(x.phone)].filter(Boolean).join(' · ')) + (x.signed ? ' <b>(already signed the old one: signs the corrected document again)</b>' : '')).join('; ')}</div><div style="margin-top:4px">Prepare the corrected document here and send it. The old document is voided at that moment, its signing link stops working, and both stay in one History.</div><button class="btn sm" id="fixCancel" style="margin-top:8px">Cancel the correction</button>`;
+  $('#fixCancel').onclick = () => { FIX = null; fixBar(); toast('Correction cancelled. The sent document is unchanged.'); }; }
+window.addEventListener('load', () => { try { fixBar(); } catch (e) { } });
 async function showHistory(id) {
   const h = await run('adminDelivery', KEY, id), ic = ev => /Text|texted|SMS/i.test(ev) ? '💬' : /mail/i.test(ev) ? '✉' : /Opened/i.test(ev) ? '👁' : /sign|Signed/i.test(ev) ? '✍' : /sealed|completed/i.test(ev) ? '✅' : '•';
-  MOB.sheet('History', h.events.slice().reverse().map(e => ({ ic: ic(e.event), t: e.event + (e.actor && !/^system$/i.test(e.actor) ? ' · ' + e.actor : '') + ' · ' + fmt(e.t), sub: e.detail, ro: true })));
+  MOB.sheet('History', h.events.slice().reverse().map(e => ({ ic: ic(e.event), t: e.event + (e.actor && !/^system$/i.test(e.actor) ? ' · ' + e.actor : '') + ' · ' + fmt(e.t), sub: (e.doc ? e.doc + (e.doc !== id ? ' (earlier version)' : '') + (e.detail ? ' · ' : '') : '') + (e.detail || ''), ro: true })));
 }
 $('#vDocs').addEventListener('click', async e => {
   const card = e.target.closest('.doc'); if (!card) return; const id = card.dataset.id, t = e.target;
@@ -2610,6 +2660,8 @@ $('#vDocs').addEventListener('click', async e => {
     else if (t.hasAttribute('data-dlpdf')) { t.disabled = true; const was = t.textContent; t.textContent = 'Downloading…';
       try { const r = await run('adminPdf', KEY, id); dlPdf(b64ToBytes(r.pdf), r.name); } finally { t.disabled = false; t.textContent = was; } }
     else if (t.hasAttribute('data-hist')) { t.disabled = true; try { await showHistory(id); } finally { t.disabled = false; } }
+    else if (t.hasAttribute('data-fix')) { const d = (DOCS || []).find(x => x.id === id); if (!d) return; if (!(await ckReady(false))) return;
+      FIX = { id: d.id, title: d.title, sender: d.sender || '', created: d.created, signers: (d.signers || []).map(x => ({ name: x.name, email: x.email || '', phone: x.phone || '', signed: x.status === 'signed' })) }; view('new'); fixBar(); window.scrollTo(0, 0); }
     else if (t.hasAttribute('data-void')) { if (t.dataset.sure) { await run('adminVoid', KEY, id); loadDocs(); } else { t.dataset.sure = 1; t.textContent = 'Tap again to void'; } }
     else if (t.hasAttribute('data-final')) { t.disabled = true; t.textContent = 'Building…'; const d = await run('adminFinalData', KEY, id); const out = await buildSigned(b64ToBytes(d.pdf), d); await run('adminFinalize', KEY, id, bytesToB64(out)); toast('Completed and emailed'); loadDocs(); }
   } catch (err) { toast(err.message); t.disabled = false; }
