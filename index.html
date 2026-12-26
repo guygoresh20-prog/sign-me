@@ -2964,7 +2964,8 @@ async function useTpls(ids, edit, extra) {
     S.integrityP = integrityCheck(parts, m);   // compares every page with its original, in the background; Send waits for it
     $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
     view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
-    if (edit) { S.editTpl = ids[0]; $('#saveTplBtn').textContent = 'Save template'; toast(S.fields.length ? 'The fields are in place. Check them, adjust anything if needed, then press Save template — next time it is ready to send.' : 'Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
+    if (edit) { S.editTpl = ids[0]; S.tplVals = new Map(S.fields.map(f => [f.id, f.value || ''])); $('#saveTplBtn').textContent = 'Save template';   // T-096 (1): what the template already held, so Save can tell typed text from its fixed wording
+    toast(S.fields.length ? 'The fields are in place. Check them, adjust anything if needed, then press Save template — next time it is ready to send.' : 'Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
     TPL.picked = []; TPL.extra = [];
     const ct = coTyped(); if (!CK.applyP) toast((ct.length ? ct.join(' ') + ' ' : '') + (S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.'));   // T-046: no 'send' prompt while Cook is still building
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -4121,13 +4122,19 @@ async function runAuto(loud, mine, minPage) {
 $('#saveTplBtn').onclick = async () => { if (!(await ckReady(false, 'saved as a template'))) return;   // T-046 court R1 #3
   if (!S.bytes) { toast('Open a PDF first'); return; }
   if (S.fields.some(f => f.type === 'oval' || f.type === 'image')) toast('Ovals and pictures are not saved in a template: they are added to each document before it is sent.');   // court R-509 #1 (an oval circles a fact of one document)
-  if (S.editTpl) { const b = $('#saveTplBtn'); b.disabled = true;
-    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.filter(f => f.type !== 'oval' && f.type !== 'image').map(({ page, type, signer, x, y, w, h, value, fs, lg, fb, ls, nl, cont, key, cur, review }) => ({ page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: key ? '' : value })) });
+  if (S.editTpl) { const b = $('#saveTplBtn');
+    // T-096 (1): text typed now into boxes not linked to customer information is kept only when the owner says so (it could be one customer's details in a shared template); the template's own fixed wording stays as it was
+    const tv = S.tplVals instanceof Map ? S.tplVals : new Map(), typed = S.fields.filter(f => isTxt(f) && !f.key && String(f.value || '').trim() && (f.value || '') !== (tv.get(f.id) || ''));
+    const keepT = !typed.length || confirm('Keep the text typed in ' + (typed.length === 1 ? 'this box' : 'these ' + typed.length + ' boxes') + ' in the template?\n\n' + typed.slice(0, 5).map(f => '• ' + String(f.value).trim().slice(0, 60)).join('\n') + (typed.length > 5 ? '\n…' : '') + '\n\nOK = keep it: fixed wording, the same on every document.\nCancel = do not keep it (customer details): those boxes are saved as the template had them (empty if it had nothing).');
+    const val = f => f.key ? '' : keepT || !typed.includes(f) ? f.value : (tv.get(f.id) || '');
+    b.disabled = true;
+    try { await run('tplUpdate', KEY, S.editTpl, { fields: S.fields.filter(f => f.type !== 'oval' && f.type !== 'image').map(f => { const { page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, review } = f; return { page, type, signer, x, y, w, h, fs, lg, fb, ls, nl, cont, key, cur, role: isTxt({ type }) ? '' : review ? 'review' : (S.signers[signer] && S.signers[signer].role) || '', value: val(f) }; }) });
       toast('Template saved. It is ready in Templates.'); TPL.list = []; } catch (e) { toast(e.message); }
     b.disabled = false; return; }
   if (!TPL.list.length && !Object.keys(TPL.folders).length) { try { const r = await run('tplList', KEY); TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; } catch (e) { } }
   $('#tpName').value = $('#title').value.trim() || S.name.replace(/\.pdf$/i, '');
   $('#tpCo').innerHTML = COS.map(c => `<option>${esc(c)}</option>`).join(''); $('#tpCo').value = $('#company').value;
+  $('#tpKeep').checked = false;   // T-096 (1): every save asks again; a tick from an earlier save never keeps this document's text
   fillFold(); $('#tplM').classList.add('show'); $('#tpName').focus();
 };
 function fillFold() { const fs = foldersOf($('#tpCo').value); $('#tpFold').innerHTML = (fs.length ? fs : ['General']).map(f => `<option>${esc(f)}</option>`).join('') + '<option value="__new">+ New folder…</option>'; $('#tpNewL').hidden = true; }
@@ -4209,8 +4216,12 @@ function renderTeam(t) {
 $('#tAdd').onclick = async () => {
   try { const un = $('#tUser').value.trim(), pw = $('#tPass').value;
     if (un && pw.length < 8) { toast('Password needs at least 8 characters'); return; }
+    // T-096 (3): the sign-in is checked before the person is added (the server rule of adminSetLogin), so nobody is added without the sign-in that was asked for
+    if (un && !/^[a-z0-9._-]+@[a-z0-9._-]+$/.test(un.toLowerCase())) { toast('Username like mary@goresh (letters, numbers, . _ - and one @). Nobody was added.'); return; }
+    if (un && (DC.get('team') || []).some(x => String(x.username || '').toLowerCase() === un.toLowerCase() && String(x.email || '').toLowerCase() !== $('#tEmail').value.trim().toLowerCase()))   // court CASE-074 #4: the same person added again keeps their own username
+      { toast('That username is taken. Nobody was added.'); return; }
     const u = await run('adminAddSender', KEY, $('#tName').value, $('#tEmail').value);
-    if (un) await run('adminSetLogin', KEY, u.email, un, pw);
+    if (un) try { await run('adminSetLogin', KEY, u.email, un, pw); } catch (x) { $('#tName').value = $('#tEmail').value = $('#tUser').value = $('#tPass').value = ''; DC.set('team', null); loadTeam(); toast(u.name + ' was added, but the sign-in was not saved: ' + x.message + ' Set it with "Set sign-in" in the list.'); return; }
     $('#tName').value = $('#tEmail').value = $('#tUser').value = $('#tPass').value = '';
     try { await navigator.clipboard.writeText(u.link); toast('Added. Their personal link is copied — send it to them.'); } catch (x) { toast('Added. Copy their link from the list.'); }
     loadTeam(); } catch (err) { toast(err.message); }
