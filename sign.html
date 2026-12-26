@@ -716,6 +716,9 @@ async function openDoc(pre) {
   // Say so plainly instead of a raw script error under "Link not valid", and never open it with a box nobody can sign.
   if ((D.fields || []).some(f => !(D.signers || [])[f.signer])) {
     card(`<h1>This document needs to be sent again</h1><p>It was sent with a box that is not assigned to anyone, so it cannot be signed as it is. Nothing was signed. Please ask the sender to send it again.</p>`); return; }
+  // T-103: what the sender filled in is marked BEFORE this device's saved progress is loaded: marked after it, the signer's own
+  // restored text looked like the sender's and was locked, so a signer who came back could not correct it (both paths, page 1 first too).
+  (D.fields || []).forEach(f => { if ((f.type === 'text' || f.type === 'para') && String(f.value || '').trim()) f.pre = true; });   // filled in by the sender: shown, not editable
   loadProg();
   if (D.partial) {   // page 1 shows now; the whole document arrives in parallel and replaces it (same file, same quality)
     FULL = withSess('signerLoad'); PDFBYTES = null;
@@ -731,7 +734,6 @@ async function openDoc(pre) {
     return;
   }
   PDFBYTES = b64ToBytes(D.pdf); D.pdf = null;   // kept once, in memory: used again to seal the final copy without downloading it twice
-  (D.fields || []).forEach(f => { if ((f.type === 'text' || f.type === 'para') && String(f.value || '').trim()) f.pre = true; });   // filled in by the sender: shown, not editable
   main.innerHTML = `<div class="banner">Hi ${esc(D.name)} — tap each <b>Sign here</b> and <b>Initial</b> box, fill any text boxes, then press <b>Finish</b>.</div>`;
   pages = await renderPdf(PDFBYTES, main);
   NET.then(() => { UA = mkUA(); try { fetch(GS.API_URL, { method: 'POST', body: JSON.stringify({ fn: 'signerViewed', args: [TOKEN, UA] }), credentials: 'omit', keepalive: true }).catch(() => { }); } catch (e) { } });   // audit: opened (not waited for)

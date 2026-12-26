@@ -1943,16 +1943,19 @@ $('#infoF').addEventListener('beforeinput', e => { if (e.target.dataset && e.tar
 $('#infoF').addEventListener('input', e => { const k = e.target.dataset.key; if (!k) return; if (typeof CK !== 'undefined' && CK.applyP) { e.target.value = infoVal(k); ckBusy(); return; }   // T-052: an input that was not cancellable (IME, autofill) is undone; nothing reaches S.info, the tagged fields or signer 1
   const was = S.info[k] || '';
   const sk = { 'Full Name': 'name', 'Email': 'email' }[k]; if (sk && S.signers[0] && (!S.signers[0][sk] || S.signers[0][sk] === was)) { S.signers[0][sk] = e.target.value; const inp = $(`#slist [data-i="0"][data-k="${sk}"]`); if (inp) inp.value = e.target.value; if (sk === 'name') renderSel(); }
-  S.info[k] = e.target.value; if (S.auto) delete S.auto[k]; syncKey(k); calcMoney(k); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); });
+  S.info[k] = e.target.value; if (S.auto) delete S.auto[k]; calcMark(k); syncKey(k); calcMoney(k); clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); });
 /* ---------- money: deterministic arithmetic (never AI) ---------- */
 $('#infoF').addEventListener('change', e => { const k = e.target.dataset.key; if (!k || !/Amount|Payment|Balance|Received|Deposit|Rent/.test(k)) return; if (typeof CK !== 'undefined' && CK.applyP) { e.target.value = infoVal(k); return; }   // T-052: refuse only (no formatting or calculation on a half-built package); the money logic itself is unchanged
   const n = money(e.target.value); if (n == null) return;
   e.target.value = S.info[k] = fmtMoney(n); syncKey(k); calcMoney(k); renderFields(); });
 const money = v => { if (v == null) return null; let t = String(v).trim(); if (!t) return null; const neg = /^-|^\(|−/.test(t); t = t.replace(/[^0-9.]/g, ''); if (!t || isNaN(+t)) return null; return Math.round((neg ? -1 : 1) * +t * 100) / 100; };
 const fmtMoney = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** T-104: the word "(calculated)" beside an amount follows what is in the box now: there when Sign Me calculated it, gone when it was typed over. */
+function calcMark(k) { const el = $(`#infoF [data-key="${CSS.escape(k)}"]`), l = el && el.closest('label'); if (!l) return; let m = [...l.querySelectorAll('span')].find(x => x.textContent.trim() === '(calculated)');
+  if (S.auto && S.auto[k]) { if (!m) { m = document.createElement('span'); m.className = 'muted'; m.style.fontWeight = '400'; m.textContent = ' (calculated)'; l.insertBefore(m, l.firstElementChild); } } else if (m) m.remove(); }
 function calcMoney(changed) {
   S.auto = S.auto || {}; const has = k => S.fields.some(f => f.key === k), set = (k, n) => { if (n == null) return; const v = fmtMoney(n);
-    if (!S.info[k] || S.auto[k]) { S.info[k] = v; S.auto[k] = true; syncKey(k); const el = $(`#infoF [data-key="${CSS.escape(k)}"]`); if (el && document.activeElement !== el) el.value = v; } };
+    if (!S.info[k] || S.auto[k]) { S.info[k] = v; S.auto[k] = true; syncKey(k); calcMark(k); const el = $(`#infoF [data-key="${CSS.escape(k)}"]`); if (el && document.activeElement !== el) el.value = v; } };
   const orig = money(S.info['Contract Amount']), ch = money(S.info['Change Order Amount']), paid = money(S.info['Payments Received']) ?? money(S.info['Down Payment']);
   let revised = orig != null && ch != null ? Math.round((orig + ch) * 100) / 100 : null;
   if (revised != null && (has('Revised Contract Amount') || S.info['Revised Contract Amount'])) set('Revised Contract Amount', revised);
@@ -2027,15 +2030,25 @@ function sameName(a, b) { const x = nameTok(a), y = nameTok(b), full = [...x].fi
 const custSigner = () => S.signers.find(x => x.role === 'customer' || !x.role) || S.signers.find(x => x.role !== 'company') || {};
 /** Is any person filled in at all (a name, e-mail, phone or address)? An amount alone is nobody's. */
 const custKnown = () => { const I = S.info || {}, sg = S.cs ? {} : custSigner(); return ['Full Name', 'Email', 'Phone', 'Property Address', 'City, State, ZIP', 'Additional Signer'].some(k => String(I[k] || '').trim()) || !!(sg.name || sg.email || sg.phone); };
+/** What is known about a customer (I: details by label, sg: the signer), and which of these facts two customers do not share. */
+const custFacts = (I, sg) => ({ name: String(I['Full Name'] || (sg || {}).name || '').trim(), email: I['Email'] || (sg || {}).email || '', phone: I['Phone'] || (sg || {}).phone || '', address: I['Property Address'] || '', age: I['Owner Age'] || '' });
+function factsDiffer(a, b) { const n = v => String(v || '').toLowerCase().replace(/[^a-z0-9@]/g, ''), ph = v => String(v || '').replace(/\D/g, '').slice(-10);
+  return [['e-mail', n(a.email), n(b.email)], ['phone', ph(a.phone), ph(b.phone)], ['address', n(a.address), n(b.address)], ['age', n(a.age), n(b.age)]].filter(f => f[1] && f[2] && f[1] !== f[2]).map(f => f[0]); }
+/** Court on PR #64: certain that the document open now is for the customer `who` (custFacts kept earlier). "Cannot tell" is not the same customer. */
+const custCertain = who => { const sg = custSigner(); return !!(who && who.name) && sameName(who.name, S.info['Full Name'] || sg.name) === true && (!sg.name || sameName(who.name, sg.name) === true) && !factsDiffer(who, custFacts(S.info, sg)).length; };
+/** The customer's signer and Customer information name different people or e-mails: the invitation goes to the signer. A second owner or a middle name on one side only is no difference. */
+function signerDiffers() { const sg = custSigner(), i = S.signers.indexOf(sg) + 1, I = S.info, a = nameTok(sg.name), b = nameTok(I['Full Name']), sub = (x, y) => [...x].every(t => y.has(t)), n = v => String(v || '').trim().toLowerCase(), out = [];
+  if (a.size && b.size && !sub(a, b) && !sub(b, a)) out.push('the name is “' + sg.name + '”, Customer information says “' + I['Full Name'] + '”');
+  if (n(sg.email) && n(I['Email']) && n(sg.email) !== n(I['Email'])) out.push('the e-mail is ' + sg.email + ', Customer information says ' + I['Email']);
+  return out.length ? ['Signer ' + i + ': ' + out.join('; ') + '. The document goes to the signer. Check signer ' + i + '.'] : []; }
 /** Does the material (o: customer details by label) belong to the customer whose details are filled in now? Asks when it is not certain. */
-function custSame(o) {
-  const I = S.info || {}, sg = S.cs ? {} : custSigner(), now = String(I['Full Name'] || sg.name || '').trim(), nw = String(o['Full Name'] || '').trim(), n = v => String(v || '').toLowerCase().replace(/[^a-z0-9@]/g, '');
+function custSame(o, cook) {
+  const I = S.info || {}, sg = S.cs ? {} : custSigner(), now = String(I['Full Name'] || sg.name || '').trim(), nw = String(o['Full Name'] || '').trim();
   if (!custKnown()) return true;   // no customer is there yet
-  let r = sameName(now, nw); const ph = v => String(v || '').replace(/\D/g, '').slice(-10), facts = [['e-mail', n(I['Email'] || sg.email), n(o['Email'])], ['phone', ph(I['Phone'] || sg.phone), ph(o['Phone'])], ['address', n(I['Property Address']), n(o['Property Address'])], ['age', n(I['Owner Age']), n(o['Owner Age'])]];
-  const differ = facts.filter(f => f[1] && f[2] && f[1] !== f[2]).map(f => f[0]); if (sg.name && nw && sameName(sg.name, nw) !== true) differ.push('signer (' + sg.name + ')');   // T4: the signer is somebody else
+  let r = sameName(now, nw); const differ = factsDiffer(custFacts(I, sg), custFacts(o)); if (sg.name && nw && sameName(sg.name, nw) !== true) differ.push('signer (' + sg.name + ')');   // T4: the signer is somebody else
   if (r === true && differ.length) r = null;   // the same name is not enough when anything else that is known differs
   if (r !== null) return r;
-  return confirm('Which customer is this?\n\nFilled in now: ' + (now || '(no name yet)') + '\nNew material: ' + (nw || '(no name was read)') + (differ.length ? '\nDifferent: ' + differ.join(', ') : '') + '\n\nOK = the same customer: the details already filled in stay.\nCancel = another customer: start clean, nothing of the first one is kept.'); }
+  return confirm('Which customer is this?\n\nFilled in now: ' + (now || '(no name yet)') + '\nNew material: ' + (nw || '(no name was read)') + (differ.length ? '\nDifferent: ' + differ.join(', ') : '') + '\n\nOK = the same customer: what the new material says replaces what is filled in, the other details stay.' + (cook ? ' Price, payments, dates and financing come from the new material only.' : '') + (sg.name || sg.email ? ' The signer keeps the name and e-mail already in the signer list: check signer ' + (S.signers.indexOf(sg) + 1) + '.' : '') + '\nCancel = another customer: start clean, with the new material only.'); }   // each sentence is tied to the behaviour in t122 4k and 4l
 /** Another customer: everything about the first one goes (a company text typed by hand stays and is warned about). The roles of the signers stay, not the people. */
 function custFresh() { const I = {}; CO_KEYS.forEach(k => { if (S.info[k]) I[k] = S.info[k]; }); S.info = I; S.signers = S.signers.map((x, i) => mk(i, x.role)); S.auto = {}; S.nameAuto = {}; S.notes = null; S.extraStages = []; S.ckMat = ''; msgFresh(); $('#seq').checked = false; $('#vfy').checked = false; }
 /** The same for a document that stays open meanwhile (a lead card): its draft is saved and the editor is empty for the next customer. */
@@ -2130,7 +2143,7 @@ $('#sendBtn').onclick = async () => {
   // schedule rows the salesperson did not use stay empty (row 1 is required); a stage's date is printed only when the original gives one
   const payUsed = n => S.fields.some(g => new RegExp('^Payment ' + n + ' (Amount|Work|Date)$').test(g.key || '') && String(g.value || '').trim()), optKey = k => { const m = /^Payment (\d) (Amount|Work|Date)$/.exec(k || ''); return !!m && (m[2] === 'Date' || (m[1] !== '1' && !payUsed(m[1]))); };
   const missing = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !optKey(f.key) && !String(f.value || '').trim()).map(f => f.key);
-  const onHic = f => (S.parts || []).length ? S.parts.some(q => isHicPart(q.name) && f.page >= q.start && f.page < q.start + q.pages) : isHicPart(S.name || $('#title').value);
+  const onHic = f => (S.parts || []).length ? S.parts.some(q => isContractPart(q.name) && f.page >= q.start && f.page < q.start + q.pages) : isContractPart(S.name || $('#title').value);
   S.softMissing = [...new Set(S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !optKey(f.key) && !String(f.value || '').trim() && !(f.key === 'Finance Charge' && onHic(f))).map(f => f.key))];   // T-038: the HIC Finance Charge has its own point in sendCheck (empty is fine for cash)   // T-038 (Guy 2026-12-16): empty is fine for a cash deal; the Finance Charge gate in sendCheck warns only when financed   // Guy 2026-12-13: shown as an open point before sending (fill in, or send as it is — recorded), never a dead stop
   const bad = S.fields.find(f => f._over);
   if (bad) { toast('A text box does not fit. Make it bigger, choose a smaller size, or tick "Continue on extra page".'); S.sel = bad.id; renderFields(); $(`.f[data-id="${bad.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
@@ -2356,15 +2369,18 @@ async function sendCheck(co, keepS, fin) {
   // CASE-006: nothing of the scope may silently go missing (court finding 2026-12-13)
   { const sc = String(S.info['Project Description'] || '').split('\n').map(l => l.trim()).filter(Boolean), nl = l => l.trim().replace(/\s*\(continued\)$/, '').replace(/:$/, '').replace(/\s+/g, ' ').toLowerCase(),
       printed = new Set(S.fields.filter(f => f.type === 'para' || f.type === 'text').flatMap(f => String(f.value || '').split('\n')).map(nl).filter(Boolean));
-    if (!S.cs) { const isHic = f => (S.parts || []).length ? (S.parts || []).some(q => isHicPart(q.name) && f.page >= q.start && f.page < q.start + q.pages) : isHicPart(S.name || $('#title').value);
+    const docsNow = (S.parts || []).length ? S.parts : [{ name: S.name || $('#title').value }], noc0 = S.cs ? null : await nocScan();   // T-094: a form opened alone has no parts list
+    if (!S.cs) { const isHic = f => (S.parts || []).length ? (S.parts || []).some(q => isContractPart(q.name) && f.page >= q.start && f.page < q.start + q.pages) : isContractPart(S.name || $('#title').value);
       const pay = S.fields.filter(f => /^Payment \d (Amount|Work)$/.test(f.key || '') && isHic(f)), age = S.fields.filter(f => f.key === 'Owner Age' && isHic(f));
       // court r3 #1: a stage counts as printed only when ONE printed line carries its work, its amount and its date (whatever the original gave)
       const lines = S.fields.filter(f => isTxt(f)).flatMap(f => String(f.value || '').split('\n')).map(l => l.toLowerCase()), num = v => String(v || '').replace(/[^\d.]/g, '').replace(/\.00$/, '');
       const stageTxt = t => typeof t === 'string' ? t : [t.label, t.amount, t.date].filter(Boolean).join(' — ');
-      const stageOut = (S.extraStages || []).filter(t => { if (typeof t === 'string') return true; return !lines.some(l => (!t.label || l.includes(t.label.toLowerCase())) && (!t.amount || (l.match(/\d[\d,]*(?:\.\d+)?/g) || []).some(x => +x.replace(/,/g, '') === +num(t.amount))) && (!t.date || l.includes(t.date.toLowerCase()))); });
+      const exOff = S.extraCarried && (!custCertain(S.extraWho) || !(docsNow.some(q => isContractPart(q.name)) || S.fields.some(f => /^Payment \d (Amount|Work)$/.test(f.key || ''))));   // not certainly the same customer (also an older draft that does not say whose they are), or a form without a payment schedule
+      const stageOut = (exOff ? [] : S.extraStages || []).filter(t => { if (typeof t === 'string') return true; return !lines.some(l => (!t.label || l.includes(t.label.toLowerCase())) && (!t.amount || (l.match(/\d[\d,]*(?:\.\d+)?/g) || []).some(x => +x.replace(/,/g, '') === +num(t.amount))) && (!t.date || l.includes(t.date.toLowerCase()))); });
       if (stageOut.length) gate.push({ k: 'The original has ' + (4 + S.extraStages.length) + ' payment stages; the contract has 4 rows. Not printed yet: ' + stageOut.map(stageTxt).join('; ') + '. Put them on the Additional Description Form (or combine rows) before sending.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
       { const sr = ckSenior(ownerAge()), au = S.fields.filter(f => f.noticeKind).map(f => f.noticeKind); if (sr !== null && au.length && au.some(a => a !== (sr ? 5 : 3))) gate.push({ k: 'The Notice of Cancellation does not match the owner\'s age (' + ownerAge() + '): it must be the ' + (sr ? 5 : 3) + '-day notice.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); }
-      if (ckSenior(ownerAge()) === true && (S.parts || []).some(q => isHicPart(q.name)) && !(S.parts || []).some(q => /65|senior/i.test(q.name))) gate.push({ k: 'The owner is 65 or older (' + ownerAge() + '): use the owner 65+ package (Home Improvement Contract for owners 65+ and the Senior Citizen Acknowledgement). Choose it and Cook again.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (ckSenior(ownerAge()) === true && docsNow.some(q => isContractPart(q.name)) && !docsNow.some(q => /65|senior/i.test(q.name))) gate.push({ k: 'The owner is 65 or older (' + ownerAge() + '): use the owner 65+ package (Home Improvement Contract for owners 65+ and the Senior Citizen Acknowledgement). Choose it and Cook again.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (!age.length && !String(ownerAge()).trim() && docsNow.some(q => isContractPart(q.name)) && !docsNow.some(q => /65|senior/i.test(q.name))) info.push('Owner\'s age: Sign Me does not know it (this form has no age box it can read). It decides the 3-day or 5-day right to cancel, and an owner 65 or older needs the owner 65+ package — check it yourself.');   // T-094 (1): said, no decision asked
       if (S.fields.some(f => f.notice && f.key === 'Company Name' && !String(f.value || '').trim())) gate.push({ k: 'The Notice of Cancellation has no seller name. Add the company name in the company settings.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
       // T-039 (signed-contracts audit 2026-12-15: 3 of 7 real contracts had an empty schedule): the printed rows of the schedule are read too, so a contract
       // prepared by hand (unkeyed boxes, or no boxes at all) is checked, and a schedule typed into unkeyed boxes is not called empty. Warn, never block.
@@ -2384,19 +2400,20 @@ async function sendCheck(co, keepS, fin) {
         if (fc.length && !fcv && financed) gate.push({ k: 'Finance Charge is empty, but this deal is financed. Write the finance charge (the interest amount), the lender and the terms, as the original states them.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
         if (fcm != null && price != null && price > down && Math.abs(+fcm - (price - down)) < 0.005) gate.push({ k: 'Finance Charge shows $' + (+fcm).toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' — that is the amount financed (contract price minus down payment), not the finance charge. The Finance Charge is the cost of the credit (the interest amount) with the lender and terms. Check the original.', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] }); }
       if (S.fields.some(f => f.notice && f.key === 'Company Address' && !String(f.value || '').trim())) gate.push({ k: 'The Notice of Cancellation has no contractor address ("at ___"). Add the company address in the company settings.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
-      if (paperDate() === null && (S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name))) gate.push({ k: 'The contract was signed on paper, but its date cannot be read ("' + (S.info['Contract Date'] || '') + '"). The right to cancel runs from that date — write it as MM/DD/YYYY.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (paperDate() === null && (noc0.pages || (S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name)))) gate.push({ k: 'The contract was signed on paper, but its date cannot be read ("' + (S.info['Contract Date'] || '') + '"). The right to cancel runs from that date — write it as MM/DD/YYYY.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
       { const dl = S.fields.find(f => f.noticeKind && f.type === 'text' && f.value); if (dl) { const p = dl.value.split('/').map(Number), q = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
         if (Date.UTC(q[0], q[1] - 1, q[2]) > Date.UTC(p[2], p[0] - 1, p[1])) gate.push({ k: 'The ' + dl.noticeKind + '-day right to cancel from the paper signing (' + paperDate() + ') ended at midnight of ' + dl.value + '. The notice will show those dates.', opts: [['', 'Choose…'], ['fill', 'Go back and check the dates']] });   /* court: never send a notice that says the right already expired — if no notice was given on paper the period never started (Civ. Code 1689.7) */ } }
       if ((S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name)) && !S.fields.some(f => f.noticeKind) && !((CK.notice || {}).sections > 0)) info.push('Notice of Cancellation: Sign Me could not read this form\'s sections — check its date, the seller\'s address and the last day to cancel yourself.');
       if ((S.parts || []).some(q => /notice\s+of\s+cancell?ation/i.test(q.name)) && !S.fields.some(f => f.noticeKind) && (CK.notice || {}).sections > 0) gate.push({ k: 'The Notice of Cancellation has no last-day-to-cancel date. Fill in the owner\'s age and Cook again, or add the date.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); }
     // T-037 / audit 2026-12-15 (court CASE-025): every Notice of Cancellation page, also in documents prepared by hand (no Cook). Warn, never block.
-    if (!S.cs) { const sc2 = await nocScan(), anyCook = S.fields.some(f => f.noticeKind) || (typeof CK !== 'undefined' && ((CK.notice || {}).sections > 0));
+    if (!S.cs) { const sc2 = noc0, anyCook = S.fields.some(f => f.noticeKind) || (typeof CK !== 'undefined' && ((CK.notice || {}).sections > 0));
       const pd = paperDate(), sr = ckSenior(ownerAge()), dn = s => { const p = String(s).split('/').map(Number); return p.length === 3 ? Date.UTC(p[2] < 100 ? 2000 + p[2] : p[2], p[0] - 1, p[1]) : NaN; };
       if (sc2.wrong) { for (let g = gate.length - 1; g >= 0; g--) if (/^The Notice of Cancellation has no last-day-to-cancel date/.test(gate[g].k)) gate.splice(g, 1);   // one point, not two
         gate.push({ k: 'Notice of Cancellation: a signer\'s box (date, name, signature or initials) is on the "not later than midnight of ___" line. It would print the signing day there as the last day to cancel, which shortens the customer\'s right. Remove that box' + (pd ? '' : ' — Sign Me fills the last day when the buyer signs (fill in the owner\'s age and Cook)') + '.', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] }); }
       else if (sc2.pages && !sc2.filled && !anyCook) {
         if (sc2.unreadable) info.push('Notice of Cancellation: Sign Me cannot read one of its sections (3-day / 5-day). Check yourself that the section that applies (5-day for an owner 65+) has the last day to cancel.');
-        else gate.push({ k: 'The Notice of Cancellation has no last-day-to-cancel date ("not later than midnight of ___" is empty). ' + (pd ? (sr === null ? 'Fill in the owner\'s age (it decides 3 or 5 business days from the paper signing ' + pd + ').' : 'From the paper signing (' + pd + ') it is ' + cancelByFrom(pd, sr ? 5 : 3) + ' (' + (sr ? 5 : 3) + ' business days) — type it on the ' + (sr ? 5 : 3) + '-day section, or fill in the age and Cook.') : 'Fill in the owner\'s age and Cook: Sign Me then fills the last day when the buyer signs (a date typed now would be a guess).'), opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); }
+        else { const inside = !docsNow.some(q => /notice\s+of\s+cancell?ation/i.test(q.name)), sep = 'Sign Me does not fill the notice inside this contract form. Add the separate Notice of Cancellation form, fill in the owner\'s age and Cook: Sign Me then fills the last day when the buyer signs (a date typed now would be a guess).';   // T-094 (2): advice that can work
+          gate.push({ k: 'The Notice of Cancellation has no last-day-to-cancel date ("not later than midnight of ___" is empty). ' + (pd ? (sr === null ? 'Fill in the owner\'s age (it decides 3 or 5 business days from the paper signing ' + pd + ').' : 'From the paper signing (' + pd + ') it is ' + cancelByFrom(pd, sr ? 5 : 3) + ' (' + (sr ? 5 : 3) + ' business days) — type it on the ' + (sr ? 5 : 3) + '-day section' + (inside ? '.' : ', or fill in the age and Cook.')) : inside ? sep : 'Fill in the owner\'s age and Cook: Sign Me then fills the last day when the buyer signs (a date typed now would be a guess).'), opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); } }
       sc2.typed.forEach(t => { const v = dn(t.v); if (isNaN(v)) { gate.push({ k: 'Notice of Cancellation: the last day to cancel reads "' + t.v + '" — not a date (MM/DD/YYYY).', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] }); return; }
         if (!pd) { info.push('Notice of Cancellation: the last day typed (' + t.v + ') cannot be checked — this contract is signed electronically, so the right runs from the e-signing day. Fill in the age and Cook: Sign Me fills it at signing.'); return; } const from = dn(pd); if (v <= from) { gate.push({ k: 'Notice of Cancellation: the last day to cancel (' + t.v + ') is not after the paper signing (' + pd + '). The customer\'s right would end the same day.', opts: [['', 'Choose…'], ['fill', 'Go back and fix it']] }); return; }
         if (sr === null) return; const n = sr ? 5 : 3, legal = cancelByFrom(pd, n);
@@ -2416,7 +2433,7 @@ async function sendCheck(co, keepS, fin) {
     vo.filter(i => i && i.severity === 'major').forEach(i => info.push('Scope check: ' + i.problem));
   }
   if (info.length) warn.push(...info);
-  if (!S.cs) warn.push(...coTyped());   // T-091 (7)
+  if (!S.cs) warn.push(...coTyped(), ...signerDiffers());   // T-091 (7), PR #64
   // T-003: inspect the rendered pages; safe baseline fixes are applied and reported, the rest is listed
   // at send time the inspection only REPORTS (the document being sent is already prepared; nothing moves behind the employee's back)
   try { const ins = await inspectFields(false);
@@ -2598,12 +2615,13 @@ $('#cpBody').addEventListener('click', async e => {
 /* Drafts: unfinished work is kept on this computer and can be reopened from Documents. */
 const DRAFT = { t: 0 };
 async function draftSave(quiet) { ACT.ev('draft');
-  if (S.cs) { if (!quiet) toast('A countersignature is not kept as a draft: open it again from Sent → Countersign.'); return; }   // court #3
+  if (S.cs) { if (!quiet) toast('A countersignature is not kept as a draft: open it again from Documents → Countersign.'); return; }   // court #3
   if (!S.bytes) { if (!quiet) toast('Open a document first.'); return; }
   if ((typeof CK !== 'undefined' && CK.applyP) || S.ckFail) { if (!quiet) toast(S.ckFail ? ckFailMsg('saved as a draft') : 'Wait a moment — Cook is still preparing the documents.'); return; }   // T-046: no draft of a half-built package
   S.draftId = S.draftId || 'draft:' + Date.now().toString(36);
   const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, _small, _below, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, extraStages: S.extraStages || [], msg: $('#msg').value, subj: $('#subj').value, msgOwn: MSG.dirty, subjOwn: MSG.sdirty, seq: $('#seq').checked, vfy: $('#vfy').checked, ckMat: S.ckMat || '', at: Date.now() };
   // T-099: what else belongs to this document — (8) Cook's reading it was prepared from, (4) which values Sign Me filled itself, (3) a failed page check (the originals are not in the draft)
+  d.extraWho = S.extraWho || null; d.extraCarried = !!S.extraCarried;
   d.auto = S.auto || {}; d.nameAuto = S.nameAuto || {}; try { d.cook = CK.done ? JSON.parse(JSON.stringify(CK.done)) : null; } catch (e) { d.cook = null; }
   if (S.integrityP) { const s0 = S, ip = S.integrityP, v = await Promise.race([ip, new Promise(z => setTimeout(z, 0))]); d.integrity = (v || []).filter(x => !x.soft); if (!v) ip.then(() => { if (S === s0 && S.integrityP === ip) draftSoon(); }); }   // still running: saved again when it is done
   await PDFC.put('map', d.id, d); if (!quiet) toast('Draft saved on this computer. Find it under Documents → Drafts.');
@@ -2623,6 +2641,7 @@ document.addEventListener('click', async e => {
   view('new'); reset(); S.draftId = d.id; S.info = d.info || {}; S.signers = d.signers && d.signers.length ? d.signers : S.signers; S.co = d.co || null; S.coAuto = d.coAuto || {}; S.extraStages = d.extraStages || [];
   $('#company').value = d.company; coWarn(); $('#title').value = d.title || ''; $('#msg').value = d.msg || ''; $('#subj').value = d.subj || '';
   MSG.dirty = !!d.msgOwn; MSG.sdirty = !!d.subjOwn; $('#seq').checked = !!d.seq; $('#vfy').checked = !!d.vfy; S.ckMat = d.ckMat || '';   // T-091 (2)(3)
+  S.extraWho = d.extraWho || null; S.extraCarried = !!d.extraCarried;
   S.auto = d.auto || {}; S.nameAuto = d.nameAuto || {}; S.ckDraft = d.cook || null; if ((d.integrity || []).length) S.integrityP = Promise.resolve(d.integrity);   // T-099
   if ((await loadDoc(d.bytes, d.name, d.fields || [], d.parts || null)) === false) return; renderSigners();
   if (!('msgOwn' in d)) { autoMsg(); [['#msg', 'msg', 'dirty'], ['#subj', 'subj', 'sdirty']].forEach(([q, k, m]) => { if (d[k] && d[k] !== $(q).value) { $(q).value = d[k]; MSG[m] = true; } }); $('#subjShow').textContent = $('#subj').value || '—'; }   // a draft of an earlier version: a text that is not the automatic one was edited
@@ -2936,7 +2955,7 @@ async function useTpls(ids, edit, extra) {
     for (const x of (extra || [])) parts.push({ name: x.name, bytes: x.bytes, fields: [], upload: true });   // upload: its name is a file name, not a curated template name (T-014)
     // documents that were never set up get their fields placed automatically, each on its own
     if (parts.length > 1 || !edit) await Promise.all(parts.filter(p => !p.fields || !p.fields.length).map(async p => { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }));
-    const keepF = { auto: S.auto, nameAuto: S.nameAuto, notes: S.notes };   // T-099 (4)(6): they go with the customer information
+    const keepF = { auto: S.auto, nameAuto: S.nameAuto, notes: S.notes, extraStages: S.extraStages || [], extraWho: S.extraWho || null, extraCarried: !!(S.extraStages || []).length };   // T-099 open point 1: payments 1-4 go to the next form with the customer information, so the stages after them are said there too   // T-099 (4)(6): they go with the customer information
     const keepInfo = S.info, keepS = S.signers[0], keepA = S.coAuto, keepM = S.ckMat; reset(); S.info = keepInfo; S.coAuto = keepA; S.ckMat = keepM;   // T-091 (7): coAuto says which of these values came from a company profile, so coFill() replaces them with the values of the company of THIS form
     Object.assign(S, keepF); if (!(CKM.live.get(S.ckMat) || {}).lead) S.ckMat = '';   // court F3: Cook's material belongs to the document it prepared, not to the form opened after it. A lead card has no document of its own: it goes with the customer
     if (keepS && keepS.role === 'company') S.signers = [mk(0, 'customer')];   // court F4: the representative of a countersignature is never the customer of the next form
@@ -3371,7 +3390,7 @@ function ckMatTake(t) { const m = CKM.live.get(t); if (!m) return null;
 function ckMatKeep(id, m) { if (!m || !(m.imgs.length || m.names.length || m.med.length || m.text || m.ins)) return; CKM.kept.delete(id); CKM.kept.set(id, m);
   while (CKM.kept.size > 3) { const [k, o] = CKM.kept.entries().next().value; CKM.kept.delete(k); o.med.forEach(x => { if (x.gem && x.gem.name) run('vidDelete', KEY, x.gem.name).catch(() => { }); }); } }   // in this tab only, the last three
 /** The open document was sent as `id`. */
-function ckMatSent(id) { const f = CKM.fix; CKM.fix = null; const to = custSigner().name || S.info['Full Name'], own = t => { const m = CKM.live.get(t); return !!m && sameName(m.who, to) !== false; };   // court F3: only when it was sent to the customer the material is about
+function ckMatSent(id) { const f = CKM.fix; CKM.fix = null; const to = custSigner().name || S.info['Full Name'], own = t => { const m = CKM.live.get(t); return !!m && (m.lead ? sameName(m.who, to) === true || (!!m.who && String(m.who).trim().toLowerCase() === String(to || '').trim().toLowerCase()) : sameName(m.who, to) !== false); };   // a lead card goes along from form to form, so the name must be the same; a Cook reading only ever sits on the document it prepared. Court F3: only when it was sent to the customer the material is about
   const got = own(S.ckMat) ? ckMatTake(S.ckMat) : null; if (got) { ckMatKeep(id, got); return; }
   if (f) ckMatKeep(own(f.t) ? id : f.id, ckMatTake(f.t)); }
 /** The correction that runs now ('' = none): its document's material comes into an empty Cook window, and leaves it when the correction ends unsent. */
@@ -3472,12 +3491,21 @@ const PKG_RULES = [
 const PKG_RULES_BY_CO = Object.create(null);
 /** Document types recognized in the uploaded pages (the AI read returns x.documents: [{page, type}]). */
 const ckUploaded = x => (Array.isArray(x.documents) ? x.documents : []).map(d => String(d && d.type || '')).filter(Boolean);
+/** T-094 (3), R-0151: financing that is CLEAR in the original: confirmed by the reading, or the financing text itself names a lender, a rate or a term, with no cash
+ *  and no doubt beside it. A % or a number of months that belongs to a payment or to the work does not count. Unclear = the cash package, and the employee is told. */
+function ckFinClear(x) { if (x.financed === true) return true; if (x.financed === false || !ckFinanced(x)) return false;
+  const t = [String(x.finance || '')].concat((x.schedule || []).map(r => String((r && r.label) || '')).filter(l => /financ|lender|lending|\bapr\b/i.test(l))).join(' ; ').replace(/same\s+as\s+cash/gi, ' ');
+  if (/\?|\b(?:cash|check|no|not|none|without|declin\w*|den(?:y|ied)|refus\w*|maybe|might|if|or|options?|possibl[ey]|consider\w*|interested|wants?|wanted|request\w*|appl(?:y|ied|ying)|ask(?:s|ed|ing)?|offer\w*|undecided|unsure|tbd|pending)\b/i.test(t)) return false;
+  const rate = /\d\s*%\s*(?:apr|interest|rate|fixed)|\b(?:apr|interest|rate)\b\D{0,12}\d/i.test(t), monthly = /\d\s*(?:\/|per\s+|a\s+)\s*mo(?:nth)?\b/i.test(t),
+    term = t.split(/[;,\n]|\.(?!\d)/).some(p => /\b\d{1,3}\s*-?\s*(?:mo|mos|months?|yrs?|years?)\b/i.test(p) && !/\b(?:work|job|done|finish\w*|complet\w*|start\w*|begin\w*|take[sn]?|within|warrant\w*)\b/i.test(p)),
+    lender = /\b[A-Z][\w&'-]+\s+(?:Lending|Bank|Credit\s+Union|Financial|Capital|Funding|Mortgage|Loans?|Savings)\b/.test(t) || /(?:\b[Ll]ender\s*[:\-]\s*|\b[Ff]inanc\w*\s+(?:by|through|thru|via|with|from)\s+)(?!(?:The|A|Lender|Bank|Owner|Customer|Client|Homeowner)\b)[A-Z]\w+/.test(t);
+  return rate || monthly || term || lender; }
 /** The documents to prepare: saved packages and single templates, with the best one picked from what the original says. */
 function ckChoices(company, docType, x) {
   const tpls = TPL.list.filter(t => t.company === company), pk = (TPL.pkgs[company] || []).filter(p => p.ids.some(id => tpls.some(t => t.id === id)));
   const best = re => tpls.filter(t => re.test(t.name) && t.fields > 0).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
   const opts = pk.map(p => ({ label: '📦 ' + p.name, ids: p.ids.filter(id => tpls.some(t => t.id === id)) })).concat(tpls.filter(t => t.fields > 0).map(t => ({ label: t.name, ids: [t.id] })));
-  const fin = ckFinanced(x), old = x.ownerAge65 === true || ckSenior(x.ownerAge) === true;
+  const fin = ckFinClear(x), unclear = !fin && ckFinanced(x), old = x.ownerAge65 === true || ckSenior(x.ownerAge) === true;
   let rec = null, why = '';
   const byName = re => opts.find(o => re.test(o.label));
   if (/change order/i.test(docType)) { const t = best(/change order/i); if (t) { rec = opts.find(o => o.ids.length === 1 && o.ids[0] === t.id); why = 'Change order'; } }
@@ -3487,8 +3515,8 @@ function ckChoices(company, docType, x) {
     if (!rec) { const t = best(old ? /full contract.*65/i : /^full contract(?!.*65)/i) || best(old ? /home improvement contract.*65/i : /^home improvement contract(?!.*65)/i); if (t) rec = opts.find(o => o.ids.length === 1 && o.ids[0] === t.id); }
     // Guy 2026-12-13: every deal is custom — the documents follow what was sold. A cash deal does not carry a Finance Acknowledgement.
     if (rec && !fin) { const keep = rec.ids.filter(id => !/finance\s*acknowledg/i.test((tpls.find(t => t.id === id) || {}).name || ''));
-      if (keep.length && keep.length < rec.ids.length) { rec = { label: rec.label + ' — without Finance Acknowledgement (cash deal)', ids: keep }; opts.unshift(rec); } }
-    why = [old ? 'owner 65+' : '', fin ? 'financed' : 'cash'].filter(Boolean).join(', ');
+      if (keep.length && keep.length < rec.ids.length) { rec = { label: rec.label + (unclear ? ' — without Finance Acknowledgement (financing not confirmed)' : ' — without Finance Acknowledgement (cash deal)'), ids: keep }; opts.unshift(rec); } }
+    why = [old ? 'owner 65+' : '', fin ? 'financed' : unclear ? 'financing is mentioned but not clear, so the cash documents: if the deal is financed, choose the financed ones' : 'cash'].filter(Boolean).join(', ');
     // R-492: add each required document the recommendation lacks (de-duplicated by document type, not only by id), in rule order after the package.
     // Rule facts are CONFIRMED only: financed === true (not the finance-text heuristic used to pick the package), an uploaded page whose type IS an ADF.
     if (rec) {
@@ -3519,6 +3547,8 @@ function adfPlace(chunks) {
     if (k === boxes.length - 1 && chunks.length > boxes.length) txt = [txt].concat(chunks.slice(boxes.length).map(x => (x.title ? x.title + '\n' : '') + x.lines.join('\n').trim())).join('\n\n');   // more sections than forms: the last form takes the rest (overflow is flagged)
     bx.forEach((f, j) => { f.key = ''; f.value = j === 0 ? txt : ''; f.adfSection = k + 1; if (j === 0) { f.adfTitle = c ? c.title : ''; f.adfCont = !!(c && c.cont); f.adfN = c ? c.lines.filter(l => l.trim()).length : 0; } }); });
 }
+/** T-094: the contract itself for the CHECKS before sending: also the forms named "Full Contract ...". What Sign Me fills in by itself still goes by isHicPart. */
+const isContractPart = n => isHicPart(n) || (/\bfull\s+contract\b/i.test(n || '') && !/change\s*order/i.test(n || ''));
 const isHicPart = n => /home\s*improvement|\bHIC\b/i.test(n || '') && !/change\s*order/i.test(n || '');
 /** Court 2026-12-13 #1: a later scope edit (or reopening a draft) keeps Cook's split into forms. Each section's lines are dealt back onto the
  *  same forms in the same amounts; only the last form of a section takes the difference. If the sections changed, the plain layout is used
@@ -3910,7 +3940,7 @@ $('#ckOut').addEventListener('click', async e => {
   $$('#ckOut .ckReq').forEach(l => l.classList.toggle('need', !$('#ckRev').checked));
   if (errs.length) { $('#ckErr').innerHTML = errs.map(t => '• ' + esc(t)).join('<br>'); if (open.length) open[0].closest('[data-uw]').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const info = {}; $$('#ckOut [data-ck]').forEach(i => { if (i.value.trim()) info[i.dataset.ck] = i.value.trim(); }); info['Project Description'] = $('#ckDesc').value.trim(); CK.info = info;
-  const known = custKnown(), other = !custSame(info), was = other ? S.info['Full Name'] || custSigner().name || '' : ''; if (other) custFresh();   // court F4: before the snapshot below, so a prepare that fails does not bring the first customer back
+  const known = custKnown(), other = !custSame(info, true), was = other ? S.info['Full Name'] || custSigner().name || '' : ''; if (other) custFresh();   // court F4: before the snapshot below, so a prepare that fails does not bring the first customer back
   // T-022: from here the documents are rebuilt (up to 7 rounds for the ADF split, then signer cleanup and line fitting); Send waits for this to finish
   let applyDone; CK.applyP = new Promise(r => applyDone = r);
   // T-057: the values this prepare overwrites are put back if it fails. T-059: also everything the prepare DERIVES from them — First/Last Name (splitName), calculated amounts (calcMoney, S.auto), the first signer's name/email — so a failed prepare leaves S exactly as before
@@ -3971,7 +4001,7 @@ $('#ckOut').addEventListener('click', async e => {
   if (other) note = (note ? note + ' ' : '') + 'Another customer: started clean' + (was ? ', nothing of ' + was + ' was kept' : '') + '.';
   if (CKM.live.has(CK.xMat)) CKM.live.get(CK.xMat).who = S.info['Full Name'] || '';   // court F3
   { const have = new Set($('#ckDesc').value.split('\n').map(scopeKey)), left = l => !have.has(scopeKey(l)); CK.done.scopeNew = (CK.scopeNew || []).filter(left); CK.done.scopeLeft = (CK.scopeLeft || []).filter(l => !left(l)); }   // court F1: open points before sending
-  S.ckMat = CK.xMat || ''; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
+  S.ckMat = CK.xMat || ''; CK.info = null; S.extraWho = custFacts(S.info, custSigner()); S.extraCarried = false; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
   toast(CK.sendWait ? (note ? note + ' ' : '') + 'The documents are ready — sending now.' : (note || 'Done. Check every page, then send.'));   // T-046: no stale 'send' prompt while a Send waits
   } catch (err) { S.ckFail = String((err && err.message) || err || 'unknown error'); CK.done = null; CK.info = null; try { undo(); setTimeout(() => { try { undo(); renderSigners(); renderInfo(); renderFields(); } catch (e) { } }, 0); renderSigners(); renderInfo(); renderFields(); } catch (e) { } toast(ckFailMsg('sent')); }   // T-059: S.info as it was before the prepare (incl. derived First/Last Name and calculated amounts), S.auto / S.nameAuto / first signer back; again after a queued splitName runs   // T-057: a prepare that fails AFTER filling S.info takes its values (Owner Age, Signed On Paper, …) back out, so a document opened next (#file, no reset) never reads them   // T-055: a failed prepare leaves no Owner Age / Signed-on-paper behind for a document opened later. T-046: a stopped rebuild is marked, never sent / downloaded / saved
   finally { CK.applyP = null; applyDone(); }
@@ -3996,13 +4026,21 @@ const DOCT = [
   [/lease|rental/i, 'Lease Agreement', 'for Signature', 'Your Lease Agreement{for} is ready. Please review it and sign when you\'re ready.'],
   [/home\s*improvement|contract|agreement/i, 'Home Improvement Contract', '', 'Your Home Improvement Contract{for} is ready for your review. Please read it over and sign when you\'re ready.']];
 // supporting forms that travel with a contract are not the main document (a Notice of Cancellation is not a Cancellation Agreement)
-const SUPPORT = /notice of cancellation|right to cancel|arbitration|acknowledg|senior citizen|authorization|autopay|utility/i;
-const docTypeOf = t => { for (const d of DOCT) if (d[0].test(t || '')) return d; return null; };
+const SUPPORT = /notices?\s+(?:of|to)\s+cancel|rights?\s+(?:to|of)\s+cancel|arbitration|acknowledg|senior citizen|authorization|autopay|utility/i;
+/** T-100: only the part of a name outside brackets says whether it is a supporting form ("Full Contract (HIC + Notices + Arbitration)" is the contract). */
+const isSupport = n => { const out = String(n || '').replace(/\([^)]*(\)|$)/g, ' '); return SUPPORT.test(/[a-z]{3}/i.test(out.replace(/\.pdf$/i, '')) ? out : n); };
+/** T-100: the type of one form, or of a sealed package whose name joins its forms with " + " (countersignature): its first main document decides.
+ *  A statutory notice of cancellation inside a name never makes the document a Cancellation Agreement. */
+function docTypeOf(t) {
+  const NOC = /(?:\b(?:3|5|three|five)[\s-]*day\s+)?(?:notices?\s+(?:of|to)\s+(?:the\s+)?(?:rights?\s+(?:to|of)\s+)?cancel\w*|rights?\s+(?:to|of)\s+cancel\w*|cancel\w*\s+notices?)/gi;
+  const all = String(t || '').replace(/^\s*Countersignature\s*-\s*/i, '').replace(/^\s*Package\s*-\s*/i, '').split(/\s\+\s/), main = all.filter(n => !isSupport(n));
+  const types = (main.length ? main : all).map(n => { const v = n.replace(NOC, ' '); const d = DOCT.find(d => d[0].test(v)); return d && d[1] === 'Home Improvement Contract' && isSupport(n) && !isHicPart(n) ? null : d; }).filter(Boolean);   // a supporting form alone ("Finance Acknowledgement Agreement") is not the contract: it gets the general text
+  return types.find(d => d[1] !== 'Additional Description Form') || types[0] || null; }   // the description form only adds to a contract: it names the package only when it is alone
 /** What the documents really are: the names of the parts, then what the fields inside say. */
 function docsInfo() {
   const names = (S.parts && S.parts.length ? S.parts.map(p => p.name) : [S.name || '']).filter(Boolean);
   const keys = S.fields.map(f => f.key || '').join(' ');
-  const types = []; names.filter(n => !SUPPORT.test(n) || names.length === 1).forEach(n => { const d = docTypeOf(n); if (d && !types.includes(d)) types.push(d); });
+  const types = []; names.filter(n => !isSupport(n) || names.length === 1).forEach(n => { const d = docTypeOf(n); if (d && !types.includes(d)) types.push(d); });
   if (!types.length && /Change Order Amount|Revised Contract/.test(keys)) types.push(DOCT[0]);
   return types;
 }
@@ -4011,7 +4049,7 @@ function docsInfo() {
 function docList() {
   const parts = (S.parts && S.parts.length ? S.parts : [{ name: S.name || '' }]).filter(p => p.name), out = []; let extra = 0;
   parts.forEach(p => { const n = String(p.name), own = n.replace(/\.pdf$/i, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
-    const d = parts.length === 1 || !SUPPORT.test(n) ? docTypeOf(n) : null;
+    const d = parts.length === 1 || !isSupport(n) ? docTypeOf(n) : null;
     // an uploaded file named like a camera/scanner file ("IMG_4471") is never shown to the customer by that name
     if (p.upload && !d && !/[a-z]{3,}\s+[a-z]{3,}/i.test(own)) { extra++; out.push('Additional document' + (extra > 1 ? ' ' + extra : '')); return; }
     // a different document whose name only shares a type word ("Insurance Agreement" next to the HIC) keeps its own name
@@ -4242,7 +4280,7 @@ else {
 }
 /* ---------- one-click install on the computer ---------- */
 (function () {
-  const $ = q => document.querySelector(q), say = m => { try { toast(m); } catch (e) { } };
+  const $ = q => document.querySelector(q), say = m => { try { GS.toast(m); } catch (e) { } };   // T-102: this block is outside the main one and cannot see its toast()
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   if (standalone) return;
