@@ -1074,7 +1074,8 @@ function assignRoles(list) {
   if (list.some(f => f.role === 'tenant') && !list.some(f => f.role === 'customer') && !S.signers.some(s => s.role === 'tenant')) {
     const i0 = S.signers.findIndex(s => s.role === 'customer' || !s.role); if (i0 >= 0 && !S.fields.some(f => f.signer === i0 && !list.includes(f))) S.signers[i0].role = 'tenant'; }
   list.forEach(f => { if (f.role === 'review') { f.review = true; f.signer = roleIdx('customer'); } else if (f.role && ROLES[f.role]) { f.signer = roleIdx(f.role); f.review = false; } }); }
-function reset() { DOC_SEQ++; try { GS.cancelRender(document.getElementById('vNew')); } catch (e) { }   // T-063: a render still running for the cleared document adds nothing afterwards
+function reset() { DOC_SEQ++; if (S && S.bytes && !(CK.applyP)) msgFresh();   // T-091 (2): an edited message belongs to the document that closes here (Cook's own rebuild rounds are one document)
+  try { GS.cancelRender(document.getElementById('vNew')); } catch (e) { }   // T-063: a render still running for the cleared document adds nothing afterwards
   const sb = document.getElementById('saveTplBtn'); if (sb) sb.textContent = 'Save as template'; { const cb = document.getElementById('csBar'); if (cb) cb.hidden = true; const ip = document.getElementById('infoP'); if (ip) ip.style.display = ''; const ad = document.getElementById('addS'); if (ad) ad.style.display = ''; } S = { bytes: null, b64: '', name: '', pages: [], fields: [], signers: [mk(0, 'customer')], active: 0, tool: null, nextF: 1, sel: null, parts: null, info: {} }; }
 reset();
 function blocked(msg) {
@@ -1391,6 +1392,9 @@ $('#fileAdd').onchange = async e => {
 $('#file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if (f.size > 15 * 1024 * 1024) { toast('PDF is over 15 MB. Compress it first.'); return; }
+  // T-076: a PDF opened over another document takes its own name; a title the system set for the previous document (template name,
+  // e.g. "Contract - Change Order") never travels to it. A title the employee typed himself is kept.
+  if (S.bytes && $('#title').value === (S.titleAuto || '')) $('#title').value = '';
   await loadDoc(new Uint8Array(await f.arrayBuffer()), f.name, [], null);
 };
 /** Puts a PDF (and optional saved fields) into the editor. */
@@ -1481,13 +1485,17 @@ const LEARN = {
 async function loadDoc(buf, name, fields, parts, opt) {
   const seq = ++DOC_SEQ; try { CK.notice = null; } catch (e) { }   // T-060: the previous document's notice reading never describes this one (a countersignature never computes its own)
   S.cs = (opt && opt.cs) || null; csBar();   // Guy 2026-12-14: countersignature of a completed contract (company signs only)
+  if (S.bytes && !(opt && opt.noAuto)) { S.draftId = ''; msgFresh(); }   // T-091 (4)(2): another PDF over an open document (no reset): its own draft, its own message. "Add document" (noAuto) goes on with the same one
+  if (S.bytes && S.editTpl) { S.editTpl = ''; $('#saveTplBtn').textContent = 'Save as template'; }   // T-099 (5): the open PDF is not that template any more; Save never writes other fields over it
+  if (S.bytes && !(opt && opt.noAuto)) { S.extraStages = []; S.integrityP = null; if (!(CKM.live.get(S.ckMat) || {}).lead) S.ckMat = ''; }   // court F3, T-099 (2)(3): they describe the document that closes here
   try { CK.done = null; } catch (e) { } S.ckFail = '';   // T-046 court R1 #2: a newly opened document is not the failed rebuild. A new document is not the Cook result any more (the Cook prepare step sets it again afterwards)
+  if (S.ckDraft) { CK.done = S.ckDraft; S.ckDraft = null; }   // T-099 (8): a reopened draft is still the document Cook prepared
   S.bytes = buf; S.b64 = ''; S.name = name; S.fields = fields.map((f, i) => ({ ...f, id: i + 1 })); S.nextF = S.fields.length + 1; S.parts = parts; S.sel = null;
   if (S.fields.some(f => f.role)) assignRoles(S.fields);
   setTimeout(() => typeof autoMsg === 'function' && autoMsg(), 0);
   const need = S.fields.reduce((m, f) => Math.max(m, f.signer + 1), 1); while (S.signers.length < need) S.signers.push(mk(S.signers.length));
   S.active = 0; renderSigners();
-  $('#fname').textContent = name; $('#addDocBtn').hidden = !!S.cs; if (!$('#title').value) $('#title').value = name.replace(/\.pdf$/i, '');
+  $('#fname').textContent = name; $('#addDocBtn').hidden = !!S.cs; if (!$('#title').value) $('#title').value = name.replace(/\.pdf$/i, ''); if (!(opt && opt.noAuto)) S.titleAuto = $('#title').value;   // T-076: the title as the system set it for this document
   $$('#vNew .page').forEach(p => p.remove()); const host = $('#pages'); host.innerHTML = '<div class="loading">Rendering pages…</div>';
   try { const pg = await renderPdf(buf, $('#vNew')); if (seq !== DOC_SEQ) return false; S.pages = pg; host.innerHTML = ''; }   // T-062: a late render of an older document never becomes this one's pages
   catch (err) { if (seq !== DOC_SEQ || err.stale) return false; host.innerHTML = '<div class="loading">This PDF could not be opened. If it is password-protected, remove the password first.</div>'; return; }   // T-062: nor does its late failure message
@@ -1893,7 +1901,8 @@ function editBox(f, d, pg) {
     if (o === 'al') f.al = e.target.value === 'left' ? '' : e.target.value;
     if (o === 'pad') { if (e.target.value === '') delete f.pad; else f.pad = +e.target.value; }
     if (o === 'dupTo') { const v = e.target.value; if (v === '') return; dupField(f, v === 'here' || v === 'all' ? v : +v); return; }
-    if (o === 'key') { let k = e.target.value; if (k === '__c') { k = (prompt('Name this information (e.g. Unit Number)') || '').trim(); } f.key = k; if (k && S.info[k] != null) f.value = S.info[k]; renderInfo(); }
+    if (o === 'key') { let k = e.target.value; if (k === '__c') { k = (prompt('Name this information (e.g. Unit Number)') || '').trim(); } f.key = k; if (CO_KEYS.includes(k)) { if (!S.info[k] && String(f.value || '').trim()) S.info[k] = f.value; coFill(); }   // court F2b
+      if (k && S.info[k] != null) f.value = S.info[k]; renderInfo(); }
     renderFields(); };
   bar.onclick = async e => { const o = e.target.dataset.o;
     if (o === 'done') { S.sel = null; renderFields(); }
@@ -1923,7 +1932,7 @@ function kbdAttr(k) { if (/^Phone/i.test(k)) return ' inputmode="tel" autocomple
 function renderInfo() {
   const keys = [...new Set(['Full Name', 'Phone', 'Email', 'Property Address', 'City, State, ZIP', ...S.fields.filter(f => isTxt(f) && f.key).map(f => f.key), ...Object.keys(S.info).filter(k => S.info[k]), ...(S.fields.some(f => /Change Order|Revised|Balance/.test(f.key || '')) ? ['Contract Amount'] : [])])];
     for (let q = keys.length - 1; q >= 0; q--) if (CO_KEYS.includes(keys[q])) keys.splice(q, 1);
-  $('#infoP').hidden = false;
+  $('#infoP').hidden = false; calcShow();
   const cur = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.key;
   $('#infoF').innerHTML = keys.map(k => { const v = S.info[k] ?? (S.fields.find(f => f.key === k && f.value) || {}).value ?? '';
     return `<label class="fl">${esc(k)}${S.auto && S.auto[k] ? ' <span class="muted" style="font-weight:400">(calculated)</span>' : ''}${/Amount|Payment|Balance|Received|Deposit|Rent/.test(k) ? ` <span class="muted" style="font-weight:400;font-size:11px">${k === 'Change Order Amount' ? 'use − for a deduction' : ''}</span>` : ''}${/Description/i.test(k) ? `<textarea class="inp" rows="3" data-key="${esc(k)}">${esc(v)}</textarea>` : `<input class="inp" data-key="${esc(k)}" value="${esc(v)}"${kbdAttr(k)}>`}</label>`; }).join('');
@@ -1949,7 +1958,13 @@ function calcMoney(changed) {
   if (revised != null && (has('Revised Contract Amount') || S.info['Revised Contract Amount'])) set('Revised Contract Amount', revised);
   const base = money(S.info['Revised Contract Amount']) ?? revised ?? orig;
   if (base != null && paid != null && (has('Balance Due') || S.info['Balance Due'])) set('Balance Due', Math.round((base - paid) * 100) / 100);
-  // flag amounts typed by hand that do not add up
+  S.notes = null; calcShow();
+}
+/** The warning under the customer information (also in Check before sending): the note of a lead card, or amounts typed by hand that do not add up.
+ *  T-099 (6): written again with every renderInfo(), so it is always the open document's own. */
+function calcShow() {
+  if (S.notes && S.notes.length) { $('#calcWarn').hidden = false; $('#calcWarn').innerHTML = S.notes.map(x => '⚠️ ' + esc(x)).join('<br>'); return; }
+  const orig = money(S.info['Contract Amount']), ch = money(S.info['Change Order Amount']), paid = money(S.info['Payments Received']) ?? money(S.info['Down Payment']), revised = orig != null && ch != null ? Math.round((orig + ch) * 100) / 100 : null, base = money(S.info['Revised Contract Amount']) ?? revised ?? orig;
   const w = []; const rv = money(S.info['Revised Contract Amount']), bd = money(S.info['Balance Due']);
   if (rv != null && revised != null && Math.abs(rv - revised) > 0.009) w.push(`Revised Contract Amount is ${fmtMoney(rv)}, but ${fmtMoney(orig)} ${ch < 0 ? '−' : '+'} ${fmtMoney(Math.abs(ch))} = ${fmtMoney(revised)}.`);
   if (bd != null && base != null && paid != null && Math.abs(bd - (base - paid)) > 0.009) w.push(`Balance Due is ${fmtMoney(bd)}, but ${fmtMoney(base)} − ${fmtMoney(paid)} paid = ${fmtMoney(base - paid)}.`);
@@ -2003,6 +2018,31 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-mic]
   r.onerror = ev => { if (st) st.textContent = ev.error === 'not-allowed' ? 'Allow the microphone for this site in the browser.' : 'Mic: ' + ev.error; };
   r.onend = () => { b.classList.remove('pri'); b.textContent = '🎤 Speak'; if (st && !/Allow|Mic:/.test(st.textContent)) st.textContent = fin ? 'Done. Check the text, then continue.' : ''; MIC.r = null; MIC.btn = null; };
   MIC.r = r; MIC.btn = b; b.classList.add('pri'); b.textContent = '⏹ Stop'; if (st) st.textContent = 'Listening… speak now.'; r.start(); });
+/* Court F4 / F3 (2026-12-25): the customer information, the signer, the amounts and Cook's material belong to ONE customer. Before Cook, a lead card or the
+   assistant fills in another person's details, the names decide: another name = nothing of the first customer stays; not certain = the employee is asked; never a mix. */
+const nameTok = v => new Set(String(v || '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(t => t && !/^(and|mr|mrs|ms|dr)$/.test(t)));
+/** Court round 2, T1: true only when it is certain (at least two full words, and every word the same: also an initial and Jr / Sr), false = no word in common, null = cannot tell. */
+function sameName(a, b) { const x = nameTok(a), y = nameTok(b), full = [...x].filter(t => t.length > 1), c = full.filter(t => y.has(t)).length;
+  if (!full.length || ![...y].some(t => t.length > 1)) return null; return !c ? false : c > 1 && x.size === y.size && [...x].every(t => y.has(t)) ? true : null; }
+const custSigner = () => S.signers.find(x => x.role === 'customer' || !x.role) || S.signers.find(x => x.role !== 'company') || {};
+/** Is any person filled in at all (a name, e-mail, phone or address)? An amount alone is nobody's. */
+const custKnown = () => { const I = S.info || {}, sg = S.cs ? {} : custSigner(); return ['Full Name', 'Email', 'Phone', 'Property Address', 'City, State, ZIP', 'Additional Signer'].some(k => String(I[k] || '').trim()) || !!(sg.name || sg.email || sg.phone); };
+/** Does the material (o: customer details by label) belong to the customer whose details are filled in now? Asks when it is not certain. */
+function custSame(o) {
+  const I = S.info || {}, sg = S.cs ? {} : custSigner(), now = String(I['Full Name'] || sg.name || '').trim(), nw = String(o['Full Name'] || '').trim(), n = v => String(v || '').toLowerCase().replace(/[^a-z0-9@]/g, '');
+  if (!custKnown()) return true;   // no customer is there yet
+  let r = sameName(now, nw); const ph = v => String(v || '').replace(/\D/g, '').slice(-10), facts = [['e-mail', n(I['Email'] || sg.email), n(o['Email'])], ['phone', ph(I['Phone'] || sg.phone), ph(o['Phone'])], ['address', n(I['Property Address']), n(o['Property Address'])], ['age', n(I['Owner Age']), n(o['Owner Age'])]];
+  const differ = facts.filter(f => f[1] && f[2] && f[1] !== f[2]).map(f => f[0]); if (sg.name && nw && sameName(sg.name, nw) !== true) differ.push('signer (' + sg.name + ')');   // T4: the signer is somebody else
+  if (r === true && differ.length) r = null;   // the same name is not enough when anything else that is known differs
+  if (r !== null) return r;
+  return confirm('Which customer is this?\n\nFilled in now: ' + (now || '(no name yet)') + '\nNew material: ' + (nw || '(no name was read)') + (differ.length ? '\nDifferent: ' + differ.join(', ') : '') + '\n\nOK = the same customer: the details already filled in stay.\nCancel = another customer: start clean, nothing of the first one is kept.'); }
+/** Another customer: everything about the first one goes (a company text typed by hand stays and is warned about). The roles of the signers stay, not the people. */
+function custFresh() { const I = {}; CO_KEYS.forEach(k => { if (S.info[k]) I[k] = S.info[k]; }); S.info = I; S.signers = S.signers.map((x, i) => mk(i, x.role)); S.auto = {}; S.nameAuto = {}; S.notes = null; S.extraStages = []; S.ckMat = ''; msgFresh(); $('#seq').checked = false; $('#vfy').checked = false; }
+/** The same for a document that stays open meanwhile (a lead card): its draft is saved and the editor is empty for the next customer. */
+async function custClose() { const was = S.info['Full Name'] || custSigner().name || ''; if (!S.bytes) { custFresh(); return ''; }
+  if (!S.cs) await draftSave(true); const saved = !!S.draftId && !!(await PDFC.get('map', S.draftId));
+  reset(); histBtns(); setTool(null); renderSigners(); renderInfo(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#subj').value = ''; autoMsg(); $('#seq').checked = false; $('#vfy').checked = false;
+  return ` The open document${was ? ' of ' + was : ''} was closed; ` + (saved ? 'it is under Documents → Drafts.' : 'no draft of it was kept.'); }   // court round 2, G2
 /** Lead card / email / ID only (no job described, no video): fill the customer details and stop — no scope is written. Returns true when handled. */
 async function cookLeadOnly(text, imgs) {
   const a = await run('aiExtract', KEY, text, $('#company').value, imgs);
@@ -2011,15 +2051,16 @@ async function cookLeadOnly(text, imgs) {
   const o = text.trim() ? readLead(text) : {}, notes = [];
   const map = { fullName: 'Full Name', phone: 'Phone', email: 'Email', address: 'Property Address', cityStateZip: 'City, State, ZIP', additionalSigner: 'Additional Signer', contractDate: 'Contract Date' };
   for (const x in map) if (a[x]) o[map[x]] = a[x];
+  const closed = Object.keys(o).length && !custSame(o) ? await custClose() : '';   // court F4: a lead card of another customer
   if (a.scope && String(a.scope).trim() && !S.info['Project Description']) o['Project Description'] = String(a.scope).trim();
   if (/id card/.test(kind)) notes.push('The address was read from an ID card. Make sure it is the address of the job.');
   if (a.companyMentioned && $('#company').value && coMismatch(a.companyMentioned, $('#company').value)) notes.push(`The material mentions "${a.companyMentioned}", but you are sending as ${$('#company').value}. The sender was not changed.`);
   if (a.uncertain && a.uncertain.length) notes.push('Please double-check: ' + a.uncertain.join(', ') + '.');
   const n = fillInfo(o); if (!n) return false;   // nothing found → let the full Cook try
   const miss = ['Full Name', 'Email', 'Property Address'].filter(k => !S.info[k]);
-  if (notes.length) { $('#calcWarn').hidden = false; $('#calcWarn').innerHTML = notes.map(x => '⚠️ ' + esc(x)).join('<br>'); }
+  if (notes.length) { S.notes = notes; calcShow(); }
   $('#cookM').classList.remove('show');
-  toast(`Customer details filled in (${n}). No contract or job was found, so no scope was written.` + (miss.length ? ' Still missing: ' + miss.join(', ') + '.' : ''));
+  toast(`Customer details filled in (${n}). No contract or job was found, so no scope was written.` + (miss.length ? ' Still missing: ' + miss.join(', ') + '.' : '') + closed);
   return true;
 }
 const F = id => S.fields.find(f => f.id == id);
@@ -2094,6 +2135,10 @@ $('#sendBtn').onclick = async () => {
   const bad = S.fields.find(f => f._over);
   if (bad) { toast('A text box does not fit. Make it bigger, choose a smaller size, or tick "Continue on extra page".'); S.sel = bad.id; renderFields(); $(`.f[data-id="${bad.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const co = $('#company').value;
+  // court round 2, T3: the document being corrected is voided only by a document for the same customer; when that is not certain the employee is asked
+  if (!S.cs && FIX) { const to = custSigner(), n = v => String(v || '').trim().toLowerCase(), old = FIX.signers.find(x => sameName(x.name, to.name) === true);
+    if (!old || (n(old.email) && n(to.email) && n(old.email) !== n(to.email))) { const id = FIX.id;
+      if (!confirm('You are correcting ' + id + ' (' + FIX.signers.map(x => [x.name, x.email].filter(Boolean).join(', ')).join('; ') + ').\nThis document goes to ' + [to.name, to.email].filter(Boolean).join(', ') + '.\n\nOK = this is its corrected version: ' + id + ' is voided when this one is sent.\nCancel = this is another document: ' + id + ' stays valid.')) { FIX = null; fixBar(); toast('The correction ended: ' + id + ' stays valid and is not touched.'); } } }
   // last look before anything leaves: company, sender, recipients, documents, money, company side
   if (!(await sendCheck(co, keepS, fin))) return;
   const b = $('#sendBtn'); b.disabled = true; b.textContent = 'Preparing…';
@@ -2110,6 +2155,7 @@ $('#sendBtn').onclick = async () => {
     const r = await run('adminCreate', KEY, { learn: S.cs ? null : (() => { try { return LEARN.summary(); } catch (e) { return null; } })(), aiModels: S.cs ? [] : ckDone('models') || [], reviewNotes: S.cs ? [] : (typeof CK !== 'undefined' && CK.sendDecisions) || [], first, sha, pdf: bytesToB64(prep.bytes), fileName: S.name, title: $('#title').value.trim(), company: co, pages: prep.pages, sequential: $('#seq').checked, verify: $('#vfy').checked, coBlank: S.cs ? [] : coBlank, countersignOf: S.cs ? S.cs.of : '', replaces: !S.cs && FIX ? FIX.id : '', lc: S.cs ? null : learnCopy(), message: $('#msg').value, subject: $('#subj').value.trim(), parts: S.parts || null,
       fields: prep.fields.map(({ id, page, type, signer, x, y, w, h, value, fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto }) => ({ id, page, type, signer, x, y, w, h, value: '', fs, lg, fb, ls, sp, pg, al, pad, free, cont, skip, auto })),   /* auto: Notice of Cancellation last day, filled at signing */ signers: keepS.map(i => { const x = S.signers[i], via = x.via || ['email']; return { name: x.name, email: x.email, phone: x.phone || '', via, smsText: via.includes('sms') ? (x.smsText || '') : '' }; }), companySigned: fin.rep ? { repId: fin.rep.id } : null });
     if (S.draftId) PDFC.del('map', S.draftId);
+    if (!S.cs) try { ckMatSent(r.id); } catch (e) { }   // T-091 (1)
     const fixed = !S.cs && FIX ? FIX.id : ''; if (fixed) { FIX = null; fixBar(); }
     SMS.ready = !!r.smsReady; const seqOn = $('#seq').checked;
     SENT.bytes = prep.bytes; SENT.name = ($('#title').value.trim() || S.name || r.id).replace(/\.pdf$/i, '') + '.pdf';   // the exact PDF that was sent, for Download
@@ -2118,21 +2164,32 @@ $('#sendBtn').onclick = async () => {
         return `<div class="dl ${!s2 ? 'wait' : /fail|undeliv/.test(s2) ? 'bad' : 'ok'}">${c === 'email' ? '✉' : '💬'} ${!s2 ? word + '…' : /fail|undeliv/.test(s2) ? (c === 'email' ? 'Email' : 'Text') + ' not sent' + (x.err ? ': ' + esc(x.err) : '') : (c === 'email' ? 'Email sent' : /delivered/.test(s2) ? 'Text delivered' : 'Text sent')}</div>`; };
       return line('email', d.dEmail, 'Emailing ' + esc(l.email)) + line('sms', d.dSms, 'Texting ' + esc(SV.pretty(l.phone))); };
     const draw = st => { $('#sentLinks').innerHTML = r.links.map((l, n) => { const failSms = st && st[n] && st[n].dSms && /fail/.test(st[n].dSms.status), canTap = l.phone && (failSms || !r.smsReady || matchMedia('(pointer:coarse)').matches);
-      return `<div class="sentS"><b>${esc(l.name)}</b>${chan(l, st && st[n])}<div class="linkbox">${esc(l.link)}</div><div class="row" style="gap:6px;margin:-4px 0 12px"><a class="btn sm" href="${esc(l.link)}" target="_blank">Sign now on this device</a>${canTap ? `<a class="btn sm" href="${esc(smsHref(l.phone, l.sms || (SV.auto(l, co, [$('#title').value.trim() || 'document']) + '\n' + l.link)))}">💬 Text it from my phone</a>` : ''}<button class="btn sm" data-copy="${esc(l.link)}">Copy link</button></div></div>`; }).join(''); };
+      return `<div class="sentS"><b>${esc(l.name)}</b>${chan(l, st && st[n])}<div class="linkbox" data-link="${esc(l.link)}">${esc(maskLink(l.link))}</div><div class="row" style="gap:6px;margin:-4px 0 12px"><a class="btn sm" href="${esc(l.link)}" target="_blank">Sign now on this device</a>${canTap ? `<a class="btn sm" href="${esc(smsHref(l.phone, l.sms || (SV.auto(l, co, [$('#title').value.trim() || 'document']) + '\n' + l.link)))}">💬 Text it from my phone</a>` : ''}<button class="btn sm" data-copy="${esc(l.link)}">Copy link</button></div></div>`; }).join(''); };
     draw(null);
     if (r.invites === 'sending') (async () => {   // email and text go out in the background; the screen shows what really happened
       try { await run('adminAfter', KEY, r.id); } catch (e) { }
       for (let k = 0; k < 4; k++) { try { const st = await run('adminSentState', KEY, r.id); draw(st); if (!st.some(x => x.dSms && /queued|accepted|sending/.test(x.dSms.status))) break; } catch (e) { break; } await new Promise(z => setTimeout(z, 4000)); }
       DC.stale(); })();
     $('#sentM').classList.add('show');
-    reset(); setTool(null); renderSigners(); renderInfo(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#subj').value = ''; MSG.dirty = MSG.sdirty = false; autoMsg(); $('#seq').checked = false; $('#vfy').checked = false;
+    if (!S.cs) { if (MIC.btn && /^ck/.test(MIC.btn.dataset.mic || '') && MIC.r) { MIC.r.onresult = null; micStop(); ['#ckText', '#ckIns'].forEach(q => $(q).value = ''); }   // T-099 (13): dictation for the sent job
+      $('#aiT').value = ''; $('#aiOut').innerHTML = ''; $('#aiOut').hidden = true; }   // (14)
+    reset(); histBtns(); setTool(null); renderSigners(); renderInfo(); $('#pages').innerHTML = ''; $$('#vNew .page').forEach(p => p.remove()); $('#fname').textContent = 'No file selected'; $('#title').value = ''; $('#msg').value = ''; $('#subj').value = ''; MSG.dirty = MSG.sdirty = false; autoMsg(); $('#seq').checked = false; $('#vfy').checked = false;
   } catch (err) { toast(err.message); }
   b.disabled = false; b.textContent = 'Send for signature';
 };
 function dlPdf(bytes, name) { const u = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), a = document.createElement('a'); a.href = u; a.download = String(name || 'document.pdf').replace(/[\\/:*?"<>|]+/g, ' ').trim(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 $('#sentDl').onclick = () => { if (SENT.bytes) dlPdf(SENT.bytes, SENT.name); };
 $('#sentOk').onclick = () => { $('#sentM').classList.remove('show'); SENT.bytes = null; };
-$('#sentLinks').addEventListener('click', async e => { const c = e.target.dataset.copy; if (!c) return; try { await navigator.clipboard.writeText(c); toast('Link copied'); } catch (x) { toast(c); } });
+document.addEventListener('copy', e => { const sel = getSelection(); if (!sel || !sel.rangeCount || !e.clipboardData) return;   // T-080/CASE-064 (+T-081 F5): copying masked box text by hand copies the working link, also when the selection only runs into the box
+  const boxes = [...document.querySelectorAll('.linkbox[data-link]')].filter(b => b.getClientRects().length && sel.containsNode(b, true)); if (!boxes.length) return;   // CASE-065: rendered boxes only (a hidden Sent box never joins another screen's copy)
+  const r = sel.getRangeAt(0); let s = sel.toString();
+  if (boxes.length === 1 && boxes[0].contains(r.commonAncestorContainer)) s = boxes[0].dataset.link;
+  else for (const b of boxes) { const m = b.textContent, br = document.createRange(); br.selectNodeContents(b);
+    if (s.includes(m)) { s = s.replace(m, () => b.dataset.link); continue; }
+    const x = r.cloneRange(), before = x.compareBoundaryPoints(Range.START_TO_START, br) < 0; if (before) x.setStart(br.startContainer, br.startOffset); if (x.compareBoundaryPoints(Range.END_TO_END, br) > 0) x.setEnd(br.endContainer, br.endOffset);
+    const f = x.toString(), i = f ? (before ? s.lastIndexOf(f) : s.indexOf(f)) : -1; if (i >= 0) s = s.slice(0, i) + b.dataset.link + s.slice(i + f.length); }   // CASE-065: never append a link that is not in the selected text
+  e.preventDefault(); e.clipboardData.setData('text/plain', s); });
+$('#sentLinks').addEventListener('click', e => { const c = e.target.dataset.copy; if (c) copyLink(c); });
 
 const SENT = { bytes: null, name: '' };
 /* ---------- Undo / Redo: every change to the fields is a step (add, move, resize, delete, text, signer) ---------- */
@@ -2146,9 +2203,10 @@ function histSnap() {
   const k = histKey(); if (HIST.list[HIST.at] === k) return;
   HIST.list = HIST.list.slice(0, HIST.at + 1); HIST.list.push(k); if (HIST.list.length > 100) HIST.list.shift(); HIST.at = HIST.list.length - 1; histBtns();
 }
-function histBtns() { $('#undoBtn').disabled = HIST.at <= 0; $('#redoBtn').disabled = HIST.at >= HIST.list.length - 1; $('#mbUndo').disabled = $('#undoBtn').disabled; $('#mbRedo').disabled = $('#redoBtn').disabled; }
+function histBtns() { const other = HIST.doc !== S.bytes; $('#undoBtn').disabled = other || HIST.at <= 0; $('#redoBtn').disabled = other || HIST.at >= HIST.list.length - 1; $('#mbUndo').disabled = $('#undoBtn').disabled; $('#mbRedo').disabled = $('#redoBtn').disabled; }
 function histGo(d) {
   if (typeof CK !== 'undefined' && CK.applyP) { toast('Wait a moment — Cook is still preparing the documents.'); return; }   // T-047: Undo/Redo (buttons, Ctrl+Z/Y, phone menu) never rewrites a half-built package
+  if (HIST.doc !== S.bytes) { histBtns(); return; }   // T-099 (7): the steps of a document that was sent or closed are not this one's
   const n = HIST.at + d; if (n < 0 || n >= HIST.list.length) return; HIST.at = n; HIST.busy = true;
   S.fields = JSON.parse(HIST.list[n]); S.fields.forEach(f => { if (f.type === 'image' && HIST.pv.has(f.value)) f.value = HIST.pv.get(f.value); }); S.nextF = S.fields.reduce((m, f) => Math.max(m, f.id), 0) + 1; S.sel = null;
   S.fields.forEach(f => { if (f.key && isTxt(f)) S.info[f.key] = f.value || ''; });
@@ -2232,6 +2290,16 @@ function coMismatch(mentioned, co) {
   return !n(m).trim().split(' ').every(t => mineAll.has(t) || /^\d+$/.test(t));   // only a word we share with another of ours ("Goresh"): ours only if every word is
 }
 const SMS = { ready: false, other: (t, co) => (COS || []).find(c => c !== co && new RegExp('\\b' + c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(t)) || '' };
+function maskLink(u) { return String(u || '').replace(/([?&][tk]=)([^&#\s]+)/, (m, k, t) => k + (t.length > 12 ? t.slice(0, 4) + '…' + t.slice(-4) : '…')); }   // T-080: the Sent screen shows the signing link with its token masked (screenshots go to job groups); Copy link, Sign now and the text message keep the full link   // T-081: also masks a team member's admin ?k= link
+async function copyLink(u) {   // T-081/CASE-064 F1/F2: when the clipboard fails, never print the full link (signing token or a member's ?k= key) as screen text
+  try { await navigator.clipboard.writeText(u); toast('Link copied'); return; } catch (x) { }
+  let ok = false; try { const ta = document.createElement('textarea'); ta.value = u; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0'; document.body.append(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (x) { }
+  if (ok) { toast('Link copied'); return; }
+  let cb = document.getElementById('copyBox'); if (!cb) { cb = document.createElement('div'); cb.id = 'copyBox'; cb.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10000;background:#fff;color:#111;border:1px solid #ccc;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);padding:10px 12px;width:min(92vw,520px);box-sizing:border-box'; document.body.append(cb); }
+  cb.innerHTML = `<div style="font-size:13px;margin-bottom:4px">Copy did not work here. Select the link below and copy it (Ctrl+C, or long-press → Copy): the copy is the full link.</div><div class="linkbox" data-link="${esc(u)}">${esc(maskLink(u))}</div><button class="btn sm" type="button" data-x>Close</button>`;
+  cb.querySelector('[data-x]').onclick = () => cb.remove();
+  try { const r = document.createRange(); r.selectNodeContents(cb.querySelector('.linkbox')); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); } catch (x) { }
+}
 /** One tap on a phone: opens the phone's own Messages app with the text and link filled in (works without any SMS account). */
 function smsHref(phone, body) { const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); return 'sms:' + encodeURIComponent(SV.e164(phone) || phone) + (ios ? '&' : '?') + 'body=' + encodeURIComponent(body); }
 
@@ -2271,6 +2339,7 @@ function cslbScheduleWarn(schedule, price, down) {
 /** One summary before sending. Resolves true only when the employee confirms. */
 async function sendCheck(co, keepS, fin) {
   const ci = COINFO[co] || {}, reply = ci.email || '';
+  CK.sendDecisions = [];   // T-099 (1): the decisions of an earlier document are never recorded with this one (a document without open points has none)
   if (!reply) { toast('No client email is set for ' + co + '. Add it in Team → Company profile.'); return Promise.resolve(false); }
   const docs = (S.parts && S.parts.length ? S.parts.map(p => p.name) : [$('#title').value.trim() || S.name]);
   const money = ['Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Rent Amount', 'Security Deposit'].filter(k => String(S.info[k] || '').trim()).map(k => [k, S.info[k]]);
@@ -2283,8 +2352,7 @@ async function sendCheck(co, keepS, fin) {
   if (typeof CK !== 'undefined' && CK.checking && CK.checkP) { toast('Waiting for the independent check to finish…'); await CK.checkP; }
   try { await NF_Q; } catch (e) { }   // court r2 #3: an age edit's notice rebuild finishes first
   try { await inspectFields(true); } catch (e) { }   // values filled after Cook (schedule, notice, edits) are put on their printed lines too
-  const gate = [], info = [];
-  if ((S.softMissing || []).length) gate.push({ k: 'Empty: ' + S.softMissing.join(', '), opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+  const gate = [], info = [], own = new Set();   // own (T-091 (6)): empty values that have their own open point; the general list does not repeat them
   // CASE-006: nothing of the scope may silently go missing (court finding 2026-12-13)
   { const sc = String(S.info['Project Description'] || '').split('\n').map(l => l.trim()).filter(Boolean), nl = l => l.trim().replace(/\s*\(continued\)$/, '').replace(/:$/, '').replace(/\s+/g, ' ').toLowerCase(),
       printed = new Set(S.fields.filter(f => f.type === 'para' || f.type === 'text').flatMap(f => String(f.value || '').split('\n')).map(nl).filter(Boolean));
@@ -2301,10 +2369,10 @@ async function sendCheck(co, keepS, fin) {
       // T-039 (signed-contracts audit 2026-12-15: 3 of 7 real contracts had an empty schedule): the printed rows of the schedule are read too, so a contract
       // prepared by hand (unkeyed boxes, or no boxes at all) is checked, and a schedule typed into unkeyed boxes is not called empty. Warn, never block.
       const ss = await schedScan();
-      if (!(ss.filled || pay.some(f => String(f.value || '').trim())) && (ss.rows || pay.length))   /* court CASE-026 #1: a filled keyed box always counts */ gate.push({ k: 'The schedule of progress payments is empty: the customer would not know when to pay. Fill it in exactly as the salesperson sold it (or write how it is paid, e.g. financed through the lender).', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (!(ss.filled || pay.some(f => String(f.value || '').trim())) && (ss.rows || pay.length))   /* court CASE-026 #1: a filled keyed box always counts */ pay.forEach(f => own.add(f.key)), gate.push({ k: 'The schedule of progress payments is empty: the customer would not know when to pay. Fill it in exactly as the salesperson sold it (or write how it is paid, e.g. financed through the lender).', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
       if (ss.unreadable && !ss.rows && !pay.length) info.push('Schedule of progress payments: Sign Me cannot read its rows on this form — check yourself that it is filled in exactly as sold.');
       if ((String(ownerAge()).match(/\b\d{1,3}\b/g) || []).length > 1) gate.push({ k: 'Owner age: write ONE age — the homeowner who signs this contract (now: "' + ownerAge() + '"). It decides 3-day or 5-day.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });   // Guy 2026-12-13: one homeowner signs, one age
-      if (age.length && !age.some(f => String(f.value || '').trim())) gate.push({ k: 'The owner\'s age is not filled in. It decides the 3-day or 5-day right to cancel.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
+      if (age.length && !age.some(f => String(f.value || '').trim())) own.add('Owner Age'), gate.push({ k: 'The owner\'s age is not filled in. It decides the 3-day or 5-day right to cancel.', opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] });
       // Guy 2026-12-16 (T-038): cash deal -> Finance Charge empty or "none", either is fine. Financed -> the interest amount, the lender and the terms,
       // never the amount financed (price minus down payment): 2 of 4 real financed contracts had it there (signed-contracts audit 2026-12-15).
       { const fc = S.fields.filter(f => f.key === 'Finance Charge' && isHic(f)), fcv = fc.map(f => String(f.value || '').trim()).filter(Boolean).join(' ');
@@ -2340,12 +2408,15 @@ async function sendCheck(co, keepS, fin) {
     if (sc.length && S.fields.some(f => f.adfSection || f.adfRef || f.key === 'Project Description')) { const miss = sc.filter(l => !printed.has(nl(l)));
       if (miss.length) gate.push({ k: 'Scope not printed: ' + miss.length + ' line(s) of the scope are on no document (first: "' + miss[0].slice(0, 60) + '"). Check the Additional Description Forms.' }); } }
   if (typeof CK !== 'undefined' && CK.done) {
+    if ((CK.done.scopeNew || []).length) gate.push({ k: 'The updated scope has ' + CK.done.scopeNew.length + ' line(s) that are not in this contract, because you had corrected the scope: ' + CK.done.scopeNew.map(l => '“' + l + '”').join('; ') + '.' });   // court F1
+    if ((CK.done.scopeLeft || []).length) gate.push({ k: 'The updated scope no longer has ' + CK.done.scopeLeft.length + ' line(s) that are in this contract: ' + CK.done.scopeLeft.map(l => '“' + l + '”').join('; ') + '.' });
     (ckDone('scopeOpen') || []).forEach(t => gate.push({ k: 'Difference job site vs. contract: ' + t }));
     const last = ckDone('last'), vo = (last && last.verify && last.verify.open || []);
     vo.filter(i => i && i.severity === 'critical').forEach(i => gate.push({ k: 'Scope check: ' + i.problem }));
     vo.filter(i => i && i.severity === 'major').forEach(i => info.push('Scope check: ' + i.problem));
   }
   if (info.length) warn.push(...info);
+  if (!S.cs) warn.push(...coTyped());   // T-091 (7)
   // T-003: inspect the rendered pages; safe baseline fixes are applied and reported, the rest is listed
   // at send time the inspection only REPORTS (the document being sent is already prepared; nothing moves behind the employee's back)
   try { const ins = await inspectFields(false);
@@ -2357,7 +2428,8 @@ async function sendCheck(co, keepS, fin) {
   const REQ = ['Full Name', 'Property Address', 'Contract Amount', 'Salesperson Name', 'Finance Company', 'Amount Financed', 'Finance Months', 'APR', 'Monthly Payment'];
   const QOPT = [['', 'Choose…'], ['fill', 'Go back and fill it in'], ['empty', 'Send with it empty on purpose']];
   const emp = {}; S.fields.filter(f => f.type === 'text' && f.key && REQ.includes(f.key) && !String(f.value || S.info[f.key] || '').trim()).forEach(f => { (emp[f.key] = emp[f.key] || new Set()).add(partOf(f)); });
-  Object.keys(emp).forEach(k => gate.push({ k: 'Empty: ' + k + ' (' + [...emp[k]].join(', ') + ')', opts: QOPT, back: true }));
+  Object.keys(emp).forEach(k => { own.add(k); gate.push({ k: 'Empty: ' + k + ' (' + [...emp[k]].join(', ') + ')', opts: QOPT, back: true }); });
+  { const rest = (S.softMissing || []).filter(k => !own.has(k)); if (rest.length) gate.unshift({ k: 'Empty: ' + rest.join(', '), opts: [['', 'Choose…'], ['fill', 'Go back and fill it in']] }); }   // first in the list, as before
   // Guy 2026-12-22 (T-068): nobody signs for the company on a contract — say it before sending. Last in the list, so the other points keep their order. A warning only; "send as it is" is recorded.
   if (!S.cs && noCoSig()) gate.push({ k: 'Nobody signs for the company on this document: there is no company signature box (not even one left blank for later). The customer would get a contract with the contractor line empty. Add the company signature (Company side), or send as it is.', opts: [['', 'Choose…'], ['fill', 'Go back and add the company signature'], ['ok', 'I checked — send as it is (recorded)']] });
   S.fields.filter(f => f._small).forEach(f => warn.push('Text printed at ' + f._small + ' pt (too small to read)' + (f.key ? ' in ' + f.key : '') + ' on ' + partOf(f) + ' — enlarge the box or shorten the text.'));
@@ -2378,6 +2450,7 @@ async function sendCheck(co, keepS, fin) {
   const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
     row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
+    (!S.cs && FIX ? row('Corrects', `<b>${esc(FIX.id)}</b> (${esc(FIX.signers.map(x => x.name).filter(Boolean).join(', '))}): it is voided when this document is sent`) : '') +
     row('Documents', docs.map(esc).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
     row('Company side', coMode) + row('Subject', esc($('#subj').value || '(automatic)')) +
     (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '') +
@@ -2407,10 +2480,18 @@ function coDefault(force) {
 const coRep = () => S.co && S.co.mode === 'rep' ? coReps().find(r => r.id === S.co.repId) : null;
 const today = () => new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
 /** Company details go into company-side boxes (never into customer boxes); a value typed by hand is kept. */
+const coVals = p => { const r = coRep(); return { 'Company Name': p.legalName, 'Company Representative': r ? r.name : '', 'Representative Title': r ? r.title : '', 'Company License': p.license, 'Company Address': p.address, 'Company Phone': p.phone, 'Company Email': p.email }; };
+/** T-091 (7), court F2/F5: company boxes of this document whose text did not come from the profile of the sending company and is not what that profile says
+ *  (typed by hand, or left in an older draft). Never replaced; also named when the profile has no value. */
+function coTyped() {
+  const co = $('#company').value, v = coVals(PROF[co] || {}), n = x => String(x || '').trim(), others = k => Object.keys(PROF).some(c => c !== co && (PROF[c].reps || []).some(r => n(S.info[k]) === n(k === 'Company Representative' ? r.name : r.title)));
+  return CO_KEYS.filter(k => n(S.info[k]) && S.info[k] !== (S.coAuto || {})[k] && n(S.info[k]) !== n(v[k]) && S.fields.some(f => f.key === k)
+      && (n(v[k]) || !/Representative/.test(k) || others(k)))   // a representative without a saved profile is typed every time: named only when it is another company's
+    .map(k => `${k} on this document is “${S.info[k]}”. It does not match the profile of ${co}, which ${n(v[k]) ? 'says “' + v[k] + '”' : 'has none'}. A text typed by hand is never replaced. Check it.`); }
 function coFill() {
-  const p = PROF[$('#company').value]; if (!p) return; const r = coRep();
-  const v = { 'Company Name': p.legalName, 'Company Representative': r ? r.name : '', 'Representative Title': r ? r.title : '', 'Company License': p.license, 'Company Address': p.address, 'Company Phone': p.phone, 'Company Email': p.email };
   S.coAuto = S.coAuto || {};
+  CO_KEYS.forEach(k => { if (S.info[k] && S.info[k] === S.coAuto[k] && !S.fields.some(f => f.key === k)) { delete S.info[k]; delete S.coAuto[k]; } });   // court F2b: a profile value without a box is not carried; a box that gets the tag later is filled from the company chosen then
+  const p = PROF[$('#company').value]; if (!p) return; const v = coVals(p);
   CO_KEYS.forEach(k => { if (!S.fields.some(f => f.key === k)) return; const cur = S.info[k] || '';
     if (cur && cur !== S.coAuto[k]) return; S.info[k] = v[k] || ''; S.coAuto[k] = S.info[k]; syncKey(k); });
 }
@@ -2521,8 +2602,11 @@ async function draftSave(quiet) { ACT.ev('draft');
   if (!S.bytes) { if (!quiet) toast('Open a document first.'); return; }
   if ((typeof CK !== 'undefined' && CK.applyP) || S.ckFail) { if (!quiet) toast(S.ckFail ? ckFailMsg('saved as a draft') : 'Wait a moment — Cook is still preparing the documents.'); return; }   // T-046: no draft of a half-built package
   S.draftId = S.draftId || 'draft:' + Date.now().toString(36);
-  const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, _small, _below, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, extraStages: S.extraStages || [], msg: $('#msg').value, subj: $('#subj').value, at: Date.now() };
-  await PDFC.put('map', S.draftId, d); if (!quiet) toast('Draft saved on this computer. Find it under Documents → Drafts.');
+  const d = { id: S.draftId, title: $('#title').value.trim() || S.name, company: $('#company').value, name: S.name, bytes: S.bytes, fields: S.fields.map(({ _over, _small, _below, ...f }) => f), signers: S.signers, info: S.info, parts: S.parts, co: S.co, coAuto: S.coAuto, extraStages: S.extraStages || [], msg: $('#msg').value, subj: $('#subj').value, msgOwn: MSG.dirty, subjOwn: MSG.sdirty, seq: $('#seq').checked, vfy: $('#vfy').checked, ckMat: S.ckMat || '', at: Date.now() };
+  // T-099: what else belongs to this document — (8) Cook's reading it was prepared from, (4) which values Sign Me filled itself, (3) a failed page check (the originals are not in the draft)
+  d.auto = S.auto || {}; d.nameAuto = S.nameAuto || {}; try { d.cook = CK.done ? JSON.parse(JSON.stringify(CK.done)) : null; } catch (e) { d.cook = null; }
+  if (S.integrityP) { const s0 = S, ip = S.integrityP, v = await Promise.race([ip, new Promise(z => setTimeout(z, 0))]); d.integrity = (v || []).filter(x => !x.soft); if (!v) ip.then(() => { if (S === s0 && S.integrityP === ip) draftSoon(); }); }   // still running: saved again when it is done
+  await PDFC.put('map', d.id, d); if (!quiet) toast('Draft saved on this computer. Find it under Documents → Drafts.');
 }
 function draftSoon() { if (!S.bytes || S.cs) return; clearTimeout(DRAFT.t); DRAFT.t = setTimeout(() => draftSave(true), 4000); }
 $('#draftSaveBtn').onclick = async () => { if (await ckReady(true, 'saved as a draft')) draftSave(false); };
@@ -2538,7 +2622,11 @@ document.addEventListener('click', async e => {
   if (!o) return; if (!(await ckReady(false))) return; const d = await PDFC.get('map', o.dataset.dopen); if (!d) return;
   view('new'); reset(); S.draftId = d.id; S.info = d.info || {}; S.signers = d.signers && d.signers.length ? d.signers : S.signers; S.co = d.co || null; S.coAuto = d.coAuto || {}; S.extraStages = d.extraStages || [];
   $('#company').value = d.company; coWarn(); $('#title').value = d.title || ''; $('#msg').value = d.msg || ''; $('#subj').value = d.subj || '';
-  await loadDoc(d.bytes, d.name, d.fields || [], d.parts || null); renderSigners(); toast('Draft opened. Continue where you stopped.');
+  MSG.dirty = !!d.msgOwn; MSG.sdirty = !!d.subjOwn; $('#seq').checked = !!d.seq; $('#vfy').checked = !!d.vfy; S.ckMat = d.ckMat || '';   // T-091 (2)(3)
+  S.auto = d.auto || {}; S.nameAuto = d.nameAuto || {}; S.ckDraft = d.cook || null; if ((d.integrity || []).length) S.integrityP = Promise.resolve(d.integrity);   // T-099
+  if ((await loadDoc(d.bytes, d.name, d.fields || [], d.parts || null)) === false) return; renderSigners();
+  if (!('msgOwn' in d)) { autoMsg(); [['#msg', 'msg', 'dirty'], ['#subj', 'subj', 'sdirty']].forEach(([q, k, m]) => { if (d[k] && d[k] !== $(q).value) { $(q).value = d[k]; MSG[m] = true; } }); $('#subjShow').textContent = $('#subj').value || '—'; }   // a draft of an earlier version: a text that is not the automatic one was edited
+  toast('Draft opened. Continue where you stopped.');
 });
 
 
@@ -2641,9 +2729,10 @@ function resendMenu(id, i, s) {
 /** Delivery and signing history of one document. */
 /** Guy 2026-12-22: "Correct & send again" — the document being corrected. Kept until the corrected one is sent or the correction is cancelled
  *  (a draft or a template may be opened meanwhile). The old document is voided by the server only when the new one has gone out. */
-let FIX = null; try { FIX = JSON.parse(sessionStorage.getItem('signme_fix') || 'null'); if (FIX && !(FIX.id && Array.isArray(FIX.signers))) FIX = null; } catch (e) { FIX = null; }   // court CASE-055 #3: a reload must not drop the correction silently
+let FIX = null; try { FIX = JSON.parse(sessionStorage.getItem('signme_fix') || 'null'); if (FIX && !(FIX.id && Array.isArray(FIX.signers))) FIX = null; if (FIX && FIX.k !== String(KEY || '').slice(0, 6)) FIX = null; } catch (e) { FIX = null; }   // court CASE-055 #3: a reload must not drop the correction silently; CASE-060 F1: only for the member who started it (another sign-in drops it)
 function fixBar() { const b = $('#fixBar'); if (!b) return; try { FIX ? sessionStorage.setItem('signme_fix', JSON.stringify(FIX)) : sessionStorage.removeItem('signme_fix'); } catch (e) { }
-  b.hidden = !FIX || !!S.cs; if (!FIX) { b.innerHTML = ''; return; }
+  b.hidden = !FIX || !!S.cs; try { ckMatFix(FIX ? FIX.id : ''); } catch (e) { }   // T-091 (1)
+  if (!FIX) { b.innerHTML = ''; return; }
   b.innerHTML = `<b>Correcting ${esc(FIX.id)}</b> · ${esc(FIX.title)}${FIX.sender ? ' · sent by ' + esc(FIX.sender) : ''} ${esc(fmt(FIX.created))}<div style="margin-top:4px">Signer(s): ${FIX.signers.map(x => esc([x.name, x.email, x.phone && SV.pretty(x.phone)].filter(Boolean).join(' · ')) + (x.signed ? ' <b>(already signed the old one: signs the corrected document again)</b>' : '')).join('; ')}</div><div style="margin-top:4px">Prepare the corrected document here and send it. The old document is voided at that moment, its signing link stops working, and both stay in one History.</div><button class="btn sm" id="fixCancel" style="margin-top:8px">Cancel the correction</button>`;
   $('#fixCancel').onclick = () => { FIX = null; fixBar(); toast('Correction cancelled. The sent document is unchanged.'); }; }
 window.addEventListener('load', () => { try { fixBar(); } catch (e) { } });
@@ -2654,14 +2743,14 @@ async function showHistory(id) {
 $('#vDocs').addEventListener('click', async e => {
   const card = e.target.closest('.doc'); if (!card) return; const id = card.dataset.id, t = e.target;
   try {
-    if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Link copied'); } catch (x) { toast(t.dataset.copy); } }
+    if (t.dataset.copy) await copyLink(t.dataset.copy);   // T-081/CASE-064 F1/F2: no full link as toast text
     else if (t.dataset.resend != null) { const d = (DOCS || []).find(x => x.id === id), s = d && d.signers[+t.dataset.resend]; resendMenu(id, +t.dataset.resend, s || {}); }
     else if (t.hasAttribute('data-cs')) { t.disabled = true; t.textContent = 'Opening…'; try { await startCountersign(id); } finally { t.disabled = false; t.textContent = 'Countersign'; } }
     else if (t.hasAttribute('data-dlpdf')) { t.disabled = true; const was = t.textContent; t.textContent = 'Downloading…';
       try { const r = await run('adminPdf', KEY, id); dlPdf(b64ToBytes(r.pdf), r.name); } finally { t.disabled = false; t.textContent = was; } }
     else if (t.hasAttribute('data-hist')) { t.disabled = true; try { await showHistory(id); } finally { t.disabled = false; } }
     else if (t.hasAttribute('data-fix')) { const d = (DOCS || []).find(x => x.id === id); if (!d) return; if (!(await ckReady(false))) return;
-      FIX = { id: d.id, title: d.title, sender: d.sender || '', created: d.created, signers: (d.signers || []).map(x => ({ name: x.name, email: x.email || '', phone: x.phone || '', signed: x.status === 'signed' })) }; view('new'); fixBar(); window.scrollTo(0, 0); }
+      FIX = { k: String(KEY || '').slice(0, 6), id: d.id, title: d.title, sender: d.sender || '', created: d.created, signers: (d.signers || []).map(x => ({ name: x.name, email: x.email || '', phone: x.phone || '', signed: x.status === 'signed' })) }; view('new'); fixBar(); window.scrollTo(0, 0); }
     else if (t.hasAttribute('data-void')) { if (t.dataset.sure) { await run('adminVoid', KEY, id); loadDocs(); } else { t.dataset.sure = 1; t.textContent = 'Tap again to void'; } }
     else if (t.hasAttribute('data-final')) { t.disabled = true; t.textContent = 'Building…'; const d = await run('adminFinalData', KEY, id); const out = await buildSigned(b64ToBytes(d.pdf), d); await run('adminFinalize', KEY, id, bytesToB64(out)); toast('Completed and emailed'); loadDocs(); }
   } catch (err) { toast(err.message); t.disabled = false; }
@@ -2847,14 +2936,18 @@ async function useTpls(ids, edit, extra) {
     for (const x of (extra || [])) parts.push({ name: x.name, bytes: x.bytes, fields: [], upload: true });   // upload: its name is a file name, not a curated template name (T-014)
     // documents that were never set up get their fields placed automatically, each on its own
     if (parts.length > 1 || !edit) await Promise.all(parts.filter(p => !p.fields || !p.fields.length).map(async p => { try { p.fields = await autoDetect(p.bytes); } catch (e) { p.fields = []; } }));
-    const keepInfo = S.info, keepS = S.signers[0]; reset(); S.info = keepInfo; if (keepS && (keepS.name || keepS.email)) S.signers[0] = keepS; renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
+    const keepF = { auto: S.auto, nameAuto: S.nameAuto, notes: S.notes };   // T-099 (4)(6): they go with the customer information
+    const keepInfo = S.info, keepS = S.signers[0], keepA = S.coAuto, keepM = S.ckMat; reset(); S.info = keepInfo; S.coAuto = keepA; S.ckMat = keepM;   // T-091 (7): coAuto says which of these values came from a company profile, so coFill() replaces them with the values of the company of THIS form
+    Object.assign(S, keepF); if (!(CKM.live.get(S.ckMat) || {}).lead) S.ckMat = '';   // court F3: Cook's material belongs to the document it prepared, not to the form opened after it. A lead card has no document of its own: it goes with the customer
+    if (keepS && keepS.role === 'company') S.signers = [mk(0, 'customer')];   // court F4: the representative of a countersignature is never the customer of the next form
+    if (keepS && keepS.role !== 'company' && (keepS.name || keepS.email)) S.signers[0] = keepS; renderSigners(); $('#title').value = ''; $('#company').value = TPL.co; coWarn();
     const m = parts.length > 1 ? await mergePdfs(parts) : await cleanLayers(parts[0].bytes).then(c => ({ bytes: c.bytes, fields: parts[0].fields, index: null, hiddenRemoved: c.removed }));
     S.integrityP = integrityCheck(parts, m);   // compares every page with its original, in the background; Send waits for it
     $('#title').value = parts.map(p => p.name).join(' + ').slice(0, 150);
     view('new'); await loadDoc(m.bytes, (parts.length > 1 ? 'Package - ' : '') + parts.map(p => p.name).join(' + ').slice(0, 80) + '.pdf', m.fields, m.index);
     if (edit) { S.editTpl = ids[0]; $('#saveTplBtn').textContent = 'Save template'; toast(S.fields.length ? 'The fields are in place. Check them, adjust anything if needed, then press Save template — next time it is ready to send.' : 'Place the signature fields (and any text), then press Save template. Next time it is ready to send.'); return; }
     TPL.picked = []; TPL.extra = [];
-    if (!CK.applyP) toast(S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.');   // T-046: no 'send' prompt while Cook is still building
+    const ct = coTyped(); if (!CK.applyP) toast((ct.length ? ct.join(' ') + ' ' : '') + (S.fields.some(f => f.key) ? 'Fill in the customer information, check the document, and send.' : 'Ready. Add the signer and send.'));   // T-046: no 'send' prompt while Cook is still building
     if (!$('#infoP').hidden) $('#infoP').scrollIntoView({ behavior: 'smooth', block: 'center' });
     return true;
   } catch (err) { toast(err.message); return false; }
@@ -3251,10 +3344,41 @@ $('#ckFiles').onchange = async e => {
         const vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
         await pg.render({ canvasContext: cx, viewport: vp }).promise; CK.imgs.push(await toJpeg(c, 1600, true)); } }
     else if (/^image\//.test(f.type)) { CK.total++; if (CK.imgs.length < CK_MAX) { const im = await createImageBitmap(f); CK.imgs.push(await toJpeg(im, 1600, true)); } } }
-  const skipped = CK.total - CK.imgs.length; const rd = $('#ckReading'); if (rd) rd.remove(); ckPreRead();
+  const rd = $('#ckReading'); if (rd) rd.remove(); ckPreRead(); ckThumbs();
+};
+function ckThumbs() { const skipped = (CK.total || 0) - CK.imgs.length;
   $('#ckThumbs').innerHTML = CK.imgs.map(d => `<img src="${d}" style="height:70px;border:1px solid #ddd;border-radius:4px">`).join('') +
     (skipped > 0 ? `<div class="warnbox" style="width:100%;margin-top:6px">⚠️ This upload has ${CK.total} pages. Pages ${CK_MAX + 1}–${CK.total} will <b>not</b> be read as pictures${CK.pdfText ? ' (their typed text is still read)' : ''}. Upload them separately if they hold handwriting.</div>` : '');
-};
+}
+/* T-091 (1): Cook's material (files, videos, typed text, instructions) belongs to the document it prepared. When that document is sent the material
+   leaves the Cook window, so the next contract is never read with the last customer's papers. S.ckMat names the material of the open document; it goes
+   wherever the customer information goes (template change, draft). What was added for another job stays: files are only appended, so the
+   material of one reading is the first n of each list. "Correct & send again" puts the material of that document back into an empty Cook window. */
+const CKM = { live: new Map(), kept: new Map(), fix: null, seq: 0 };
+function ckMatNew() { CK.names = CK.names || []; const t = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  CKM.live.set(t, { seq: ++CKM.seq, imgs: CK.imgs, n: CK.imgs.length, nn: CK.names.length, np: (CK.pdfText || '').length, nt: CK.total || 0, med: MED.list.slice(), text: $('#ckText').value, ins: $('#ckIns').value }); return t; }
+const ckMatSame = (a, b) => !!a && !!b && a.imgs === b.imgs && a.n === b.n && a.np === b.np && a.nt === b.nt && a.text === b.text && a.ins === b.ins && a.med.length === b.med.length && a.med.every((m, i) => m === b.med[i]);
+/** Takes the material t out of the Cook window and returns it; null when there is nothing to take or a later reading (another contract) uses it. */
+function ckMatTake(t) { const m = CKM.live.get(t); if (!m) return null;
+  const last = CKM.live.get(CK.mat); if (last && last.seq > m.seq && ($('#ckGo').disabled || !ckMatSame(m, last))) return null;
+  CKM.live.delete(t); const out = { who: m.who || '', imgs: [], names: [], pdfText: '', total: 0, med: m.med.filter(x => MED.list.includes(x)), text: '', ins: '' };
+  if (CK.imgs === m.imgs) {   // the files were not cleared since
+    out.imgs = CK.imgs.splice(0, m.n); out.names = CK.names.splice(0, m.nn); out.pdfText = CK.pdfText ? CK.pdfText.slice(0, m.np) : ''; CK.pdfText = (CK.pdfText || '').slice(m.np); out.total = m.nt; CK.total = Math.max(0, (CK.total || 0) - m.nt);
+    CKM.live.forEach(o => { if (o.imgs === m.imgs) { o.n = Math.max(0, o.n - m.n); o.nn = Math.max(0, o.nn - m.nn); o.np = Math.max(0, o.np - m.np); o.nt = Math.max(0, o.nt - m.nt); } }); }
+  MED.list = MED.list.filter(x => !m.med.includes(x));
+  [['#ckText', 'text'], ['#ckIns', 'ins']].forEach(([q, k]) => { const v = $(q).value; if (m[k] && v.startsWith(m[k])) { out[k] = m[k]; $(q).value = v.slice(m[k].length).replace(/^\s+/, ''); } });
+  clearTimeout(CK.preT); CK.preP = null; ckThumbs(); medShow(); return out; }
+function ckMatKeep(id, m) { if (!m || !(m.imgs.length || m.names.length || m.med.length || m.text || m.ins)) return; CKM.kept.delete(id); CKM.kept.set(id, m);
+  while (CKM.kept.size > 3) { const [k, o] = CKM.kept.entries().next().value; CKM.kept.delete(k); o.med.forEach(x => { if (x.gem && x.gem.name) run('vidDelete', KEY, x.gem.name).catch(() => { }); }); } }   // in this tab only, the last three
+/** The open document was sent as `id`. */
+function ckMatSent(id) { const f = CKM.fix; CKM.fix = null; const to = custSigner().name || S.info['Full Name'], own = t => { const m = CKM.live.get(t); return !!m && sameName(m.who, to) !== false; };   // court F3: only when it was sent to the customer the material is about
+  const got = own(S.ckMat) ? ckMatTake(S.ckMat) : null; if (got) { ckMatKeep(id, got); return; }
+  if (f) ckMatKeep(own(f.t) ? id : f.id, ckMatTake(f.t)); }
+/** The correction that runs now ('' = none): its document's material comes into an empty Cook window, and leaves it when the correction ends unsent. */
+function ckMatFix(id) { const f = CKM.fix; if ((f ? f.id : '') === id) return;
+  if (f) { CKM.fix = null; ckMatKeep(f.id, ckMatTake(f.t)); }
+  const m = id && CKM.kept.get(id); if (!m || (CK.imgs || []).length || (CK.names || []).length || MED.list.length || $('#ckText').value.trim() || $('#ckIns').value.trim()) return;
+  CK.imgs = m.imgs.slice(); CK.names = m.names.slice(); CK.pdfText = m.pdfText; CK.total = m.total; MED.list = m.med.slice(); $('#ckText').value = m.text; $('#ckIns').value = m.ins; ckThumbs(); medShow(); CKM.fix = { id, t: ckMatNew() }; CKM.live.get(CKM.fix.t).who = m.who || ''; }
 function ckTimer(on, vid) { clearInterval(CK.tm); if (!on) { $('#ckProg').textContent = ''; return; } const t0 = Date.now();
   const say = () => { const s = Math.round((Date.now() - t0) / 1000); $('#ckProg').textContent = (CK.stage || (s < 12 ? 'Reading the original…' : vid && s < 35 ? 'Comparing the video with the contract…' : 'Writing the professional scope…')) + ' ' + s + ' s'; }; say(); CK.tm = setInterval(say, 1000); }
 /** Closer look: full-resolution pictures from the employee's own video at the moments the AI was unsure about (max 4 moments, 16 pictures). */
@@ -3267,17 +3391,23 @@ async function medCloser(rw) {
       for (let i = 0; i < n && out.length < 16; i++) { const t = n === 1 ? a : a + (b - a) * i / (n - 1); try { await medSeek(v, t); const s2 = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * s2); c.height = Math.round(v.videoHeight * s2); cx.drawImage(v, 0, 0, c.width, c.height); out.push({ file: 1, t: Math.round(t * 10) / 10, img: c.toDataURL('image/jpeg', 0.85) }); } catch (e) { } } }
   } catch (e) { } v.removeAttribute('src'); v.load(); return out;
 }
-$('#ckClr').onclick = e => { e.preventDefault(); MED.list.forEach(m => { if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); }); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); };
-$('#ckMed').onclick = e => { const i = e.target.dataset.medx; if (i == null) return; const m = MED.list[+i]; m.cancel = true; if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); MED.list.splice(+i, 1); medShow(); };
+$('#ckClr').onclick = e => { e.preventDefault(); MED.list.forEach(m => { if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); }); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); ckNoWait(); };
+function ckNoWait() { if (CK.waiting && !MED.list.some(m => m.st === 'work' || m.st === 'wait')) { CK.waiting = false; $('#ckProg').textContent = ''; } }   // T-099 (12): the video Cook waited for was taken out
+$('#ckMed').onclick = e => { const i = e.target.dataset.medx; if (i == null) return; const m = MED.list[+i]; m.cancel = true; if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); MED.list.splice(+i, 1); medShow(); ckNoWait(); };
 /** Independent check after the draft is shown: proven problems are fixed in the draft (if the employee has not edited it yet), the rest is shown. */
 function ckCheckRun() {
-  const base = CK.checkBase, t0 = performance.now(), draft = ($('#ckDesc') || {}).value; CK.checkBase = null; CK.checking = true; ckVerifyBox('⏳ Independent check against the video and the contract is running… (you can review meanwhile; sending waits for it)');
-  CK.checkP = run('cookCheck', KEY, base).then(r => { CK.checking = false; if (CK.stages) CK.stages.check = Math.round(performance.now() - t0);
-    const ta = $('#ckDesc'), untouched = ta && ta.value === draft; let applied = 0;
-    if (r.text && untouched) { ta.value = ckDescClean(r.text); if (CK.w) CK.w.text = r.text; applied = r.verify.fixed.length; } else if (r.text) r.verify.open = r.verify.fixed.map(i => ({ severity: 'major', problem: i.problem, fix: i.fix })).concat(r.verify.open), r.verify.fixed = [];
+  const base = CK.checkBase, t0 = performance.now(), draft = ($('#ckDesc') || {}).value; if (CK.kept) base.text = draft; CK.checkBase = null;   // T-091 (5): the check reads the scope with the employee's corrections in it
+  CK.checking = true; ckVerifyBox('⏳ Independent check against the video and the contract is running… (you can review meanwhile; sending waits for it)');
+  const w0 = CK.w, prev = CK.checkP, done = () => { CK.checking = --CK.checkN > 0; }; CK.checkN = (CK.checkN || 0) + 1;   // T-099 (11): the answer belongs to THIS reading; two checks can run (another contract was read meanwhile), sending waits for both
+  const mine = v => { if (CK.w === w0) return true; if (CK.done && CK.done.w === w0) { w0.verify = v; CK.done.last = Object.assign({}, CK.done.last, { verify: v }); draftSoon(); } return false; };
+  const p1 = run('cookCheck', KEY, base).then(r => { done(); if ((CK.applyP || (CK.done && CK.done.w === w0)) && r.text) { r.verify.open = r.verify.fixed.map(i => ({ severity: 'major', problem: i.problem, fix: i.fix })).concat(r.verify.open); r.verify.fixed = []; r.text = null; }   // the documents were prepared meanwhile: nothing is corrected any more, so the finding is listed
+    if (!mine(r.verify)) return r.verify; if (CK.stages) CK.stages.check = Math.round(performance.now() - t0);
+    const ta = $('#ckDesc'), untouched = ta && ta.value === draft && !CK.kept; let applied = 0;   // T-091 (5): kept corrections are never written over; the finding is listed
+    if (r.text && untouched) { ta.value = ckDescClean(r.text); if (CK.rev0) CK.rev0.desc = ta.value; if (CK.w) CK.w.text = r.text; applied = r.verify.fixed.length; } else if (r.text) r.verify.open = r.verify.fixed.map(i => ({ severity: 'major', problem: i.problem, fix: i.fix })).concat(r.verify.open), r.verify.fixed = [];
     if (CK.w) CK.w.verify = r.verify; if (window.__COOKLAST) { __COOKLAST.verify = r.verify; __COOKLAST.text = ta ? ta.value : __COOKLAST.text; __COOKLAST.stages = CK.stages; }
     ckVerifyBox(null, r.verify); if (applied) toast('Independent check done: ' + applied + ' correction' + (applied > 1 ? 's' : '') + ' applied to the scope.'); return r.verify; })
-    .catch(e => { CK.checking = false; const v = { checked: 0, fixed: [], open: [], error: e.message }; if (CK.w) CK.w.verify = v; ckVerifyBox(null, v); return v; });
+    .catch(e => { done(); const v = { checked: 0, fixed: [], open: [], error: e.message }; if (!mine(v)) return v; if (CK.w) CK.w.verify = v; ckVerifyBox(null, v); return v; });
+  CK.checkP = Promise.all([prev, p1]);
 }
 function ckVerifyBox(msg, V) { let b = $('#ckVer'); const host = $('#ckOut'); if (!host) return; if (!b) { b = document.createElement('div'); b.id = 'ckVer'; const d = $('#ckDesc'); (d ? d.parentNode : host).insertBefore(b, d ? d.nextSibling : null); }
   if (msg) { b.innerHTML = `<div class="okbox" style="margin:6px 0">${esc(msg)}</div>`; return; }
@@ -3292,7 +3422,7 @@ async function cookGo(decisions) {
   if (!decisions && busy.length) { CK.waiting = true; $('#ckProg').textContent = 'Waiting for the video analysis to finish — this continues by itself. You can close this window and keep working.'; return; }
   const site = { media: medPayload(), notes: $('#ckIns').value };
   if (!(CK.imgs || []).length && !text.trim()) { toast(site.media.length ? 'Add the contract too (photos, PDF or typed text): the video explains the job, the contract says what was agreed.' : 'Add photos, a PDF or text first.'); return; }
-  const b = $('#ckGo'); b.disabled = true; ckTimer(true, site.media.length);
+  const b = $('#ckGo'), mat = CK.mat = ckMatNew(); b.disabled = true; ckTimer(true, site.media.length);
   try {
     const tl = TPL.list.length ? null : run('tplList', KEY).then(r => { TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; }).catch(() => { });
     const base = { company, docType, text, images: CK.imgs || [], names: CK.names || [], instructions: $('#ckIns').value, site };
@@ -3300,7 +3430,7 @@ async function cookGo(decisions) {
     let r;
     if (!v2) { const full = run('cookRun', KEY, Object.assign({ decisions: decisions || null }, base)); full.catch(() => { });
       // no video: it may be only a lead card / email / ID. That quick check runs WHILE the full Cook already works, so a real contract loses no time.
-      if (!decisions) { let lead = false; try { lead = await cookLeadOnly(text, CK.imgs || []); } catch (e) { } if (lead) { ckTimer(false); b.disabled = false; return; } }
+      if (!decisions) { let lead = false; try { lead = await cookLeadOnly(text, CK.imgs || []); } catch (e) { } if (lead) { S.ckMat = mat; Object.assign(CKM.live.get(mat), { lead: true, who: S.info['Full Name'] || '' }); ckTimer(false); b.disabled = false; return; } }
       r = await full; }
     else {
       // 1. understand the whole project (contract + video + photos + notes) before writing anything
@@ -3318,7 +3448,7 @@ async function cookGo(decisions) {
       const use = {}; [u.use, u.use2, c.use].forEach(o => Object.keys(o || {}).forEach(m => { const a = use[m] = use[m] || { in: 0, out: 0, calls: 0 }; a.in += o[m].in; a.out += o[m].out; a.calls += o[m].calls; }));
       r = { x: u.x, site: u.site, w: c.w, ms: Object.assign({}, u.ms, c.ms), use };
     }
-    if (tl) await tl; CK.models = [...new Set([].concat(Object.keys(r.use || {}), MED.list.map(m => m.gem && m.gem.model + ' (' + m.gem.mode + ' video)'), MED.list.map(m => m.oaiModel && m.oaiModel + ' (transcription)'), r.w && r.w.verify && r.w.verify.engine ? [r.w.verify.engine + ' (independent check)'] : []).filter(Boolean))]; CK.ms = r.ms; CK.site = r.site; CK.x = r.x; CK.dec = decisions || {}; CK.stage = ''; cookShow(r.x, r.w, company, docType);
+    if (tl) await tl; CK.models = [...new Set([].concat(Object.keys(r.use || {}), MED.list.map(m => m.gem && m.gem.model + ' (' + m.gem.mode + ' video)'), MED.list.map(m => m.oaiModel && m.oaiModel + ' (transcription)'), r.w && r.w.verify && r.w.verify.engine ? [r.w.verify.engine + ' (independent check)'] : []).filter(Boolean))]; CK.ms = r.ms; CK.site = r.site; CK.x = r.x; CK.dec = decisions || {}; CK.stage = ''; CK.xMat = mat; const ed = decisions ? ckEdits() : null; cookShow(r.x, r.w, company, docType); if (ed) ckKeep(ed);   // T-091 (5)
     if (v2 && CK.checkBase) ckCheckRun();   // the draft is on screen; the independent check runs now (sending waits for it)
     window.__COOKLAST = { stages: CK.stages || null, engine: v2 ? 'v2' : 'v1', ms: r.ms, use: r.use || null, text: r.w && r.w.text, verify: r.w && r.w.verify, site: r.site && { findings: r.site.findings, conflicts: r.site.conflicts, unclear: r.site.unclear, seen: r.site.seen, ledger: r.site.model && r.site.model.ledger } };   // for the quality benchmark
     if (!$('#cookM').classList.contains('show')) toast('The contract is prepared — open Cook to review it.');
@@ -3496,8 +3626,9 @@ async function pageRows(pn) { const pdf = $('#vNew').__pdf; if (!pdf) return nul
 /** Guy (sample 4): the owner initials the allowances clause of the Home Improvement Contract ("…estimated amounts herein ____"), right under the
  *  schedule of progress payments. Our template has no box there, so Sign Me adds one for the customer — only when nothing is on that blank yet. */
 async function hicInitials(seq) { const gone = () => seq != null && seq !== DOC_SEQ;   // T-061: another document opened while a page was read -> stop, add nothing to it
-  S.fields = S.fields.filter(f => !f.hicIni); let added = 0;
+  let added = 0;
   const pages = (S.parts && S.parts.length ? S.parts.filter(q => isHicPart(q.name) && !q.upload).flatMap(q => Array.from({ length: q.pages }, (_, i) => q.start + i)) : (isHicPart(S.name || '') && CK && CK.info && !CK.done ? [0] : []));   // a PDF uploaded by hand is never changed
+  S.fields = S.fields.filter(f => !f.hicIni || !pages.includes(f.page));   // T-099 (9): only the boxes that are built again here; a reopened one-form contract keeps its box
   for (const pn of pages) { if (pn >= (S.pages || []).length) continue; const P = await pageRows(pn); if (gone()) return null; if (!P) continue; const { W, H, rows } = P;
     for (const r of rows) { const m = r.t.match(/estimated\s+amounts\s+herein/i); if (!m) continue;
       const x0 = r.xs[m.index + m[0].length - 1] + r.fs * 0.6 + 4, x1 = Math.min(W * 0.95, x0 + 90); if (x1 - x0 < 30) continue;
@@ -3521,8 +3652,8 @@ async function noticeFields0(age, seq) { const gone = () => seq != null && seq !
   const senior = ckSenior(age), out = { added: 0, sections: 0, kind: null }; if (senior === null) { S.fields = S.fields.filter(f => !f.notice);   // no age: nothing is guessed, but say whether this notice is one Sign Me can fill (then the send waits for the age)
     for (const q of (S.parts || []).filter(q => !q.upload && /notice\s+of\s+cancell?ation/i.test(q.name))) for (let pn = q.start; pn < q.start + q.pages && pn < (S.pages || []).length; pn++) { const P = await pageRows(pn); if (gone()) return null; if (P) out.sections += P.rows.filter(r => /^\s*DATE\b/.test(r.t) && r.xs[0] < P.W * 0.2).length; }
     return out; }
-  S.fields = S.fields.filter(f => !f.notice);   // court 2026-12-13 #1: rebuilt from the CURRENT age every time (an age corrected later switches 3-day ↔ 5-day)
-  const parts = (S.parts && S.parts.length ? S.parts : [{ name: (TPL.list.find(t => t.id === (CK.done || {}).ids?.[0]) || {}).name || '', start: 0, pages: S.pages.length }]).filter(q => !q.upload && /notice\s+of\s+cancell?ation/i.test(q.name));
+  const parts = (S.parts && S.parts.length ? S.parts : [{ name: (TPL.list.find(t => t.id === (CK.done || {}).ids?.[0]) || {}).name || (CK.done ? S.name : ''), start: 0, pages: S.pages.length }]).filter(q => !q.upload && /notice\s+of\s+cancell?ation/i.test(q.name));
+  if (parts.length) S.fields = S.fields.filter(f => !f.notice);   // court 2026-12-13 #1: rebuilt from the CURRENT age every time (an age corrected later switches 3-day ↔ 5-day). T-099 (9): blanks on a form that cannot be recognised again are kept (a wrong kind is an open point before sending)
   const cust = 0, want = senior ? 5 : 3;
   for (const q of parts) for (let pn = q.start; pn < q.start + q.pages; pn++) {
     if (pn >= (S.pages || []).length) continue; const P = await pageRows(pn); if (gone()) return null; if (!P) continue; const { W, H, rows } = P;
@@ -3652,7 +3783,54 @@ function cookShow(x, w, company, docType) {
       <div id="ckErr"></div>
       <div class="acts" style="margin-top:6px"><button class="btn" id="ckBack">Back</button><button class="btn pri" id="ckUse">Prepare the documents →</button></div>
     </div>`;
-  $('#ckIn').hidden = true; $('#ckOut').hidden = false; $('#ckOut').scrollTop = 0;
+  $('#ckIn').hidden = true; $('#ckOut').hidden = false; $('#ckOut').scrollTop = 0; CK.kept = false; CK.rev0 = ckReview();
+  CK.scopeNew = []; CK.scopeLeft = [];
+}
+/* T-091 (5): "Update the scope with my answers" writes the review again. What the employee corrected before stays. */
+function ckReview() { const v = {}; $$('#ckOut [data-ck]').forEach(i => v[i.dataset.ck] = i.value); const pk = $('#ckPkg');
+  return { v, desc: $('#ckDesc').value, pkg: pk.value, ids: ckIds().join('|'), rep: $('#ckRep') ? $('#ckRep').value : '', est: !!($('#ckEst') && $('#ckEst').checked) }; }
+function ckEdits() { const a = CK.rev0; if (!a || !$('#ckDesc')) return null; const b = ckReview();
+  return { a, b, keys: Object.keys(b.v).filter(k => b.v[k] !== a.v[k]), desc: b.desc !== a.desc, pkg: b.pkg !== a.pkg || b.ids !== a.ids, okd: $$('#ckOut [data-uw].ok').map(w => w.dataset.uw).filter(Boolean) }; }
+function ckKeep(e) {
+  const names = e.keys.slice(), lost = []; let m = { added: [], open: [], left: [] };
+  e.okd.forEach(k => { const w = $$('#ckOut [data-uw]').find(x => x.dataset.uw === k); if (w) w.classList.add('ok'); });
+  if (e.b.rep !== e.a.rep && $('#ckRep')) $('#ckRep').value = e.b.rep; if ($('#ckEst')) $('#ckEst').checked = e.b.est;
+  e.keys.forEach(k => { const i = $$('#ckOut [data-ck]').find(x => x.dataset.ck === k), mine = e.b.v[k]; if (!i) { lost.push(k + ': ' + (mine || '(empty)')); return; }
+    const now = i.value; i.value = mine; const w = i.closest('[data-uw]'); if (w && w.dataset.uw) w.classList.add('ok');
+    if (now !== mine && now !== e.a.v[k]) w.insertAdjacentHTML('beforeend', `<span class="ckNote">You corrected this; the new reading says “${esc(now)}”. <button type="button" class="src" data-use="${esc(k)}" data-v="${esc(now)}">Use “${esc(now)}”</button></span>`); });
+  if (e.desc) { m = scopeMerge(e.a.desc, e.b.desc, $('#ckDesc').value, e.a.shown, e.a.gone); $('#ckDesc').value = m.text; names.push('Scope of work'); CK.kept = true;
+    CK.rev0.shown = $('#ckDesc').value; CK.rev0.gone = m.gone; CK.scopeNew = m.open; CK.scopeLeft = m.left; }
+  if (e.pkg) { const ids = e.b.ids.split('|').filter(Boolean), n = CK.ch.opts.findIndex(o => o.ids.join('|') === e.b.ids); names.push('Documents');
+    if (e.b.pkg !== 'many' && n >= 0) $('#ckPkg').value = String(n); else { $('#ckPkg').value = 'many'; $('#ckList').hidden = false; $$('#ckList [data-tp]').forEach(c => c.checked = ids.includes(c.dataset.tp)); } }
+  if (!names.length) return;
+  const ul = a => a.map(l => `<div class="siteF ask" style="margin-top:4px">${esc(l)}</div>`).join('');
+  $('#ckDesc').insertAdjacentHTML('beforebegin', `<div id="ckKept" class="${m.open.length || m.left.length || lost.length ? 'warnbox' : 'okbox'}" style="margin:6px 0">✏️ <b>Your corrections were kept:</b> ${esc(names.join(', '))}.${lost.length ? '<br>No box for them in the new version: ' + esc(lost.join('; ')) : ''}${m.added.length ? '<br>Added from the new version (check that no work is written twice):' + ul(m.added) : ''}${m.open.length ? '<br><b>Not in your scope:</b> the new version also writes these lines. Copy into the scope below what is right; what is left is asked again before sending.' + ul(m.open) : ''}${m.left.length ? '<br><b>The new version no longer has these lines;</b> yours still has them:' + ul(m.left) : ''}</div>`);
+}
+const scopeKey = l => String(l || '').trim().replace(/^\d+[.)]\s+/, '').replace(/\s+/g, ' ').toLowerCase();
+/** Court F1: the scope the employee corrected (mine) and the new version (now). base = the version the corrections were made on, shown = what the review showed
+ *  then (it can differ from base after an earlier update), gone = lines the employee took out before.
+ *  The employee's text is never changed. New lines go into it only when that is certain: the new version is the old one, line by line in the same order, with lines
+ *  added. In every other case (a line moved, reworded, left out, written twice) nothing is merged. Whatever is not merged comes back in open / left, to be shown. */
+function scopeMerge(base, mine, now, shown, gone) {
+  const L = t => String(t || '').split('\n'), keys = a => a.map(scopeKey).filter(Boolean), num = l => /^\s*(\d+)([.)])\s/.exec(l), uniq = a => a.filter((l, i) => a.findIndex(x => scopeKey(x) === scopeKey(l)) === i);
+  const B = L(base), M = L(mine), N = L(now), kB = keys(B), kM = keys(M), inB = new Set(kB), inM = new Set(kM), inN = new Set(keys(N)), out = new Set(gone || []);
+  keys(L(shown == null ? base : shown)).forEach(k => { if (!inM.has(k)) out.add(k); }); kM.forEach(k => out.delete(k));   // taken out or replaced by the employee; typed again = back
+  const kept = keys(N).filter(k => inB.has(k)), fresh = N.map((l, i) => i).filter(i => scopeKey(N[i]) && !inB.has(scopeKey(N[i])) && !inM.has(scopeKey(N[i])) && !out.has(scopeKey(N[i])));
+  // one level of numbers that count up, else nothing is put between them
+  const plain = a => { let c = 0, sep = '', head = true; for (const l of a) { const d = num(l); if (!d) { if (l.trim()) head = true; continue; } if (sep && d[2] !== sep) return false; sep = d[2]; if (+d[1] === c + 1) c++; else if (d[1] === '1' && head) c = 1; else return false; head = false; } return true; };
+  let sure = fresh.length > 0 && inB.size === kB.length && inM.size === kM.length && kept.join('\n') === kB.join('\n') && new Set(fresh.map(i => scopeKey(N[i]))).size === fresh.length && plain(M) && plain(N) && fresh.every(i => num(N[i])), text = String(mine || ''), added = [];
+  if (sure) { const res = M.slice(), at = k => res.findIndex(l => scopeKey(l) === k), step = (i, d) => { for (i += d; i >= 0 && i < N.length; i += d) if (scopeKey(N[i])) return i; return -1; };
+    for (const i of fresh) { const a = step(i, -1), z = step(i, 1), ka = a < 0 ? '' : scopeKey(N[a]); let nz = z; while (nz >= 0 && !inB.has(scopeKey(N[nz]))) nz = step(nz, 1);
+      let p = ka ? at(ka) : -1; if (p >= 0) p++; else { p = nz >= 0 ? at(scopeKey(N[nz])) : -1; while (p > 0 && !res[p - 1].trim()) p--; }
+      if (p < 0) { sure = false; break; }   // neither neighbour is left in the employee's text
+      res.splice(p, 0, ...(a >= 0 && i > 0 && !N[i - 1].trim() ? ['', N[i]] : [N[i]])); }
+    // court round 2, G1: a new heading is never put between lines (it would take the lines after it), and a new line only goes in under the heading it was written for
+    const head = (a, i) => { while (--i >= 0) if (a[i].trim() && !num(a[i])) return scopeKey(a[i]); return ''; };
+    if (sure && !fresh.every(i => head(N, i) === head(res, at(scopeKey(N[i]))))) sure = false;
+    if (sure) { added = fresh.map(i => N[i].trim()); const heads = new Set(); [N, M].forEach(x => { let h = ''; x.forEach(l => { const d = num(l); if (!d) { if (l.trim()) h = scopeKey(l); } else if (d[1] === '1') heads.add(h); }); }); let c = 0;
+      text = res.map(l => { const d = num(l); if (d) return l.replace(/\d+/, ++c); if (l.trim() && heads.has(scopeKey(l))) c = 0; return l; }).join('\n'); } }
+  const has = new Set(keys(L(text)));
+  return { text, added, gone: [...out], open: uniq(N.filter(l => { const k = scopeKey(l); return k && !has.has(k) && !out.has(k); }).map(l => l.trim())), left: uniq(B.filter(l => { const k = scopeKey(l); return k && has.has(k) && !inN.has(k); }).map(l => l.trim())) };
 }
 /* job site: what the video, photos and notes added, what needs the employee's decision, and where every line comes from (internal only) */
 function srcChips(src) {
@@ -3732,16 +3910,22 @@ $('#ckOut').addEventListener('click', async e => {
   $$('#ckOut .ckReq').forEach(l => l.classList.toggle('need', !$('#ckRev').checked));
   if (errs.length) { $('#ckErr').innerHTML = errs.map(t => '• ' + esc(t)).join('<br>'); if (open.length) open[0].closest('[data-uw]').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const info = {}; $$('#ckOut [data-ck]').forEach(i => { if (i.value.trim()) info[i.dataset.ck] = i.value.trim(); }); info['Project Description'] = $('#ckDesc').value.trim(); CK.info = info;
+  const known = custKnown(), other = !custSame(info), was = other ? S.info['Full Name'] || custSigner().name || '' : ''; if (other) custFresh();   // court F4: before the snapshot below, so a prepare that fails does not bring the first customer back
   // T-022: from here the documents are rebuilt (up to 7 rounds for the ADF split, then signer cleanup and line fitting); Send waits for this to finish
   let applyDone; CK.applyP = new Promise(r => applyDone = r);
   // T-057: the values this prepare overwrites are put back if it fails. T-059: also everything the prepare DERIVES from them — First/Last Name (splitName), calculated amounts (calcMoney, S.auto), the first signer's name/email — so a failed prepare leaves S exactly as before
   const all0 = Object.assign({}, S.info), auto0 = Object.assign({}, S.auto || {}), nameAuto0 = Object.assign({}, S.nameAuto || {}), sg0 = S.signers[0] ? { name: S.signers[0].name || '', email: S.signers[0].email || '' } : null;
-  const undo = () => { const I = S.info, ch = new Set(Object.keys(I).concat(Object.keys(all0)).filter(k => I[k] !== all0[k]));   // only the keys this prepare changed: other field values (company details, template defaults) are never touched
+  const undo = () => { const I = S.info, ch = new Set(Object.keys(I).concat(Object.keys(all0)).filter(k => I[k] !== all0[k] && !CO_KEYS.includes(k)));   // T-091 (7): the company boxes stay those of the company chosen now
+      // only the keys this prepare changed: other field values (company details, template defaults) are never touched
     ch.forEach(k => { if (k in all0) I[k] = all0[k]; else delete I[k]; });
     S.auto = Object.assign({}, auto0); S.nameAuto = Object.assign({}, nameAuto0); if (sg0 && S.signers[0]) { S.signers[0].name = sg0.name; S.signers[0].email = sg0.email; }
     (S.fields || []).forEach(f => { if (f.key && ch.has(f.key)) { let v = I[f.key] || ''; if (f.cur) v = v.replace(/^(-?)\$\s*/, '$1'); f.value = v; } }); };
   try {
   const company = CK.company; $('#cookM').classList.remove('show');
+  Object.keys(S.auto || {}).forEach(k => { if (S.auto[k]) { delete S.info[k]; delete S.auto[k]; } });   // calculated values are calculated again
+  $$('#ckOut [data-ck]').map(i => i.dataset.ck).concat([1, 2, 3, 4].flatMap(n => ['Amount', 'Work', 'Date'].map(w => 'Payment ' + n + ' ' + w)), FIN_KEYS).forEach(k => { if (!CK_FIELDS.includes(k) && k !== 'Owner Age' && !(k in info)) { delete S.info[k]; if (S.auto) delete S.auto[k]; } });   // court F4: price, payments, dates and financing are those of this review only; an earlier contract of the same customer leaves none behind
+  if (!known) Object.keys(S.info).forEach(k => { if (!CO_KEYS.includes(k) && !(k in info)) delete S.info[k]; });   // amounts or an age without a person: the contract gets only what this review shows (put back when the prepare fails)
+  if (S.bytes && !S.ckFail && !(CK.done && info['Full Name'] && info['Full Name'] === all0['Full Name'])) msgFresh();   // T-091 (2): prepared over another document; the same customer's contract prepared again keeps the edited message
   TPL.co = company; if (!(await useTpls(ids))) throw new Error('the documents did not open'); Object.assign(S.info, info); fillInfo(info);
   // the scope must land in a contract description box; when it is too long for the contract's box, the company's ADF carries it
   let note = '';
@@ -3784,7 +3968,10 @@ $('#ckOut').addEventListener('click', async e => {
     if (rm) { S.signers.forEach((sg, j) => sg.color = COLORS[j % COLORS.length]); S.active = 0; renderSigners(); renderFields(); note = (note ? note + ' ' : '') + 'One homeowner signs: the empty additional-customer signer was removed.'; } }
   // T-054: the open document keeps the Cook reading that PREPARED it. A later Cook (opened, not prepared) replaces CK.x / CK.w / CK.ch / CK.scopeOpen / __COOKLAST, but never this snapshot
   CK.done = { ids, note, x: CK.x || null, w: CK.w || null, ch: CK.ch || null, scopeOpen: CK.scopeOpen || [], last: window.__COOKLAST || null, models: CK.models || [] };   // T-058: the sent record names the models of THIS document's Cook
-  CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
+  if (other) note = (note ? note + ' ' : '') + 'Another customer: started clean' + (was ? ', nothing of ' + was + ' was kept' : '') + '.';
+  if (CKM.live.has(CK.xMat)) CKM.live.get(CK.xMat).who = S.info['Full Name'] || '';   // court F3
+  { const have = new Set($('#ckDesc').value.split('\n').map(scopeKey)), left = l => !have.has(scopeKey(l)); CK.done.scopeNew = (CK.scopeNew || []).filter(left); CK.done.scopeLeft = (CK.scopeLeft || []).filter(l => !left(l)); }   // court F1: open points before sending
+  S.ckMat = CK.xMat || ''; CK.info = null; S.extraStages = CK.extraStages || []; CK.extraStages = null; try { const ins = await inspectFields(true); if (ins.fixed.length) note = (note ? note + ' ' : '') + ins.fixed.length + ' value(s) were moved onto their printed lines automatically.'; if (ins.skipped) note = (note ? note + ' ' : '') + ins.skipped + ' value(s) could not be inspected — check them.'; } catch (e) { } try { LEARN.snap(); } catch (e) { }   // T-046: a learning-snapshot error is not a failed package. The employee's own corrections are measured from this prepared state
   toast(CK.sendWait ? (note ? note + ' ' : '') + 'The documents are ready — sending now.' : (note || 'Done. Check every page, then send.'));   // T-046: no stale 'send' prompt while a Send waits
   } catch (err) { S.ckFail = String((err && err.message) || err || 'unknown error'); CK.done = null; CK.info = null; try { undo(); setTimeout(() => { try { undo(); renderSigners(); renderInfo(); renderFields(); } catch (e) { } }, 0); renderSigners(); renderInfo(); renderFields(); } catch (e) { } toast(ckFailMsg('sent')); }   // T-059: S.info as it was before the prepare (incl. derived First/Last Name and calculated amounts), S.auto / S.nameAuto / first signer back; again after a queued splitName runs   // T-057: a prepare that fails AFTER filling S.info takes its values (Owner Age, Signed On Paper, …) back out, so a document opened next (#file, no reset) never reads them   // T-055: a failed prepare leaves no Owner Age / Signed-on-paper behind for a document opened later. T-046: a stopped rebuild is marked, never sent / downloaded / saved
   finally { CK.applyP = null; applyDone(); }
@@ -3793,6 +3980,7 @@ $('#ckOut').addEventListener('click', async e => {
 
 /* ---------- the email message writes itself (no AI call: fixed wording per document type, filled with this job's details) ---------- */
 const MSG = { dirty: false, sdirty: false, t: 0 };
+function msgFresh() { MSG.dirty = MSG.sdirty = false; S.signers.forEach(x => { x.smsText = ''; }); }   // the next autoMsg() writes the text of the document that is open then
 const DOCT = [
   [/change\s*order/i, 'Change Order', 'for Your Review', 'We\'ve prepared a Change Order{for}. Please review the changes and sign when you\'re ready.'],
   [/cancel/i, 'Cancellation Agreement', 'for Your Signature', 'Here is the Cancellation Agreement we discussed{for}. Please review the terms and sign when you\'re ready.'],
@@ -3844,6 +4032,7 @@ function autoMsg() {
   $('#msgWarn').textContent = w; $('#msgWarn').hidden = !w;
 }
 const schedMsg = () => { clearTimeout(MSG.t); MSG.t = setTimeout(autoMsg, 250); };
+['#msg', '#subj', '#seq', '#vfy'].forEach(q => $(q).addEventListener('input', () => draftSoon()));   // T-091: they are part of the draft
 $('#msg').addEventListener('input', () => { MSG.dirty = true; });
 $('#subj').addEventListener('input', () => { MSG.sdirty = true; $('#subjShow').textContent = $('#subj').value || '—'; });
 $('#company').addEventListener('change', schedMsg); $('#title').addEventListener('input', schedMsg);
@@ -3859,6 +4048,8 @@ $('#aiGo').onclick = async () => {
     const a = await run('aiAssist', KEY, t, { company: $('#company').value, title: $('#title').value, keys });
     if ((typeof CK !== 'undefined' && CK.applyP) || S.bytes !== mine) throw new Error('The documents changed while the AI was working (Cook is preparing them, or another document was opened). Nothing was filled — press Do it again when they are ready.');   // T-049
     const c = a.customer || {}, put = {}; for (const k in c) if (c[k] && String(c[k]).trim()) put[k] = String(c[k]).trim();
+    const was = S.info['Full Name'] || custSigner().name || '';
+    if (was && put['Full Name'] && was.trim() !== put['Full Name'] && sameName(was, put['Full Name']) !== true) { if (confirm('This document is for ' + was + '. The text names ' + put['Full Name'] + '.\n\nOK = correct the name on this document (everything else stays).\nCancel = another customer: nothing is filled in.')) { const sg = custSigner(); if (sg.name === was) sg.name = put['Full Name']; } else throw new Error('Nothing was filled in: the open document is for another customer. Open a new form for ' + put['Full Name'] + ' first.'); }   // court F4, round 2 T2: asked whenever the name is not certainly the same
     const n = fillInfo(put); const done = [];
     if (n) done.push(`filled ${n} customer detail${n === 1 ? '' : 's'}`);
     if (a.description && a.description.trim()) { const d = a.description.trim(); S.info['Project Description'] = d; syncKey('Project Description');
@@ -3988,7 +4179,7 @@ $('#tAdd').onclick = async () => {
 };
 $('#tList').addEventListener('click', async e => {
   const t = e.target;
-  if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Link copied'); } catch (x) { toast(t.dataset.copy); } }
+  if (t.dataset.copy) await copyLink(t.dataset.copy);   // T-081/CASE-064 F1/F2: no full link as toast text
   if (t.dataset.login) { const un = (prompt('Username (e.g. mary@goresh)', t.dataset.user || '') || '').trim(); if (!un) return; const pw = prompt('Password (at least 8 characters)'); if (!pw) return;
     try { await run('adminSetLogin', KEY, t.dataset.login, un, pw); toast('Sign-in saved: ' + un.toLowerCase()); loadTeam(); } catch (err) { toast(err.message); } }
   if (t.dataset.rm) { if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Tap again'; return; } await run('adminRemoveSender', KEY, t.dataset.rm).catch(err => toast(err.message)); loadTeam(); }
@@ -4010,11 +4201,11 @@ function showLogin(note) {
   </form><div class="lgfoot">Prestige Remodeling · Target Home Remodeling · Goresh Group</div>`;
   document.body.append(d);
   const go = async () => { const b = $('#lgGo'); b.disabled = true;
-    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { sessionStorage.setItem('signme_k', r.key); sessionStorage.removeItem('signme_boot'); sessionStorage.setItem('sm_act_new', '1'); } catch (x) { } location.reload(); }
+    try { const r = await run('login', $('#lgU').value, $('#lgP').value); try { sessionStorage.setItem('signme_k', r.key); sessionStorage.removeItem('signme_boot'); sessionStorage.removeItem('signme_fix'); sessionStorage.setItem('sm_act_new', '1'); } catch (x) { } location.reload(); }
     catch (e) { toast(e.message); b.disabled = false; } };
   $('#lgGo').onclick = go; $('#lgP').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); $('#lgU').focus();
 }
-function signOut() { try { ACT.bye(); DC.clear(); } catch (x) { } try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); } catch (x) { } location.href = location.pathname; }
+function signOut() { try { ACT.bye(); DC.clear(); } catch (x) { } try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); sessionStorage.removeItem('signme_fix'); } catch (x) { } location.href = location.pathname; }
 async function changePw() {
   const o = prompt('Current password'); if (o == null) return;
   const n = prompt('New password (at least 8 characters)'); if (!n) return;
@@ -4046,7 +4237,7 @@ else {
     setTimeout(async () => { try { const coNow = $('#company').value, ids = [...new Set(Object.values(TPL.pkgs || {}).flat().flatMap(p => p.ids || []).concat((TPL.list || []).slice().sort((x, y) => (y.company === coNow) - (x.company === coNow)).map(t => t.id)))];   // packages first, then every template (current company first): every first open is instant
       for (const id of ids) { const cm = await PDFC.get('map', 'm:' + id), meta = TPL.list.find(t => t.id === id); if (cm && meta && cm.u === meta.u && await PDFC.get('pdf', cm.fileId)) continue; await getTpl(id).catch(() => { }); } } catch (e) { } }, 4000); })
 
-  .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
+  .catch(e => { if (/authorized/i.test(e.message)) { try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); sessionStorage.removeItem('signme_fix'); } catch (x) { } showLogin('Please sign in again.'); } else blocked(e.message); });
 }
 }
 /* ---------- one-click install on the computer ---------- */
