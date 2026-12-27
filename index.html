@@ -2138,8 +2138,8 @@ $('#sendBtn').onclick = async () => {
   if (S.cs && (keepS.length !== 1 || fin.fields.some(f => !['sig', 'ini', 'date', 'name'].includes(f.type) || f.img || String(f.value || '').trim()))) { toast('A countersignature has one signer, the company representative, and only company signature, initials, name and date boxes. Remove anything else.'); return; }
   if (S.cs) { const cu = (S.cs.customers || []).map(c => String(c.email || '').trim().toLowerCase()).filter(Boolean), dup = keepS.map(i => S.signers[i]).find(s => cu.includes(String(s.email || '').trim().toLowerCase()));
     if (dup) { toast(dup.name + ' already signed as the customer. A countersignature goes to the company representative only.'); return; } }
-  const remap = new Map(keepS.map((o, n) => [o, n]));
-  fin.fields = fin.fields.filter(f => f.type === 'image' ? !!f.value : f.img || f.type === 'oval' || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim())).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
+  const remap = new Map(keepS.map((o, n) => [o, n])), closed = new Set(closedBoxes().map(x => x.id));   // T-107: these stay blank on the paper, nobody can type into them
+  fin.fields = fin.fields.filter(f => !(closed.has(f.id) && isTxt(f) && !String(f.value || '').trim())).filter(f => f.type === 'image' ? !!f.value : f.img || f.type === 'oval' || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim())).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
   // schedule rows the salesperson did not use stay empty (row 1 is required); a stage's date is printed only when the original gives one
   const payUsed = n => S.fields.some(g => new RegExp('^Payment ' + n + ' (Amount|Work|Date)$').test(g.key || '') && String(g.value || '').trim()), optKey = k => { const m = /^Payment (\d) (Amount|Work|Date)$/.exec(k || ''); return !!m && (m[2] === 'Date' || (m[1] !== '1' && !payUsed(m[1]))); };
   const missing = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !optKey(f.key) && !String(f.value || '').trim()).map(f => f.key);
@@ -2433,7 +2433,7 @@ async function sendCheck(co, keepS, fin) {
     vo.filter(i => i && i.severity === 'major').forEach(i => info.push('Scope check: ' + i.problem));
   }
   if (info.length) warn.push(...info);
-  if (!S.cs) warn.push(...coTyped(), ...signerDiffers());   // T-091 (7), PR #64
+  if (!S.cs) warn.push(...coTyped(), ...signerDiffers(), ...closedMsg());   // T-091 (7), PR #64
   // T-003: inspect the rendered pages; safe baseline fixes are applied and reported, the rest is listed
   // at send time the inspection only REPORTS (the document being sent is already prepared; nothing moves behind the employee's back)
   try { const ins = await inspectFields(false);
@@ -3553,6 +3553,31 @@ function adfPlace(chunks) {
 }
 /** T-094: the contract itself for the CHECKS before sending: also the forms named "Full Contract ...". What Sign Me fills in by itself still goes by isHicPart. */
 const isContractPart = n => isHicPart(n) || (/\bfull\s+contract\b/i.test(n || '') && !/change\s*order/i.test(n || ''));
+/** T-107: an empty text box used to be an open box of the customer on the signing page: they could write an amount, a date or work into the contract, and it was sealed with it.
+ *  Contract-type forms: every empty text box goes out closed (not sent as a field, so it stays blank on the paper). Every other form: only our own money, payment, date and
+ *  scope boxes. Forms the customer or tenant fills in (applications, authorizations, bank details, questionnaires) stay as they were: there the tags can sit on their own figures.
+ *  Signature, initials, name, date and tick boxes are never closed, and neither are boxes of the company side. */
+const CONTRACT_WORD = /home\s*improvement|\bHIC\b|\bfull\s+contract\b|change\s*order|additional\s*description/i, CO_WORD = /\bCO\b(?!\s*-?\s*(?:applicant|owner|signer|borrower|tenant)|-)/;   // CO in capitals: "Custom CO+completion+waiver", "HIC + CO"
+const CUSTOMER_WORD = /\bapplica(?:tion|nt)|questionnaire|authoriz|auto\s*-?\s*pay|\bbank/i, OTHER_WORD = /waiver|release|certificate|completion|cancell?ation|arbitration|acknowledg|\blease\b|addendum|cover\s*sheet/i;
+/** What a name says about the form: 'contract', 'customer' (the customer or tenant fills it in), 'other', or '' (nothing, e.g. "scan 0042"). The word that comes first decides: "Card authorization - Home Improvement Contract deposit" is an authorization. */
+function formKind(n) {
+  const at = r => { const m = r.exec(n || ''); return m ? m.index : Infinity; }, c = Math.min(at(CONTRACT_WORD), at(CO_WORD)), u = at(CUSTOMER_WORD);
+  return c < Infinity || u < Infinity ? (u < c ? 'customer' : 'contract') : OTHER_WORD.test(n || '') ? 'other' : '';
+}
+const OUR_BOX = /^(?:Contract Date|Start Date|Completion Date|Contract Amount|Down Payment|Change Order Amount|Revised Contract Amount|Payments Received|Balance Due|Project Description|Rent Amount|Security Deposit|Lease Start|Lease End|Finance Charge|Finance Company|Amount Financed|Finance Months|APR|Monthly Payment|Payment \d (?:Amount|Work|Date))$/;
+/** The empty text boxes of the customer side: { id, kind, closed }. The form's own name decides; the title only when that name says nothing (an uploaded file, also after "Add document"). */
+function emptyBoxes() {
+  if (S.cs) return [];
+  const co = coIdx(), title = $('#title').value, P = S.parts || [];
+  return S.fields.filter(f => isTxt(f) && !String(f.value || '').trim() && !co.includes(f.signer)).map(f => { const q = P.length ? P.find(q => f.page >= q.start && f.page < q.start + q.pages) : { name: S.name, upload: true };
+    const kind = formKind(q && q.name) || (!q || q.upload ? formKind(title) : ''); return { id: f.id, kind, closed: kind === 'contract' || (kind !== 'customer' && OUR_BOX.test(f.key || '')) }; });
+}
+const closedBoxes = () => emptyBoxes().filter(x => x.closed);
+function closedMsg() {
+  const a = emptyBoxes(), c = a.filter(x => x.closed), n = c.length, o = a.length - n;
+  return [...(n ? [`${n} empty ${n > 1 ? 'boxes stay' : 'box stays'} blank on the ${c.every(x => x.kind === 'contract') ? 'contract' : 'document'}; the customer cannot fill ${n > 1 ? 'them' : 'it'}.`] : []),
+    ...(o ? [`${o} empty ${o > 1 ? 'boxes are' : 'box is'} open to the customer: what they type is printed in the document.`] : [])];
+}
 const isHicPart = n => /home\s*improvement|\bHIC\b/i.test(n || '') && !/change\s*order/i.test(n || '');
 /** Court 2026-12-13 #1: a later scope edit (or reopening a draft) keeps Cook's split into forms. Each section's lines are dealt back onto the
  *  same forms in the same amounts; only the last form of a section takes the difference. If the sections changed, the plain layout is used
