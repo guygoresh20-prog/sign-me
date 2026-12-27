@@ -3352,23 +3352,26 @@ function medJump(file, t) {
 const CK_MAX = 30;
 $('#ckCam').onchange = $('#ckVid').onchange = e => $('#ckFiles').onchange(e);   // phone camera: same path as chosen files
 $('#ckFiles').onchange = async e => {
-  CK.imgs = CK.imgs || []; CK.names = CK.names || []; CK.pdfText = CK.pdfText || ''; CK.total = CK.total || 0; const files = [...e.target.files]; e.target.value = '';
+  CK.imgs = CK.imgs || []; CK.names = CK.names || []; CK.pdfText = CK.pdfText || ''; CK.total = CK.total || 0; CK.skip = CK.skip || []; const files = [...e.target.files]; e.target.value = '';
   files.filter(f => /^(video|audio)\//.test(f.type) || /\.(mov|mp4|m4v|webm|3gp|m4a|mp3|wav|aac)$/i.test(f.name)).forEach(medAdd);
   const docs = files.filter(f => !(/^(video|audio)\//.test(f.type) || /\.(mov|mp4|m4v|webm|3gp|m4a|mp3|wav|aac)$/i.test(f.name))); if (!docs.length) return;
   $('#ckThumbs').insertAdjacentHTML('beforeend', '<span class="muted" id="ckReading">Reading the files…</span>');
   for (const f of docs) { CK.names.push(f.name);
     if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) { if (window.__pdfjsReady) await window.__pdfjsReady; const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
-      for (let i = 1; i <= pdf.numPages; i++) { CK.total++; const pg = await pdf.getPage(i);
-        try { const tc = await pg.getTextContent(), t = tc.items.map(x => x.str).join(' ').replace(/\s+/g, ' ').trim(); if (t.length > 40) CK.pdfText += `\n[${f.name} page ${i}]\n` + t; } catch (er) { }
-        if (CK.imgs.length >= CK_MAX) continue;
+      for (let i = 1; i <= pdf.numPages; i++) { CK.total++; const pg = await pdf.getPage(i); let typed = false;
+        try { const tc = await pg.getTextContent(), t = tc.items.map(x => x.str).join(' ').replace(/\s+/g, ' ').trim(); if (t.length > 40) { CK.pdfText += `\n[${f.name} page ${i}]\n` + t; typed = true; } } catch (er) { }
+        if (CK.imgs.length >= CK_MAX) { CK.skip.push({ i: CK.total - 1, label: f.name + ' page ' + i, txt: typed }); continue; }   // T-098: each page not read as a picture is named; txt = its typed text is read
         const vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
         await pg.render({ canvasContext: cx, viewport: vp }).promise; CK.imgs.push(await toJpeg(c, 1600, true)); } }
-    else if (/^image\//.test(f.type)) { CK.total++; if (CK.imgs.length < CK_MAX) { const im = await createImageBitmap(f); CK.imgs.push(await toJpeg(im, 1600, true)); } } }
+    else if (/^image\//.test(f.type)) { CK.total++; if (CK.imgs.length < CK_MAX) { const im = await createImageBitmap(f); CK.imgs.push(await toJpeg(im, 1600, true)); } else CK.skip.push({ i: CK.total - 1, label: f.name }); } }
   const rd = $('#ckReading'); if (rd) rd.remove(); ckPreRead(); ckThumbs();
 };
-function ckThumbs() { const skipped = (CK.total || 0) - CK.imgs.length;
+/* T-098: Cook reads at most CK_MAX pictures (pages and photos together, over every upload of this Cook). The warning names each page or photo that is
+   not read as a picture, by file and page, and gives a step that works: the old text numbered pages across uploads and advised uploading them separately,
+   which reads nothing more in the same Cook because the limit counts every upload. */
+function ckThumbs() { const sk = CK.skip || [], n = sk.length, tx = sk.filter(s => s.txt).length, shown = sk.slice(0, 12).map(s => esc(s.label)).join(', ') + (n > 12 ? ` and ${n - 12} more` : '');
   $('#ckThumbs').innerHTML = CK.imgs.map(d => `<img src="${d}" style="height:70px;border:1px solid #ddd;border-radius:4px">`).join('') +
-    (skipped > 0 ? `<div class="warnbox" style="width:100%;margin-top:6px">⚠️ This upload has ${CK.total} pages. Pages ${CK_MAX + 1}–${CK.total} will <b>not</b> be read as pictures${CK.pdfText ? ' (their typed text is still read)' : ''}. Upload them separately if they hold handwriting.</div>` : '');
+    (n > 0 ? `<div class="warnbox" id="ckSkip" style="width:100%;margin-top:6px">⚠️ Cook reads at most ${CK_MAX} pages or photos as pictures, and these files have ${CK.total}. <b>Not read as pictures (${n}):</b> ${shown}. Handwriting on them will be missed${tx === n ? '; their typed text is still read' : tx ? `; typed text is still read on ${tx} of them` : ''}. To have them read, press Clear all files and upload only the pages that matter (${CK_MAX} at most).</div>` : '');
 }
 /* T-091 (1): Cook's material (files, videos, typed text, instructions) belongs to the document it prepared. When that document is sent the material
    leaves the Cook window, so the next contract is never read with the last customer's papers. S.ckMat names the material of the open document; it goes
@@ -3381,9 +3384,9 @@ const ckMatSame = (a, b) => !!a && !!b && a.imgs === b.imgs && a.n === b.n && a.
 /** Takes the material t out of the Cook window and returns it; null when there is nothing to take or a later reading (another contract) uses it. */
 function ckMatTake(t) { const m = CKM.live.get(t); if (!m) return null;
   const last = CKM.live.get(CK.mat); if (last && last.seq > m.seq && ($('#ckGo').disabled || !ckMatSame(m, last))) return null;
-  CKM.live.delete(t); const out = { who: m.who || '', imgs: [], names: [], pdfText: '', total: 0, med: m.med.filter(x => MED.list.includes(x)), text: '', ins: '' };
+  CKM.live.delete(t); const out = { who: m.who || '', imgs: [], names: [], pdfText: '', total: 0, skip: [], med: m.med.filter(x => MED.list.includes(x)), text: '', ins: '' };
   if (CK.imgs === m.imgs) {   // the files were not cleared since
-    out.imgs = CK.imgs.splice(0, m.n); out.names = CK.names.splice(0, m.nn); out.pdfText = CK.pdfText ? CK.pdfText.slice(0, m.np) : ''; CK.pdfText = (CK.pdfText || '').slice(m.np); out.total = m.nt; CK.total = Math.max(0, (CK.total || 0) - m.nt);
+    out.imgs = CK.imgs.splice(0, m.n); out.names = CK.names.splice(0, m.nn); out.pdfText = CK.pdfText ? CK.pdfText.slice(0, m.np) : ''; CK.pdfText = (CK.pdfText || '').slice(m.np); out.total = m.nt; CK.total = Math.max(0, (CK.total || 0) - m.nt); out.skip = (CK.skip || []).filter(s => s.i < m.nt); CK.skip = (CK.skip || []).filter(s => s.i >= m.nt).map(s => ({ ...s, i: s.i - m.nt }));
     CKM.live.forEach(o => { if (o.imgs === m.imgs) { o.n = Math.max(0, o.n - m.n); o.nn = Math.max(0, o.nn - m.nn); o.np = Math.max(0, o.np - m.np); o.nt = Math.max(0, o.nt - m.nt); } }); }
   MED.list = MED.list.filter(x => !m.med.includes(x));
   [['#ckText', 'text'], ['#ckIns', 'ins']].forEach(([q, k]) => { const v = $(q).value; if (m[k] && v.startsWith(m[k])) { out[k] = m[k]; $(q).value = v.slice(m[k].length).replace(/^\s+/, ''); } });
@@ -3398,7 +3401,7 @@ function ckMatSent(id) { const f = CKM.fix; CKM.fix = null; const to = custSigne
 function ckMatFix(id) { const f = CKM.fix; if ((f ? f.id : '') === id) return;
   if (f) { CKM.fix = null; ckMatKeep(f.id, ckMatTake(f.t)); }
   const m = id && CKM.kept.get(id); if (!m || (CK.imgs || []).length || (CK.names || []).length || MED.list.length || $('#ckText').value.trim() || $('#ckIns').value.trim()) return;
-  CK.imgs = m.imgs.slice(); CK.names = m.names.slice(); CK.pdfText = m.pdfText; CK.total = m.total; MED.list = m.med.slice(); $('#ckText').value = m.text; $('#ckIns').value = m.ins; ckThumbs(); medShow(); CKM.fix = { id, t: ckMatNew() }; CKM.live.get(CKM.fix.t).who = m.who || ''; }
+  CK.imgs = m.imgs.slice(); CK.names = m.names.slice(); CK.pdfText = m.pdfText; CK.total = m.total; CK.skip = (m.skip || []).map(s => ({ ...s })); MED.list = m.med.slice(); $('#ckText').value = m.text; $('#ckIns').value = m.ins; ckThumbs(); medShow(); CKM.fix = { id, t: ckMatNew() }; CKM.live.get(CKM.fix.t).who = m.who || ''; }
 function ckTimer(on, vid) { clearInterval(CK.tm); if (!on) { $('#ckProg').textContent = ''; return; } const t0 = Date.now();
   const say = () => { const s = Math.round((Date.now() - t0) / 1000); $('#ckProg').textContent = (CK.stage || (s < 12 ? 'Reading the original…' : vid && s < 35 ? 'Comparing the video with the contract…' : 'Writing the professional scope…')) + ' ' + s + ' s'; }; say(); CK.tm = setInterval(say, 1000); }
 /** Closer look: full-resolution pictures from the employee's own video at the moments the AI was unsure about (max 4 moments, 16 pictures). */
@@ -3411,7 +3414,7 @@ async function medCloser(rw) {
       for (let i = 0; i < n && out.length < 16; i++) { const t = n === 1 ? a : a + (b - a) * i / (n - 1); try { await medSeek(v, t); const s2 = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * s2); c.height = Math.round(v.videoHeight * s2); cx.drawImage(v, 0, 0, c.width, c.height); out.push({ file: 1, t: Math.round(t * 10) / 10, img: c.toDataURL('image/jpeg', 0.85) }); } catch (e) { } } }
   } catch (e) { } v.removeAttribute('src'); v.load(); return out;
 }
-$('#ckClr').onclick = e => { e.preventDefault(); MED.list.forEach(m => { if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); }); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); ckNoWait(); };
+$('#ckClr').onclick = e => { e.preventDefault(); MED.list.forEach(m => { if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); }); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; CK.skip = []; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); ckNoWait(); };
 function ckNoWait() { if (CK.waiting && !MED.list.some(m => m.st === 'work' || m.st === 'wait')) { CK.waiting = false; $('#ckProg').textContent = ''; } }   // T-099 (12): the video Cook waited for was taken out
 $('#ckMed').onclick = e => { const i = e.target.dataset.medx; if (i == null) return; const m = MED.list[+i]; m.cancel = true; if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); MED.list.splice(+i, 1); medShow(); ckNoWait(); };
 /** Independent check after the draft is shown: proven problems are fixed in the draft (if the employee has not edited it yet), the rest is shown. */
