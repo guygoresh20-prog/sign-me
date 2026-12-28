@@ -482,7 +482,10 @@ const GS = (() => {
     }
     for (const x of extra) {   // continuation pages, same font size, full page width
       let p = doc.addPage([612, 792]), y = 736;
-      const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(clean(title || 'Document') + ' - continued from page ' + (x.f.page + 1), { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
+      const tail = ' - continued from page ' + (x.f.page + 1), t0 = clean(title || 'Document'); let tt = t0;   // T-110 (c): a long title is shortened, never printed past the margin
+      while (tt.length > 1 && hb.widthOfTextAtSize(tt + (tt === t0 ? '' : '...') + tail, 11) > 500) tt = tt.slice(0, -1);
+      const ht = tt + (tt === t0 ? '' : '...') + tail;
+      const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(ht, { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
       head();
       const raw = x.over.reduce((acc, l, i) => i === 0 ? l.replace('\u0000', '') : acc + (l.startsWith('\u0000') ? ' ' + l.slice(1) : '\n' + l), '');
       const lines = wrapAll(raw, x.size, 500, measurePdf(hv)), lh = x.size * (+x.f.sp > 0 ? +x.f.sp : 1.28);

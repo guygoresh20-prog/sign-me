@@ -862,7 +862,10 @@ const GS = (() => {
     }
     for (const x of extra) {   // continuation pages, same font size, full page width
       let p = doc.addPage([612, 792]), y = 736;
-      const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(clean(title || 'Document') + ' - continued from page ' + (x.f.page + 1), { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
+      const tail = ' - continued from page ' + (x.f.page + 1), t0 = clean(title || 'Document'); let tt = t0;   // T-110 (c): a long title is shortened, never printed past the margin
+      while (tt.length > 1 && hb.widthOfTextAtSize(tt + (tt === t0 ? '' : '...') + tail, 11) > 500) tt = tt.slice(0, -1);
+      const ht = tt + (tt === t0 ? '' : '...') + tail;
+      const head = () => { p.drawRectangle({ x: 56, y: 758, width: 500, height: 2, color: rgb(.059, .545, .553) }); p.drawText(ht, { x: 56, y: 740, size: 11, font: hb, color: ink }); y = 712; };
       head();
       const raw = x.over.reduce((acc, l, i) => i === 0 ? l.replace('\u0000', '') : acc + (l.startsWith('\u0000') ? ' ' + l.slice(1) : '\n' + l), '');
       const lines = wrapAll(raw, x.size, 500, measurePdf(hv)), lh = x.size * (+x.f.sp > 0 ? +x.f.sp : 1.28);
@@ -1993,7 +1996,8 @@ function splitName() { const full = String(S.info['Full Name'] || '').trim().rep
   for (const [k, v] of [['First Name', first], ['Last Name', last]]) if (S.fields.some(f => f.key === k) && (!String(S.info[k] || '').trim() || S.info[k] === S.nameAuto[k])) { S.info[k] = v; S.nameAuto[k] = v; syncKey(k); } }   // a name the employee typed is never overwritten
 function fillInfo(o, why) {
   let n = 0; for (const k in o) { const v = String(o[k] || '').trim(); if (!v) continue; S.info[k] = v; syncKey(k); n++;
-    const sk = { 'Full Name': 'name', 'Email': 'email' }[k]; if (sk && S.signers[0] && !S.signers[0][sk]) S.signers[0][sk] = v; }
+    const sk = { 'Full Name': 'name', 'Email': 'email' }[k]; if (sk && S.signers[0] && !S.signers[0][sk]) S.signers[0][sk] = v;
+    if (k === 'Additional Signer') { const a = S.signers.find((x, i) => i > 0 && x.role === 'additional'); if (a && !String(a.name || '').trim()) a.name = v; } }   // T-110 (b): the additional owner read by Cook goes in the additional customer's name, like Full Name for the first signer; a typed name is never replaced
   splitName();
   renderSigners(); renderInfo(); calcMoney(); renderFields(); return n;
 }
@@ -3603,9 +3607,14 @@ function adfToInfo() {
 }
 /** Splits a scope into titled sections: a heading is a short line in capitals or ending with ":" (not a numbered item). */
 function scopeSections(t) {
-  const isH = l => { const x = l.trim(); if (/:$/.test(x) && /^(includes?|including|excludes?|exclusions?|notes?|customer|owner|materials?|options?|provided|by|to|scope)\b|\bprovide\b/i.test(x)) return false; return !!x && x.length <= 60 && x.split(/\s+/).length <= 7 && !/^(\d+\s*[.)]|[-•*])/.test(x) && !/^\d/.test(x) && (/:$/.test(x) || (x.replace(/[^A-Za-z]/g, '').length >= 3 && x === x.toUpperCase())); };
-  const out = []; let cur = null;
-  String(t || '').split('\n').forEach(l => { if (isH(l)) { cur = { title: l.trim().replace(/:$/, ''), lines: [] }; out.push(cur); } else { if (!cur) { cur = { title: '', lines: [] }; out.push(cur); } cur.lines.push(l); } });
+  // T-110 (a): a heading in capitals may be long (up to 14 words / 100 characters) when it is not a sentence (no closing ".") and a numbered or
+  // bulleted line follows it: a long title used to stay a work line, so two sections went on one Additional Description Form.
+  const caps = x => x.replace(/[^A-Za-z]/g, '').length >= 3 && x === x.toUpperCase(), item = x => /^(\d+\s*[.)]|[-•*])/.test(x);
+  const isH = (l, nx) => { const x = l.trim(); if (/:$/.test(x) && /^(includes?|including|excludes?|exclusions?|notes?|customer|owner|materials?|options?|provided|by|to|scope)\b|\bprovide\b/i.test(x)) return false; if (!x || item(x) || /^\d/.test(x)) return false;
+    const w = x.split(/\s+/).length; if (x.length <= 60 && w <= 7) return /:$/.test(x) || caps(x);
+    return x.length <= 100 && w <= 14 && caps(x) && !/\.$/.test(x) && item(String(nx || '').trim()); };
+  const out = []; let cur = null, all = String(t || '').split('\n');
+  all.forEach((l, i) => { if (isH(l, all.slice(i + 1).find(z => z.trim()))) { cur = { title: l.trim().replace(/:$/, ''), lines: [] }; out.push(cur); } else { if (!cur) { cur = { title: '', lines: [] }; out.push(cur); } cur.lines.push(l); } });
   const res = out.map(c => ({ title: c.title, lines: c.lines.join('\n').trim().split('\n') })).filter(c => c.title || c.lines.some(l => l.trim()));
   if (res.length > 1 && !res[0].title) { res[1].lines = res[0].lines.concat(res[1].lines); res.shift(); }   // a general line before the first heading travels with the first section
   return res;
