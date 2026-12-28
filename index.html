@@ -99,7 +99,7 @@ body:not(.hasdoc) #bar{display:none}   /* the editing tools appear once a docume
 .shh{display:flex;align-items:center;gap:8px;padding:8px 2px;position:sticky;top:0;background:var(--card);z-index:1}.shh b{flex:1;font-size:17px;overflow-wrap:anywhere}
 .shh .btn{min-width:44px;min-height:44px;padding:0}
 .shi{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;border:0;border-top:1px solid var(--line);background:transparent;padding:6px 4px;font-size:16px;text-align:left;cursor:pointer;color:var(--ink)}
-.shi:first-child{border-top:0}.shi.ro{cursor:default}.shi .ic{width:28px;text-align:center;font-size:19px;flex:none}.shi small{display:block;color:var(--mute);font-size:12.5px}.shi.on{color:var(--acc);font-weight:600}.shi.danger{color:#b42318}.shi[disabled]{opacity:.4}
+.shi:first-child{border-top:0}.shi.ro{cursor:default}.shi .ic{width:28px;text-align:center;font-size:19px;flex:none}.shi small{display:block;color:var(--mute);font-size:12.5px}.shi span:last-child{min-width:0;overflow-wrap:anywhere}.shi.on{color:var(--acc);font-weight:600}.shi.danger{color:#b42318}.shi[disabled]{opacity:.4}
 .shs{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:14px 4px 2px}
 .shi .dot{width:12px;height:12px}
 @media (max-width:900px){
@@ -1341,7 +1341,7 @@ function coChoice(i) {
 }
 function renderSigners() {
   const coI = typeof coIdx === 'function' ? coIdx() : [], pre = coI.length && S.co && S.co.mode !== 'esign';
-  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — ${S.co.mode === 'rep' ? 'signed by the company before it goes out' : 'left blank'}</div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
+  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — <span data-coline>${coLine()}</span></div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
     <input class="inp" data-i="${i}" data-k="name" placeholder="${s.role === 'company' ? esc(($('#company').value || 'Company') + ' representative – full name') : 'Full name'}" value="${esc(s.name)}" aria-label="Signer ${i + 1} name">
     <input class="inp em" data-i="${i}" data-k="email" type="email" placeholder="Email" value="${esc(s.email)}" aria-label="Signer ${i + 1} email">
     <select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}><option value="">Role…</option>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>
@@ -1800,14 +1800,14 @@ function renderFields() {
       if (f._over) { d.classList.add('over'); warn = ' · does not fit'; }
       else if (f._small) { d.classList.add('small'); warn = ' · printed at ' + f._small + ' pt — too small to read'; }   // CASE-001: never silently tiny
       else if (f._below) warn = ' · ' + f._below + ' pt — below the 10-pt target';
-      const tip = f.key ? f.key : f.type === 'para' ? 'Paste or type the text' : 'Signer fills in, or type to fill now';
+      const tip = f.key ? f.key : f.type === 'para' ? 'Paste or type the text' : staysBlank(f) ? 'Stays blank, or type to fill now' : 'Signer fills in, or type to fill now';   // T-112
       body = (f.value ? t.html : `<div class="ph empty">${esc(tip)}</div>`) + `<div class="sh" data-edit style="background:transparent"></div>`;
     } else if (coSide(f) && S.co && S.co.mode !== 'esign') { const r = coRep();
       body = S.co.mode === 'rep' && r ? (f.type === 'sig' || f.type === 'ini' ? ((f.type === 'sig' ? r.sig : r.ini) ? `<img src="${f.type === 'sig' ? r.sig : r.ini}" style="max-width:100%;max-height:100%;object-fit:contain;display:block;margin:auto">` : '<div class="ph">No saved initials</div>') : `<div class="ph val" style="text-align:left">${esc(f.type === 'date' ? today() : r.name)}</div>`) : '<div class="ph">Blank — on paper</div>';
       d.classList.add('cofield');
     } else if (f.type === 'image') { body = f.value ? `<img data-pic src="${esc(f.value)}" alt="Picture" title="Click to change the picture" style="object-position:center">` : '<div class="ph" data-pic style="cursor:pointer;justify-content:center">🖼 Click to add a picture</div>'; d.classList.add('picf'); }
     else if (f.type === 'oval') { body = '<div class="ph"></div>'; d.classList.add('ovalf'); }   // Guy 2026-12-15 (Jethro): printed on the document before sending
-    else if (f.type === 'chk') body = `<div class="ph" data-tick title="Click to tick now, or leave empty for the signer" style="cursor:pointer;font-weight:700;justify-content:center;border:1.5px solid #333;background:#fff">${f.value === 'X' ? '✓' : ''}</div>`;
+    else if (f.type === 'chk') body = `<div class="ph" data-tick title="${staysBlank(f) ? 'Click to tick now. Left empty, it stays empty' : 'Click to tick now, or leave empty for the signer'}" style="cursor:pointer;font-weight:700;justify-content:center;border:1.5px solid #333;background:#fff">${f.value === 'X' ? '✓' : ''}</div>`;
     else body = `<div class="ph">${f.type === 'sig' ? 'Signature' : f.type === 'ini' ? 'Initials' : f.type === 'name' ? 'Name (auto)' : f.auto ? 'Last day to cancel (auto)' : 'Date (auto)'}</div>`;
     const lbl = isTxt(f) && f.key ? f.key : LABEL[f.type];
     if (f.review) d.classList.add('rev'); if (S.sel === f.id) d.classList.add('sel');
@@ -1817,6 +1817,7 @@ function renderFields() {
     if (S.sel === f.id && isTxt(f)) editBox(f, d, pg);
   }
   const sd = S.sel != null && document.querySelector(`#vNew .f[data-id="${S.sel}"]`); if (sd) tabPlace(sd);
+  $$('#slist [data-coline]').forEach(e => { e.textContent = coLine(); });   // T-111 (d): follows the boxes as they are placed and removed
   if (typeof draftSoon === 'function') draftSoon();
   if (typeof histSnap === 'function') histSnap();
 }
@@ -1878,7 +1879,7 @@ function dupField(f, where) {
 }
 /** Text editing box + small settings bar for the selected text field. */
 function editBox(f, d, pg) {
-  const ta = document.createElement(f.type === 'para' ? 'textarea' : 'input'); ta.value = f.value || ''; ta.placeholder = f.type === 'para' ? 'Paste or type the full text here' : 'Type to fill now, or leave empty for the signer';
+  const ta = document.createElement(f.type === 'para' ? 'textarea' : 'input'); ta.value = f.value || ''; ta.placeholder = f.type === 'para' ? 'Paste or type the full text here' : staysBlank(f) ? 'Type to fill now. Left empty, it stays blank' : 'Type to fill now, or leave empty for the signer';   // T-112
   ta.setAttribute('aria-label', 'Text'); ta.style.fontSize = (Math.min(f.fs || 11, 12) * 100 / pg.w).toFixed(3) + 'cqw'; d.append(ta);
   const bar = document.createElement('div'); bar.className = 'fx';
   Object.assign(bar.style, { left: (f.x * 100) + '%', top: ((f.y + f.h) * 100) + '%', marginTop: '8px' });
@@ -2143,7 +2144,8 @@ $('#sendBtn').onclick = async () => {
   if (S.cs) { const cu = (S.cs.customers || []).map(c => String(c.email || '').trim().toLowerCase()).filter(Boolean), dup = keepS.map(i => S.signers[i]).find(s => cu.includes(String(s.email || '').trim().toLowerCase()));
     if (dup) { toast(dup.name + ' already signed as the customer. A countersignature goes to the company representative only.'); return; } }
   const remap = new Map(keepS.map((o, n) => [o, n])), closed = new Set(closedBoxes().map(x => x.id));   // T-107: these stay blank on the paper, nobody can type into them
-  fin.fields = fin.fields.filter(f => !(closed.has(f.id) && isTxt(f) && !String(f.value || '').trim())).filter(f => f.type === 'image' ? !!f.value : f.img || f.type === 'oval' || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim())).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
+  // a signer without a link (the company signs now, is left blank, or has no signature box): what the employee filled in is printed, text and ticks (T-114), as in the preview; the rest is not sent
+  fin.fields = fin.fields.filter(f => !(closed.has(f.id) && isTxt(f) && !String(f.value || '').trim())).filter(f => f.type === 'image' ? !!f.value : f.img || f.type === 'oval' || remap.has(f.signer) || (isTxt(f) && String(f.value || '').trim()) || (f.type === 'chk' && f.value === 'X')).map(f => ({ ...f, signer: remap.has(f.signer) ? remap.get(f.signer) : 0 }));
   // schedule rows the salesperson did not use stay empty (row 1 is required); a stage's date is printed only when the original gives one
   const payUsed = n => S.fields.some(g => new RegExp('^Payment ' + n + ' (Amount|Work|Date)$').test(g.key || '') && String(g.value || '').trim()), optKey = k => { const m = /^Payment (\d) (Amount|Work|Date)$/.exec(k || ''); return !!m && (m[2] === 'Date' || (m[1] !== '1' && !payUsed(m[1]))); };
   const missing = S.fields.filter(f => isTxt(f) && f.key && !CO_KEYS.includes(f.key) && !optKey(f.key) && !String(f.value || '').trim()).map(f => f.key);
@@ -2468,11 +2470,11 @@ async function sendCheck(co, keepS, fin) {
   // Guy 2026-12-13: Sign Me is the company's compliance officer — it never stops a Production member from working. Every open point is shown
   // plainly and needs one answer; 'send as it is' is always available and is recorded with the document (CK.sendDecisions).
   const GOPT = [['', 'Choose…'], ['contract', 'Keep the contract wording'], ['edited', 'I changed the scope myself'], ['ai', 'Not an issue — the AI misread it']];
-  const coMode = S.co && coIdx().length ? (S.co.mode === 'rep' && fin.rep ? 'Signed now with ' + esc(fin.rep.name) + "'s saved signature" : S.co.mode === 'blank' ? 'Left blank' : 'The representative signs by email') : '—';
+  const cs0 = coState(), coMode = cs0 === '' ? '—' : cs0 === 'none' ? noCoBox() : cs0 === 'rep' ? 'Signed now with ' + esc(coRep().name) + "'s saved signature" : cs0 === 'esign' ? 'The representative signs by email' : 'Left blank';
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
     row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
     (!S.cs && FIX ? row('Corrects', `<b>${esc(FIX.id)}</b> (${esc(FIX.signers.map(x => x.name).filter(Boolean).join(', '))}): it is voided when this document is sent`) : '') +
-    row('Documents', docs.map(esc).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
+    row('Documents', [...new Set(docs)].map(n => { const c = docs.filter(x => x === n).length; return esc(n) + (c > 1 ? ` <span class="muted" style="white-space:nowrap">× ${c}</span>` : ''); }).join('<br>')) + (prop ? row('Property', esc(prop)) : '') + (money.length ? row('Amounts', money.map(([k, v]) => esc(k) + ': <b>' + esc(v) + '</b>').join('<br>')) : '') +
     row('Company side', coMode) + row('Subject', esc($('#subj').value || '(automatic)')) +
     (warn.length ? `<div class="warnbox" style="margin-top:8px">⚠️ ${warn.map(esc).join('<br>')}</div>` : '') +
     (gate.length ? `<div class="warnbox" style="margin-top:8px" id="chkGate"><b>Open points — one decision each (any answer is fine; the AI can be wrong):</b>${gate.map((g, i) => `<div style="margin-top:8px">${esc(g.k)}<select class="inp" data-gate="${i}" style="margin-top:4px;width:100%">${((o => o.some(x => x[0] && x[0] !== 'fill') ? o : o.concat([['ok', 'I checked — send as it is (recorded)']]))(g.opts || GOPT)).map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`).join('')}</div>` : '');
@@ -2499,6 +2501,14 @@ function coDefault(force) {
   const r = coReps()[0]; S.co = { company: c, mode: r ? 'rep' : 'esign', repId: r ? r.id : '' };
 }
 const coRep = () => S.co && S.co.mode === 'rep' ? coReps().find(r => r.id === S.co.repId) : null;
+/** T-111 (d): what this package does on the company side, whatever is chosen there: '' no company signer · 'none' no signature or initials box for the company · 'rep' signed now · 'esign' by email · 'blank'.
+ *  One answer for the signer row and for Check before sending. */
+function coState() {
+  const ci = coIdx(), b = S.fields.filter(f => ci.includes(f.signer) && (f.type === 'sig' || f.type === 'ini')), r = coRep();
+  return !S.co || !ci.length ? '' : !b.length ? 'none' : S.co.mode === 'esign' ? 'esign' : r && b.some(f => f.type === 'sig' || r.ini) ? 'rep' : 'blank';
+}
+const noCoBox = () => 'No company signature box on ' + ((S.parts || []).length > 1 ? 'these forms' : 'this form');
+const coLine = () => ({ none: noCoBox().replace('No', 'no'), rep: 'signed by the company before it goes out' })[coState()] || 'left blank';
 const today = () => new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
 /** Company details go into company-side boxes (never into customer boxes); a value typed by hand is kept. */
 const coVals = p => { const r = coRep(); return { 'Company Name': p.legalName, 'Company Representative': r ? r.name : '', 'Representative Title': r ? r.title : '', 'Company License': p.license, 'Company Address': p.address, 'Company Phone': p.phone, 'Company Email': p.email }; };
@@ -2800,7 +2810,7 @@ async function getTpl(id) {
   return { ...t, bytes };
 }
 /* templates */
-let TPL = { list: [], folders: {}, pkgs: {}, co: '', picked: [], extra: [], thumbs: {}, thumbCo: '', open: new Set() };
+let TPL = { list: [], folders: {}, pkgs: {}, co: '', picked: [], extra: [], thumbs: {}, thumbCo: '', thumbRun: new Set(), open: new Set() };
 const coSel = () => TPL.co || $('#company').value || COS[0];
 async function loadTpls() {
   const pickCo = () => { TPL.co = TPL.co && COS.includes(TPL.co) ? TPL.co : (COS.includes($('#company').value) ? $('#company').value : COS[0]); };
@@ -2832,10 +2842,14 @@ function renderTpls() {
   loadThumbs();
 }
 async function loadThumbs() {
-  const co = TPL.co; if (TPL.thumbCo === co) return; TPL.thumbCo = co;
-  try { Object.assign(TPL.thumbs, await run('tplThumbs', KEY, co)); } catch (e) { }
-  const miss = TPL.list.filter(t => t.company === co && !TPL.thumbs[t.id]);
-  for (const t of miss) { try { const d = await getTpl(t.id), th = await thumbOf(d.bytes); TPL.thumbs[t.id] = th; run('tplUpdate', KEY, t.id, { thumb: th }).catch(() => { }); } catch (e) { TPL.thumbs[t.id] = ''; } }
+  // T-111 (a): the pictures of a company are fetched once; a template that came later (Save as template, a colleague's) gets only its own picture
+  const co = TPL.co, miss = () => TPL.list.filter(t => t.company === co && TPL.thumbs[t.id] === undefined);
+  if (TPL.thumbRun.has(co) || (TPL.thumbCo === co && !miss().length)) return; TPL.thumbRun.add(co);
+  try {
+    if (TPL.thumbCo !== co) { TPL.thumbCo = co; TPL.list.forEach(t => { if (t.company === co && TPL.thumbs[t.id] === '') delete TPL.thumbs[t.id]; });   // a failed one is tried again
+      try { Object.assign(TPL.thumbs, await run('tplThumbs', KEY, co)); } catch (e) { } }
+    for (let t; (t = miss()[0]);) { try { const d = await getTpl(t.id), th = await thumbOf(d.bytes); TPL.thumbs[t.id] = th; run('tplUpdate', KEY, t.id, { thumb: th }).catch(() => { }); } catch (e) { TPL.thumbs[t.id] = ''; } }
+  } finally { TPL.thumbRun.delete(co); }
   if (TPL.co === co) paintThumbs();
 }
 function paintThumbs() { $$('#tBody .card').forEach(c => { const th = TPL.thumbs[c.dataset.card], el = c.querySelector('.th'); if (th) { el.style.backgroundImage = `url('${th}')`; el.textContent = ''; } else if (th === '') el.textContent = 'No preview'; }); }
@@ -3572,9 +3586,17 @@ const OUR_BOX = /^(?:Contract Date|Start Date|Completion Date|Contract Amount|Do
 /** The empty text boxes of the customer side: { id, kind, closed }. The form's own name decides; the title only when that name says nothing (an uploaded file, also after "Add document"). */
 function emptyBoxes() {
   if (S.cs) return [];
-  const co = coIdx(), title = $('#title').value, P = S.parts || [];
-  return S.fields.filter(f => isTxt(f) && !String(f.value || '').trim() && !co.includes(f.signer)).map(f => { const q = P.length ? P.find(q => f.page >= q.start && f.page < q.start + q.pages) : { name: S.name, upload: true };
-    const kind = formKind(q && q.name) || (!q || q.upload ? formKind(title) : ''); return { id: f.id, kind, closed: kind === 'contract' || (kind !== 'customer' && OUR_BOX.test(f.key || '')) }; });
+  const co = coIdx(); return S.fields.filter(f => isTxt(f) && !String(f.value || '').trim() && !co.includes(f.signer)).map(f => ({ id: f.id, ...boxFate(f) }));
+}
+/** What becomes of a text box of the customer side when it is empty at Send. One decision for what is sent, for Check before sending and for the hint in the box. */
+function boxFate(f) {
+  const title = $('#title').value, P = S.parts || [], q = P.length ? P.find(q => f.page >= q.start && f.page < q.start + q.pages) : { name: S.name, upload: true };
+  const kind = formKind(q && q.name) || (!q || q.upload ? formKind(title) : ''); return { kind, closed: kind === 'contract' || (kind !== 'customer' && OUR_BOX.test(f.key || '')) };
+}
+/** T-112: nobody can fill this box after sending, so its hint must not promise a signer. Customer side: the closed text boxes (tick boxes stay open). Company side signed now or left blank: the representative gets no link. */
+function staysBlank(f) {
+  if (S.cs) return false;
+  return coIdx().includes(f.signer) ? !!S.co && S.co.mode !== 'esign' : isTxt(f) && boxFate(f).closed;
 }
 const closedBoxes = () => emptyBoxes().filter(x => x.closed);
 function closedMsg() {
@@ -4112,6 +4134,7 @@ const schedMsg = () => { clearTimeout(MSG.t); MSG.t = setTimeout(autoMsg, 250); 
 $('#msg').addEventListener('input', () => { MSG.dirty = true; });
 $('#subj').addEventListener('input', () => { MSG.sdirty = true; $('#subjShow').textContent = $('#subj').value || '—'; });
 $('#company').addEventListener('change', schedMsg); $('#title').addEventListener('input', schedMsg);
+$('#title').addEventListener('input', () => { if (!S.bytes) return; clearTimeout(renderInfo._t); renderInfo._t = setTimeout(renderFields, 150); });   // T-112: the title of an uploaded file can decide whether an empty box stays blank; its hint follows
 document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#infoF')) schedMsg(); });
 
 $('#aiBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now. Everything else works without it.'); return; } $('#aiOut').hidden = true; $('#aiM').classList.add('show'); $('#aiT').focus(); };
