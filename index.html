@@ -3902,12 +3902,14 @@ const scopeKey = l => String(l || '').trim().replace(/^\d+[.)]\s+/, '').replace(
  *  The employee's text is never changed. New lines go into it only when that is certain: the new version is the old one, line by line in the same order, with lines
  *  added. In every other case (a line moved, reworded, left out, written twice) nothing is merged. Whatever is not merged comes back in open / left, to be shown. */
 function scopeMerge(base, mine, now, shown, gone) {
-  const L = t => String(t || '').split('\n'), keys = a => a.map(scopeKey).filter(Boolean), num = l => /^\s*(\d+)([.)])\s/.exec(l), uniq = a => a.filter((l, i) => a.findIndex(x => scopeKey(x) === scopeKey(l)) === i);
+  // T-105: a heading written with a number ('4. NOT INCLUDED:') is a heading, not a work line: it ends with ':', or it is a known heading word
+  const numHead = l => { const x = String(l).trim().replace(/^\d+[.)]\s+/, ''); return x !== String(l).trim() && (/:$/.test(x) || /^(not included|excluded|exclusions?|excludes|no incluido|לא כלול|included|includes|notes?)\s*[:.]?$/i.test(x)); };
+  const L = t => String(t || '').split('\n'), keys = a => a.map(scopeKey).filter(Boolean), num = l => numHead(l) ? null : /^\s*(\d+)([.)])\s/.exec(l), uniq = a => a.filter((l, i) => a.findIndex(x => scopeKey(x) === scopeKey(l)) === i);
   const B = L(base), M = L(mine), N = L(now), kB = keys(B), kM = keys(M), inB = new Set(kB), inM = new Set(kM), inN = new Set(keys(N)), out = new Set(gone || []);
   keys(L(shown == null ? base : shown)).forEach(k => { if (!inM.has(k)) out.add(k); }); kM.forEach(k => out.delete(k));   // taken out or replaced by the employee; typed again = back
   const kept = keys(N).filter(k => inB.has(k)), fresh = N.map((l, i) => i).filter(i => scopeKey(N[i]) && !inB.has(scopeKey(N[i])) && !inM.has(scopeKey(N[i])) && !out.has(scopeKey(N[i])));
   // one level of numbers that count up, else nothing is put between them
-  const plain = a => { let c = 0, sep = '', head = true; for (const l of a) { const d = num(l); if (!d) { if (l.trim()) head = true; continue; } if (sep && d[2] !== sep) return false; sep = d[2]; if (+d[1] === c + 1) c++; else if (d[1] === '1' && head) c = 1; else return false; head = false; } return true; };
+  const plain = a => { let c = 0, sep = '', head = true; for (const l of a) { const d = num(l); if (!d) { const head0 = head; if (l.trim()) head = true; const h = numHead(l) && /^\s*(\d+)/.exec(l); if (h) { if (+h[1] === c + 1) c++; else if (h[1] === '1' && head0) c = 1; } continue; } if (sep && d[2] !== sep) return false; sep = d[2]; if (+d[1] === c + 1) c++; else if (d[1] === '1' && head) c = 1; else return false; head = false; } return true; };
   let sure = fresh.length > 0 && inB.size === kB.length && inM.size === kM.length && kept.join('\n') === kB.join('\n') && new Set(fresh.map(i => scopeKey(N[i]))).size === fresh.length && plain(M) && plain(N) && fresh.every(i => num(N[i])), text = String(mine || ''), added = [];
   if (sure) { const res = M.slice(), at = k => res.findIndex(l => scopeKey(l) === k), step = (i, d) => { for (i += d; i >= 0 && i < N.length; i += d) if (scopeKey(N[i])) return i; return -1; };
     for (const i of fresh) { const a = step(i, -1), z = step(i, 1), ka = a < 0 ? '' : scopeKey(N[a]); let nz = z; while (nz >= 0 && !inB.has(scopeKey(N[nz]))) nz = step(nz, 1);
@@ -3915,10 +3917,10 @@ function scopeMerge(base, mine, now, shown, gone) {
       if (p < 0) { sure = false; break; }   // neither neighbour is left in the employee's text
       res.splice(p, 0, ...(a >= 0 && i > 0 && !N[i - 1].trim() ? ['', N[i]] : [N[i]])); }
     // court round 2, G1: a new heading is never put between lines (it would take the lines after it), and a new line only goes in under the heading it was written for
-    const head = (a, i) => { while (--i >= 0) if (a[i].trim() && !num(a[i])) return scopeKey(a[i]); return ''; };
+    const head = (a, i) => { let r = ''; while (--i >= 0) if (a[i].trim() && !num(a[i])) { r += '|' + scopeKey(a[i]); if (!numHead(a[i])) return r; } return r; };   // CASE-081 #2: up to the first heading without a number
     if (sure && !fresh.every(i => head(N, i) === head(res, at(scopeKey(N[i]))))) sure = false;
-    if (sure) { added = fresh.map(i => N[i].trim()); const heads = new Set(); [N, M].forEach(x => { let h = ''; x.forEach(l => { const d = num(l); if (!d) { if (l.trim()) h = scopeKey(l); } else if (d[1] === '1') heads.add(h); }); }); let c = 0;
-      text = res.map(l => { const d = num(l); if (d) return l.replace(/\d+/, ++c); if (l.trim() && heads.has(scopeKey(l))) c = 0; return l; }).join('\n'); } }
+    if (sure) { added = fresh.map(i => N[i].trim()); const heads = new Set(); [N, M].forEach(x => { let h = ''; x.forEach(l => { const d = /^\s*(\d+)[.)]\s/.exec(l); if (d && d[1] === '1') heads.add(h); if (!num(l) && l.trim()) h = scopeKey(l); }); });   let c = 0;   // CASE-081 #1: a section may start with a numbered heading
+      text = res.map(l => { const d = num(l); if (d) return l.replace(/\d+/, ++c); if (numHead(l)) l = l.replace(/\d+/, ++c); if (l.trim() && heads.has(scopeKey(l))) c = 0; return l; }).join('\n'); } }
   const has = new Set(keys(L(text)));
   return { text, added, gone: [...out], open: uniq(N.filter(l => { const k = scopeKey(l); return k && !has.has(k) && !out.has(k); }).map(l => l.trim())), left: uniq(B.filter(l => { const k = scopeKey(l); return k && has.has(k) && !inN.has(k); }).map(l => l.trim())) };
 }
