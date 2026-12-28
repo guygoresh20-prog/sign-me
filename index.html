@@ -3623,7 +3623,7 @@ function adfResync(text) {
 function adfToInfo() {
   const out = []; adfFirsts().forEach(f => { const L = String(f.value || '').split('\n'); const h0 = L[0].trim().replace(/\s*\(continued\)$/, '');
     if (f.adfTitle && h0 === f.adfTitle) L.shift();
-    else if (!f.adfCont && h0) { const t = scopeSections(h0)[0]; if (t && t.title && !t.lines.some(l => l.trim())) { f.adfTitle = t.title; L.shift(); } }   // court r2 #3: a retyped title replaces the old one
+    else if (!f.adfCont && h0) { const t = scopeSections(h0 + '\n' + (L.slice(1).find(l => l.trim()) || ''))[0]; if (t && t.title && t.title === h0.replace(/:$/, '')) { f.adfTitle = t.title; L.shift(); } }   // court r2 #3: a retyped title replaces the old one; T-113 (CASE-077 N1): judged with the next line, as scopeSections does, so a long capitals title counts too
     const body = L.filter(l => l.trim()); f.adfN = body.length; if (f.adfTitle && !f.adfCont) out.push((out.length ? '\n' : '') + f.adfTitle); out.push(...body); });
   S.info['Project Description'] = out.join('\n');
 }
