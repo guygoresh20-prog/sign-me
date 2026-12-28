@@ -308,9 +308,9 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
 <main id="vTeam" hidden>
   <div class="panel">
     <h3>Add a team member</h3>
-    <p class="muted" style="margin:0 0 12px;font-size:14px">Each person gets a personal link. Clients only see the company name and the company email. Status updates go to the team member's own email, and each person only sees their own documents. Remove them here to cut access.</p>
+    <p class="muted" style="margin:0 0 12px;font-size:14px">Each person gets a personal link. Clients only see the company name and the company email. Status updates go to the team member's own email. Everyone on the team sees every sent document and can act on it for the sender; each action is recorded with who did it. Remove them here to cut access.</p>
     <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)"><input class="inp" id="tName" placeholder="Name"><input class="inp" id="tEmail" type="email" placeholder="name@company.com"></div>
-    <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto"><input class="inp" id="tUser" placeholder="Username, e.g. mary@goresh" autocapitalize="none"><input class="inp" id="tPass" placeholder="Password (8+ characters)"><button class="btn pri" id="tAdd">Add</button></div>
+    <div class="srow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto"><input class="inp" id="tUser" placeholder="Username, e.g. name@goresh" autocapitalize="none"><input class="inp" id="tPass" placeholder="Password (8+ characters)"><button class="btn pri" id="tAdd">Add</button></div>
   </div>
   <div class="panel"><h3>Team</h3><div id="tList"></div></div>
   <div class="panel"><h3>Company profile and signatures</h3><p class="muted" style="margin:0 0 8px;font-size:14px">Filled into the company side of every document of that company: company name, license, address, and the representative's printed name, signature and initials.</p><div class="co" id="cpCo" style="margin-bottom:10px"></div><div id="cpBody"></div></div>
@@ -2359,7 +2359,7 @@ function cslbScheduleWarn(schedule, price, down) {
 async function sendCheck(co, keepS, fin) {
   const ci = COINFO[co] || {}, reply = ci.email || '';
   CK.sendDecisions = [];   // T-099 (1): the decisions of an earlier document are never recorded with this one (a document without open points has none)
-  if (!reply) { toast('No client email is set for ' + co + '. Add it in Team → Company profile.'); return Promise.resolve(false); }
+  if (!reply) { toast('No client email is set for ' + co + '. ' + (OWNER ? 'Add it in Team → Company profile.' : 'Ask the owner to add it in Team → Company profile.')); return Promise.resolve(false); }
   const docs = (S.parts && S.parts.length ? S.parts.map(p => p.name) : [$('#title').value.trim() || S.name]);
   const money = ['Contract Amount', 'Down Payment', 'Change Order Amount', 'Revised Contract Amount', 'Payments Received', 'Balance Due', 'Rent Amount', 'Security Deposit'].filter(k => String(S.info[k] || '').trim()).map(k => [k, S.info[k]]);
   const row = (k, v) => `<div style="display:grid;grid-template-columns:150px 1fr;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)"><b>${esc(k)}</b><div>${v}</div></div>`;
@@ -2605,7 +2605,7 @@ function repRow(r) {
   const img = (d, w) => d ? `<img src="${d}" style="height:${w}px;max-width:200px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px">` : '<span class="muted" style="font-size:13px">none</span>';
   return `<div class="panel" data-rep="${esc(r.id)}" style="margin:0 0 8px;padding:12px">
     <div class="info"><label class="fl">${r.id ? 'Full name' : 'New representative — full name'}<input class="inp" data-rf="name" value="${esc(r.name)}"></label><label class="fl">Title<input class="inp" data-rf="title" value="${esc(r.title || '')}" placeholder="e.g. President"></label></div>
-    <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px"><span>Signature</span>${img(r.sig, 40)}<button class="btn sm" data-adopt="sig">Draw / type signature</button><span>Initials</span>${img(r.ini, 32)}<button class="btn sm" data-adopt="ini">Draw / type initials</button></div>
+    <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px"><span>Signature</span>${img(r.sig, 40)}<button class="btn sm" data-adopt="sig">Draw signature</button><span>Initials</span>${img(r.ini, 32)}<button class="btn sm" data-adopt="ini">Draw initials</button></div>
     <div style="margin-top:8px;font-size:13px"><b>Who may use it</b> <span class="muted">(you always can)</span><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px">${CP.team.map(u => `<label class="chk" style="margin:0"><input type="checkbox" data-al="${esc(u.email)}" ${(r.allowed || []).includes(String(u.email).toLowerCase()) ? 'checked' : ''}>${esc(u.name)}</label>`).join('') || '<span class="muted">No team members yet.</span>'}</div></div>
     <div class="acts" style="margin-top:8px">${r.id ? '<button class="btn" data-rdel>Delete</button>' : ''}<button class="btn pri" data-rsave>${r.id ? 'Save' : 'Add representative'}</button></div></div>`;
 }
@@ -4277,7 +4277,7 @@ $('#tAdd').onclick = async () => {
   try { const un = $('#tUser').value.trim(), pw = $('#tPass').value;
     if (un && pw.length < 8) { toast('Password needs at least 8 characters'); return; }
     // T-096 (3): the sign-in is checked before the person is added (the server rule of adminSetLogin), so nobody is added without the sign-in that was asked for
-    if (un && !/^[a-z0-9._-]+@[a-z0-9._-]+$/.test(un.toLowerCase())) { toast('Username like mary@goresh (letters, numbers, . _ - and one @). Nobody was added.'); return; }
+    if (un && !/^[a-z0-9._-]+@[a-z0-9._-]+$/.test(un.toLowerCase())) { toast('Username like name@goresh (letters, numbers, . _ - and one @). Nobody was added.'); return; }
     if (un && (DC.get('team') || []).some(x => String(x.username || '').toLowerCase() === un.toLowerCase() && String(x.email || '').toLowerCase() !== $('#tEmail').value.trim().toLowerCase()))   // court CASE-074 #4: the same person added again keeps their own username
       { toast('That username is taken. Nobody was added.'); return; }
     const u = await run('adminAddSender', KEY, $('#tName').value, $('#tEmail').value);
@@ -4289,7 +4289,7 @@ $('#tAdd').onclick = async () => {
 $('#tList').addEventListener('click', async e => {
   const t = e.target;
   if (t.dataset.copy) await copyLink(t.dataset.copy);   // T-081/CASE-064 F1/F2: no full link as toast text
-  if (t.dataset.login) { const un = (prompt('Username (e.g. mary@goresh)', t.dataset.user || '') || '').trim(); if (!un) return; const pw = prompt('Password (at least 8 characters)'); if (!pw) return;
+  if (t.dataset.login) { const un = (prompt('Username (e.g. name@goresh)', t.dataset.user || '') || '').trim(); if (!un) return; const pw = prompt('Password (at least 8 characters)'); if (!pw) return;
     try { await run('adminSetLogin', KEY, t.dataset.login, un, pw); toast('Sign-in saved: ' + un.toLowerCase()); loadTeam(); } catch (err) { toast(err.message); } }
   if (t.dataset.rm) { if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Tap again'; return; } await run('adminRemoveSender', KEY, t.dataset.rm).catch(err => toast(err.message)); loadTeam(); }
 });
