@@ -1338,12 +1338,12 @@ function coChoice(i) {
   const reps = coReps(), m = S.co || {}, cur = m.mode === 'rep' ? 'rep:' + m.repId : m.mode || 'esign';
   return `<div class="cochoice" style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;margin:-2px 0 6px 18px"><span class="muted">Company side:</span><select class="inp" data-co="${i}" style="width:auto;padding:4px 8px;font-size:13px">
     ${reps.map(r => `<option value="rep:${r.id}" ${cur === 'rep:' + r.id ? 'selected' : ''}>✍ Signed now with ${esc(r.name)}'s saved signature</option>`).join('')}
-    <option value="blank" ${cur === 'blank' ? 'selected' : ''}>Leave blank (sign on paper)</option><option value="esign" ${cur === 'esign' ? 'selected' : ''}>Send to the representative to sign by email</option></select>
+    <option value="blank" ${cur === 'blank' ? 'selected' : ''}>Leave blank (sign on paper)</option><option value="esign" ${cur === 'esign' ? 'selected' : ''}>Send to the representative to sign by email</option></select><span class="muted" data-conote="${i}">${coNote(i)}</span>
     ${!reps.length ? `<span class="muted">${OWNER ? 'Add a representative with a saved signature in Team → Company profile.' : 'No saved company signature you are allowed to use.'}</span>` : ''}</div>`;
 }
 function renderSigners() {
   const coI = typeof coIdx === 'function' ? coIdx() : [], pre = coI.length && S.co && S.co.mode !== 'esign';
-  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — <span data-coline>${coLine()}</span></div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
+  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — <span data-coline="${i}">${coLine(i)}</span></div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
     <input class="inp" data-i="${i}" data-k="name" placeholder="${s.role === 'company' ? esc(($('#company').value || 'Company') + ' representative – full name') : 'Full name'}" value="${esc(s.name)}" aria-label="Signer ${i + 1} name">
     <input class="inp em" data-i="${i}" data-k="email" type="email" placeholder="Email" value="${esc(s.email)}" aria-label="Signer ${i + 1} email">
     <select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}><option value="">Role…</option>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>
@@ -1819,7 +1819,7 @@ function renderFields() {
     if (S.sel === f.id && isTxt(f)) editBox(f, d, pg);
   }
   const sd = S.sel != null && document.querySelector(`#vNew .f[data-id="${S.sel}"]`); if (sd) tabPlace(sd);
-  $$('#slist [data-coline]').forEach(e => { e.textContent = coLine(); });   // T-111 (d): follows the boxes as they are placed and removed
+  $$('#slist [data-coline]').forEach(e => { e.textContent = coLine(+e.dataset.coline); }); $$('#slist [data-conote]').forEach(e => { e.textContent = coNote(+e.dataset.conote); });   // T-111 (d): follows the boxes as they are placed and removed
   if (typeof draftSoon === 'function') draftSoon();
   if (typeof histSnap === 'function') histSnap();
 }
@@ -1881,7 +1881,7 @@ function dupField(f, where) {
 }
 /** Text editing box + small settings bar for the selected text field. */
 function editBox(f, d, pg) {
-  const ta = document.createElement(f.type === 'para' ? 'textarea' : 'input'); ta.value = f.value || ''; ta.placeholder = f.type === 'para' ? 'Paste or type the full text here' : staysBlank(f) ? 'Type to fill now. Left empty, it stays blank' : 'Type to fill now, or leave empty for the signer';   // T-112
+  const ta = document.createElement(f.type === 'para' ? 'textarea' : 'input'); ta.value = f.value || ''; ta.placeholder = f.type === 'para' ? 'Paste or type the full text here' : staysBlank(f) ? 'Stays blank, or type to fill now' : 'Type to fill now, or leave empty for the signer';   // T-112
   ta.setAttribute('aria-label', 'Text'); ta.style.fontSize = (Math.min(f.fs || 11, 12) * 100 / pg.w).toFixed(3) + 'cqw'; d.append(ta);
   const bar = document.createElement('div'); bar.className = 'fx';
   Object.assign(bar.style, { left: (f.x * 100) + '%', top: ((f.y + f.h) * 100) + '%', marginTop: '8px' });
@@ -2475,7 +2475,8 @@ async function sendCheck(co, keepS, fin) {
   // Guy 2026-12-13: Sign Me is the company's compliance officer — it never stops a Production member from working. Every open point is shown
   // plainly and needs one answer; 'send as it is' is always available and is recorded with the document (CK.sendDecisions).
   const GOPT = [['', 'Choose…'], ['contract', 'Keep the contract wording'], ['edited', 'I changed the scope myself'], ['ai', 'Not an issue — the AI misread it']];
-  const cs0 = coState(), coMode = cs0 === '' ? '—' : cs0 === 'none' ? noCoBox() : cs0 === 'rep' ? 'Signed now with ' + esc(coRep().name) + "'s saved signature" : cs0 === 'esign' ? 'The representative signs by email' : 'Left blank';
+  const coTxt = c => c === '' ? '—' : c === 'none' ? noCoBox() : c === 'rep' ? 'Signed now with ' + esc(coRep().name) + "'s saved signature" : c === 'esign' ? 'The representative signs by email' : 'Left blank',
+    coEach = coIdx().map(i => [i, coState(i)]), coMode = coEach.length > 1 && new Set(coEach.map(x => x[1])).size > 1 ? coEach.map(([i, c]) => esc(ROLES[S.signers[i].role] || 'Company') + ': ' + (c === 'none' ? noCoBox().replace('No', 'no') : c === 'esign' ? 'signs by email' : coTxt(c).replace(/^./, x => x.toLowerCase()))).join('<br>') : coTxt(coState());   // T-115 F4
   $('#chkB').innerHTML = row('Company', `<b>${esc(co)}</b>`) + row('Emails', `Sender name <b>${esc(co)}</b> · replies go to ${esc(reply)}${ci.connected ? '' : '<br><span class="muted">The company address is not connected yet, so the email technically comes from the Sign Me system address.</span>'}`) +
     row('Sent to', keepS.map((i, n) => `${n + 1}. ${esc(S.signers[i].name)} <span class="muted">${esc(ROLES[S.signers[i].role] || '')}</span>`).join('<br>') + ($('#seq').checked ? '<br><span class="muted">One after another, in this order</span>' : '')) +
     (!S.cs && FIX ? row('Corrects', `<b>${esc(FIX.id)}</b> (${esc(FIX.signers.map(x => x.name).filter(Boolean).join(', '))}): it is voided when this document is sent`) : '') +
@@ -2508,12 +2509,16 @@ function coDefault(force) {
 const coRep = () => S.co && S.co.mode === 'rep' ? coReps().find(r => r.id === S.co.repId) : null;
 /** T-111 (d): what this package does on the company side, whatever is chosen there: '' no company signer · 'none' no signature or initials box for the company · 'rep' signed now · 'esign' by email · 'blank'.
  *  One answer for the signer row and for Check before sending. */
-function coState() {
-  const ci = coIdx(), b = S.fields.filter(f => ci.includes(f.signer) && (f.type === 'sig' || f.type === 'ini')), r = coRep();
+function coState(i) {
+  const ci = i == null ? coIdx() : [i], b = S.fields.filter(f => ci.includes(f.signer) && (f.type === 'sig' || f.type === 'ini')), r = coRep();
   return !S.co || !ci.length ? '' : !b.length ? 'none' : S.co.mode === 'esign' ? 'esign' : r && b.some(f => f.type === 'sig' || r.ini) ? 'rep' : 'blank';
 }
 const noCoBox = () => 'No company signature box on ' + ((S.parts || []).length > 1 ? 'these forms' : 'this form');
-const coLine = () => ({ none: noCoBox().replace('No', 'no'), rep: 'signed by the company before it goes out' })[coState()] || 'left blank';
+const coLine = i => ({ none: noCoBox().replace('No', 'no'), rep: 'signed by the company before it goes out' })[coState(i)] || 'left blank';   // T-115 F4: each company-side signer by its own boxes
+/** T-115 F1: the company side gets a link only by e-mail and only with a signature or initials box of its own (keepS in sendBtn). */
+const coLink = i => coState(i) === 'esign';
+/** T-115 F6: the choice at Company side has nothing to act on while that signer has no signature or initials box. */
+const coNote = i => coState(i) === 'none' ? 'Nothing to sign yet: this choice counts once a company signature box is placed.' : '';
 const today = () => new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
 /** Company details go into company-side boxes (never into customer boxes); a value typed by hand is kept. */
 const coVals = p => { const r = coRep(); return { 'Company Name': p.legalName, 'Company Representative': r ? r.name : '', 'Representative Title': r ? r.title : '', 'Company License': p.license, 'Company Address': p.address, 'Company Phone': p.phone, 'Company Email': p.email }; };
@@ -3606,7 +3611,7 @@ function boxFate(f) {
 /** T-112: nobody can fill this box after sending, so its hint must not promise a signer. Customer side: the closed text boxes (tick boxes stay open). Company side signed now or left blank: the representative gets no link. */
 function staysBlank(f) {
   if (S.cs) return false;
-  return coIdx().includes(f.signer) ? !!S.co && S.co.mode !== 'esign' : isTxt(f) && boxFate(f).closed;
+  return coIdx().includes(f.signer) ? !!S.co && !coLink(f.signer) : isTxt(f) && boxFate(f).closed;   // T-115 F1: by e-mail with no company box, nobody gets a link either
 }
 const closedBoxes = () => emptyBoxes().filter(x => x.closed);
 function closedMsg() {
