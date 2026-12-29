@@ -378,6 +378,7 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
     <div class="muted" style="font-size:12px;margin-top:4px">Videos (MP4, MOV) and recordings are analyzed on this computer — up to 20 minutes each, 6 per contract; nothing is cut. Only key pictures and the spoken words are sent for writing, kept for the company only and deleted after the retention period. You can keep working while a video is analyzed. <a href="#" id="ckClr">Clear all files</a></div>
     <label class="fl" style="margin-top:10px">Or paste text: the handwritten contract, salesperson notes, or a lead card / email with the customer's details<textarea class="inp" id="ckText" rows="5" placeholder="e.g. Paint outside house, pressure wash, scrape bad paint, patch stucco, paint trim, two coats. $12,500, $1,000 down. — or paste a lead card, an email, or a screenshot"></textarea></label><div class="row" style="gap:6px;margin-top:6px;align-items:center"><button class="btn sm mic" type="button" data-mic="ckText" title="Speak instead of typing">🎤 Speak</button><select class="inp micLang" style="width:auto;padding:4px 6px;font-size:13px" title="Language you speak"><option value="en-US">English</option><option value="he-IL">עברית</option><option value="es-US">Español</option></select><span class="muted micSt" style="font-size:12px"></span></div>
     <label class="fl" style="margin-top:10px">Extra instructions or clarifications (optional)<textarea class="inp" id="ckIns" rows="2" placeholder="e.g. Customer confirmed the side gate stays. Use the garage for storage."></textarea></label>
+    <div class="warnbox" id="ckGoErr" hidden style="margin-top:8px"></div>
     <div class="acts"><span class="muted grow" id="ckProg"></span><button class="btn pri" id="ckGo">Read and prepare</button></div>
   </div>
   <div id="ckOut" hidden style="max-height:78vh;overflow:auto"></div>
@@ -3069,7 +3070,7 @@ $('#kbFileIn').onchange = async e => { const f = e.target.files[0]; e.target.val
 
 /* ---------- Cook Me a Printed Contract ---------- */
 const CK = { imgs: [] };
-$('#cookBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now.'); return; } $('#ckIn').hidden = false; $('#ckOut').hidden = true; $('#ckProg').textContent = ''; $('#cookM').classList.add('show'); if (!TPL.list.length) run('tplList', KEY).then(r => { TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; }).catch(() => { }); };
+$('#cookBtn').onclick = () => { if (!AI.on) { toast('The AI is not connected right now.'); return; } $('#ckIn').hidden = false; $('#ckOut').hidden = true; $('#ckProg').textContent = ''; $('#ckGoErr').hidden = true; $('#cookM').classList.add('show'); if (!TPL.list.length) run('tplList', KEY).then(r => { TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; }).catch(() => { }); };
 $('#ckX').onclick = () => $('#cookM').classList.remove('show');
 $('#medChip').onclick = () => $('#cookM').classList.add('show');
 /* ---------- Draft a new document with the AI (a draft to review, not legal advice) ---------- */
@@ -3447,7 +3448,7 @@ async function medCloser(rw) {
       for (let i = 0; i < n && out.length < 16; i++) { const t = n === 1 ? a : a + (b - a) * i / (n - 1); try { await medSeek(v, t); const s2 = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * s2); c.height = Math.round(v.videoHeight * s2); cx.drawImage(v, 0, 0, c.width, c.height); out.push({ file: 1, t: Math.round(t * 10) / 10, img: c.toDataURL('image/jpeg', 0.85) }); } catch (e) { } } }
   } catch (e) { } v.removeAttribute('src'); v.load(); return out;
 }
-$('#ckClr').onclick = e => { e.preventDefault(); MED.list.forEach(m => { if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); }); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; CK.skip = []; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); ckNoWait(); };
+$('#ckClr').onclick = e => { e.preventDefault(); $('#ckGoErr').hidden = true; MED.list.forEach(m => { if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); }); CK.imgs = []; CK.names = []; CK.pdfText = ''; CK.total = 0; CK.skip = []; MED.list.forEach(m => { m.cancel = true; }); MED.list = []; $('#ckThumbs').innerHTML = ''; medShow(); ckNoWait(); };
 function ckNoWait() { if (CK.waiting && !MED.list.some(m => m.st === 'work' || m.st === 'wait')) { CK.waiting = false; $('#ckProg').textContent = ''; } }   // T-099 (12): the video Cook waited for was taken out
 $('#ckMed').onclick = e => { const i = e.target.dataset.medx; if (i == null) return; const m = MED.list[+i]; m.cancel = true; if (m.gem && m.gem.name) run('vidDelete', KEY, m.gem.name).catch(() => { }); MED.list.splice(+i, 1); medShow(); ckNoWait(); };
 /** Independent check after the draft is shown: proven problems are fixed in the draft (if the employee has not edited it yet), the rest is shown. */
@@ -3473,12 +3474,13 @@ function ckPreRead() { clearTimeout(CK.preT); CK.preT = setTimeout(() => { const
   if (!(CK.imgs || []).length && text.trim().length < 40) return; const t0 = performance.now();
   CK.preP = run('cookPreRead', KEY, { company: $('#company').value, docType: $('#ckDoc').value, text, images: CK.imgs || [], names: CK.names || [] }).then(r => { CK.preMs = Math.round(performance.now() - t0); return r; }).catch(() => null); }, 1200); }
 async function cookGo(decisions) {
+  $('#ckGoErr').hidden = true;   // an earlier failure's reason never stays for a later press
   const text = [$('#ckText').value, CK.pdfText || ''].filter(s => s.trim()).join('\n'), company = decisions ? CK.company : $('#company').value, docType = decisions ? CK.docType : $('#ckDoc').value;
   const busy = MED.list.filter(m => m.st === 'work' || m.st === 'wait');
   if (!decisions && busy.length) { CK.waiting = true; $('#ckProg').textContent = 'Waiting for the video analysis to finish — this continues by itself. You can close this window and keep working.'; return; }
   const site = { media: medPayload(), notes: $('#ckIns').value };
   if (!(CK.imgs || []).length && !text.trim()) { toast(site.media.length ? 'Add the contract too (photos, PDF or typed text): the video explains the job, the contract says what was agreed.' : 'Add photos, a PDF or text first.'); return; }
-  const b = $('#ckGo'), mat = CK.mat = ckMatNew(); b.disabled = true; ckTimer(true, site.media.length);
+  const b = $('#ckGo'), mat = CK.mat = ckMatNew(); b.disabled = true; ckTimer(true, site.media.length); let failed = '';
   try {
     const tl = TPL.list.length ? null : run('tplList', KEY).then(r => { TPL.list = r.templates; TPL.folders = r.folders; TPL.pkgs = r.packages || {}; }).catch(() => { });
     const base = { company, docType, text, images: CK.imgs || [], names: CK.names || [], instructions: $('#ckIns').value, site };
@@ -3508,8 +3510,9 @@ async function cookGo(decisions) {
     if (v2 && CK.checkBase) ckCheckRun();   // the draft is on screen; the independent check runs now (sending waits for it)
     window.__COOKLAST = { stages: CK.stages || null, engine: v2 ? 'v2' : 'v1', ms: r.ms, use: r.use || null, text: r.w && r.w.text, verify: r.w && r.w.verify, site: r.site && { findings: r.site.findings, conflicts: r.site.conflicts, unclear: r.site.unclear, seen: r.site.seen, ledger: r.site.model && r.site.model.ledger } };   // for the quality benchmark
     if (!$('#cookM').classList.contains('show')) toast('The contract is prepared — open Cook to review it.');
-  } catch (err) { toast(err.message); }
+  } catch (err) { toast(err.message); failed = err.message; }
   ckTimer(false); b.disabled = false;
+  if (failed) { $('#ckGoErr').textContent = '⚠️ ' + failed; $('#ckGoErr').hidden = false; }   // the reason stays above the button until the next press (the toast is gone after 3 s)
 }
 $('#ckGo').onclick = () => cookGo();
 $('#ckText').addEventListener('input', () => ckPreRead()); $('#ckDoc').addEventListener('change', () => ckPreRead());
@@ -3873,7 +3876,7 @@ function cookShow(x, w, company, docType) {
     <h3>Scope of work <span class="muted" style="font-weight:400;font-size:13px">— printed on the contract as you see it; edit freely</span></h3>
     ${itemUnc.map((u, i) => `<div class="ckU ckNote" data-uw="item${i}" style="display:block;margin-bottom:4px">AI suggestion for ${esc(u.field)}: read as “${esc(u.value || '')}”${(u.alternatives || []).length ? ' — could be ' + esc(u.alternatives.join(' / ')) : ''}. Edit the scope below if needed. <button type="button" class="src" data-keep="item${i}">✓ OK</button></div>`).join('')}
     ${Object.keys(unc).length + itemUnc.length > 1 ? '<div style="margin:4px 0"><button type="button" class="btn sm" id="ckKeepAll">Keep all AI readings as they are</button> <span class="muted" style="font-size:12px">Highlighted values are suggestions — you can continue without answering them.</span></div>' : ''}
-    <textarea class="inp" id="ckDesc" rows="16">${esc(w.text || '')}</textarea>
+    <textarea class="inp" id="ckDesc" rows="16">${esc(w.text || '')}</textarea>${w.retried === 'compact' ? '<div class="muted" id="ckCompact" style="font-size:13px;margin-top:4px">ℹ️ This scope is long, so the AI returned it in a short format. For this run the review does not show where each line comes from, how the company standards were applied, or knowledge suggestions. The scope and its checks are as usual.</div>' : ''}
     ${kn ? `<div class="muted" style="font-size:13px;margin-top:4px">${kn}</div>` : ''}
     ${siteHtml(x, w)}
     ${det('Questions for the salesperson', (w.missing || []).length, ul(w.missing || []))}
