@@ -239,7 +239,7 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
 <header>
   <div class="r1">
     <div class="brand"><i></i>Sign Me</div><span class="mSecT" id="secT"></span>
-    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="team" id="teamTab" hidden>Team</button><button data-v="kb" id="kbTab" hidden>Knowledge Base</button><button data-v="act" id="actTab" hidden>Activity</button></div>
+    <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="video">Video Tutorial</button><button data-v="team" id="teamTab" hidden>Team</button><button data-v="kb" id="kbTab" hidden>Knowledge Base</button><button data-v="act" id="actTab" hidden>Activity</button></div>
     <div class="grow"></div>
     <button class="btn sm" id="medChip" hidden style="margin-right:8px"></button><span class="muted" id="who"></span>
   </div>
@@ -260,6 +260,7 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
   <button data-nav="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg><span>New</span></button>
   <button data-nav="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Templates</span></button>
   <button data-nav="docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><path d="M18 16l2 2 3-4" stroke-width="2"/></svg><span>Documents</span></button>
+  <button data-nav="video" aria-label="Video Tutorial"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.2v5.6l4.6-2.8z"/></svg><span>Tutorial</span></button>
   <button data-nav="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></button>
 </nav>
 <div class="mask sheetm" id="shM"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shT"><div class="shh"><b id="shT"></b><button class="btn" id="shX" aria-label="Close">✕</button></div><div id="shB"></div></div></div>
@@ -1052,7 +1053,7 @@ const run = (fn, ...a) => { if (/^(tpl|pkg)/.test(fn) && !/^tpl(List|Get|Thumbs)
   const evt = ACT_MAP[fn];
   if (READS.has(fn)) { const key = fn + JSON.stringify(a.slice(1)); if (INFL.has(key)) return INFL.get(key);
     const p = run0(fn, ...a).finally(() => INFL.delete(key)); INFL.set(key, p); return p; }
-  return run0(fn, ...a).then(r => { if (!/^(repUse|actBeat|login|bootstrap)$/.test(fn)) DC.stale(); if (evt) ACT.ev(evt, fn === 'adminCreate' ? $('#company').value : ''); return r; }); };
+  return run0(fn, ...a).then(r => { if (!/^(repUse|actBeat|login|bootstrap|tutorialKey)$/.test(fn)) DC.stale(); if (evt) ACT.ev(evt, fn === 'adminCreate' ? $('#company').value : ''); return r; }); };
 /* same read already on its way -> share the answer instead of asking the server twice */
 const READS = new Set(['adminList', 'tplList', 'kbList', 'adminTeam', 'coProfileList', 'whoami', 'tplGet', 'tplThumbs', 'actLive', 'actReport', 'actTimeline', 'batch']), INFL = new Map();
 const ACT_MAP = { adminCreate: 'sent', adminResend: 'resend', adminVoid: 'void', tplSave: 'template', tplUpdate: 'template', tplDelete: 'template', tplFolder: 'template', tplImportDrive: 'template', pkgSave: 'package', pkgDelete: 'package',
@@ -1130,7 +1131,7 @@ const hm = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Ma
 const hrs = s => ((s || 0) / 3600).toFixed(2);
 const tclock = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—';
 const ago = iso => { if (!iso) return 'never'; const s = (Date.now() - new Date(iso)) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
-const SECN = { new: 'New document', tpl: 'Templates', docs: 'Documents', team: 'Team', kb: 'Knowledge Base', act: 'Activity' };
+const SECN = { new: 'New document', tpl: 'Templates', docs: 'Documents', video: 'Video Tutorial', team: 'Team', kb: 'Knowledge Base', act: 'Activity' };
 function acRange(p) {
   const t = new Date(); t.setHours(12, 0, 0, 0); const d = n => { const x = new Date(t); x.setDate(x.getDate() + n); return x; };
   if (p === 'today') return [ymd(t), ymd(t)]; if (p === 'yest') return [ymd(d(-1)), ymd(d(-1))];
@@ -1260,7 +1261,7 @@ async function autoFinalize(list) {
 /* ---------- phone layout: bottom navigation, compact editor bar, action sheets ---------- */
 const MOB = (() => {
   const mq = matchMedia('(max-width:900px)'), phone = () => mq.matches;
-  const NAMES = { new: 'New document', tpl: 'Templates', docs: 'Documents', team: 'Team', kb: 'Knowledge Base', act: 'Activity' };
+  const NAMES = { new: 'New document', tpl: 'Templates', docs: 'Documents', video: 'Video Tutorial', team: 'Team', kb: 'Knowledge Base', act: 'Activity' };
   let cur = 'new', back = null;
   /** Bottom sheet with large touch rows. items: {ic, t, sub, go, on, danger, disabled} or {sec:'Title'} */
   function sheet(title, items, el) {
@@ -1327,6 +1328,7 @@ function view(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   $('#vNew').hidden = v !== 'new'; $('#vTpl').hidden = v !== 'tpl'; $('#vDocs').hidden = v !== 'docs'; $('#vTeam').hidden = v !== 'team'; $('#vKb').hidden = v !== 'kb'; $('#vAct').hidden = v !== 'act'; if (v === 'kb') loadKb(); if (v === 'act') loadAct(); ACT.section(v); $('#bar').hidden = v !== 'new'; if (typeof MOB !== 'undefined') MOB.view(v);
   if (v === 'docs') loadDocs(); if (v === 'team') { loadTeam(); loadProfiles(); } if (v === 'tpl') loadTpls();
+  document.dispatchEvent(new CustomEvent('sm:view', { detail: { v, who: () => OWNER ? '#owner' : ME, key: () => run('tutorialKey', KEY) } }));   // the Video Tutorial block at the end of this file listens; nothing here depends on it
 }
 $('#tabs').onclick = e => { const v = e.target.dataset.v; if (v) view(v); };
 
@@ -4377,6 +4379,246 @@ else {
   };
   let signedIn = false; try { signedIn = !!sessionStorage.getItem('signme_k'); } catch (e) { }
   if (signedIn && !seen && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) box.hidden = false;
+})();
+</script>
+<!-- ================= VIDEO TUTORIAL (S46) =================
+     Self-contained: own style, own screen, own script. The rest of the page only sends the event "sm:view" when a tab opens.
+     Nothing is requested until the tab is opened; then one list (tutorial/index.json, made by tools/tutorial/build_index.py),
+     and of the videos only the chosen chapter. Where the videos live is one address: "media" in index.json. -->
+<style>
+#vVideo>*{width:min(1240px,100%)}
+#vVideo h2{margin:0 0 4px;font-size:22px;line-height:1.2}#vVideo h3{margin:0;font-size:17px;line-height:1.3}
+/* seven tabs on one line on a small laptop: tighter, nothing removed; the name goes above its links */
+@media (min-width:901px) and (max-width:1199px){
+  header .r1{flex-wrap:nowrap;gap:8px}.brand,.tabs{flex:none}.brand{white-space:nowrap}.tabs{gap:1px}.tabs button{padding:0 7px;font-size:13.5px;white-space:nowrap}
+  #who{font-size:12.5px;line-height:1.2;text-align:right;overflow-wrap:anywhere}#who a{white-space:nowrap}#medChip{max-width:104px;flex:none;white-space:normal;font-size:11.5px;line-height:1.15;padding:3px 8px;text-align:center}
+}
+.vtMeta{font-size:13px;color:var(--mute);margin:8px 0 0}
+.vtG{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr);gap:18px;align-items:start}
+.vtP{position:sticky;top:calc(var(--vth,60px) + 16px);padding:14px}
+.vtS{position:relative;background:#0b2f30;border-radius:10px;overflow:hidden;aspect-ratio:16/9}
+.vtS video{display:block;width:100%;height:100%;background:#0b2f30}.vtS video:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
+.vtS video::cue{background:rgba(10,14,18,.82);color:#fff;font-family:Inter,system-ui,sans-serif}
+.vtErr{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;padding:18px;background:#0b2f30;color:#fff;font-size:15px}.vtErr p{margin:0;max-width:440px}
+.vtCov{position:absolute;inset:0;width:100%;border:0;cursor:pointer;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;text-align:center;padding:16px;color:#fff;background:linear-gradient(150deg,#0f8b8d,#0a5f61)}
+.vtCov svg{width:clamp(48px,11vw,72px);height:auto;margin-bottom:6px}.vtCov b{font-size:clamp(16px,2.4vw,24px);line-height:1.25;max-width:26em}.vtCov span{font-size:14px;color:#e3f4f4}.vtCov:hover{background:linear-gradient(150deg,#0e8284,#095456)}.vtCov:focus-visible{outline:3px solid #fff;outline-offset:-7px}
+.vtCap{margin:8px 0 0;min-height:56px;padding:6px 14px;border-radius:8px;background:var(--ink);color:#fff;font-size:15px;line-height:22px;display:flex;align-items:center;justify-content:center;text-align:center}
+.vtNow{display:flex;gap:10px;align-items:flex-start;margin:12px 0 10px}.vtNow small{display:block;color:var(--mute);font-size:13px}
+.vtC{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.vtC select{min-height:42px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0 8px}
+.vtC label{display:inline-flex;gap:8px;align-items:center;font-size:14px;min-height:42px}.vtC input{width:18px;height:18px;accent-color:var(--acc)}
+.vtC [aria-pressed=true]{border-color:var(--acc);color:var(--accd);background:#e7f4f4}
+.vtL{display:flex;flex-direction:column;max-height:calc(100vh - var(--vth,60px) - 40px);min-height:420px;padding:14px}
+.vtQ{position:relative}.vtQ input{margin:4px 0 0;padding-right:44px}.vtQ button{position:absolute;right:2px;bottom:2px;width:40px;height:40px;border:0;background:transparent;cursor:pointer;color:var(--mute);border-radius:8px}
+.vtL .seg{width:100%;margin:12px 0 8px}.vtL .seg button{flex:1 1 auto;padding:0 4px;font-size:14px;white-space:nowrap}
+.vtL .seg button:focus-visible,.vtB button:focus-visible,.vtB summary:focus-visible,.vtQ button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.vtB{flex:1;overflow:auto;overscroll-behavior:contain;margin:0 -6px;padding:0 6px;outline-offset:-2px}
+.vtB h4{margin:14px 0 4px;font-size:13px;color:var(--mute);font-weight:600}.vtB h4:first-child{margin-top:4px}
+.vtB ul{list-style:none;margin:0;padding:0}.vtB li{border-top:1px solid var(--line)}.vtB li:first-child{border-top:0}
+.vtI{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;min-height:44px;align-items:center;text-align:left;border:0;background:transparent;padding:8px;border-radius:8px;cursor:pointer;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
+.vtI:hover{background:var(--bg)}.vtI.on{background:#e7f4f4}.vtI small{grid-column:1;color:var(--mute);font-size:13px}.vtI .tm{grid-column:2;grid-row:1;color:var(--accd);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.vtB mark{background:#fff1c9;color:inherit;border-radius:2px}
+.vtB details{border-top:1px solid var(--line)}.vtB summary{min-height:44px;padding:10px 8px;cursor:pointer;font-size:14.5px;font-weight:500;line-height:1.4}.vtB dl{margin:0;padding:0 8px 10px 22px;font-size:14px}.vtB dt{color:var(--mute);font-size:13px;margin-top:8px}.vtB dd{margin:0}.vtB dl .btn{margin-top:12px}
+@media (max-width:900px){
+  #vVideo .panel{padding:12px}.vtG{grid-template-columns:minmax(0,1fr);gap:12px}
+  .vtP{position:static;scroll-margin-top:calc(var(--vth,56px) + 8px)}.vtL{max-height:none;min-height:0}.vtB{overflow:visible}
+  .vtHead h2{font-size:19px}.vtHead p{font-size:14px}.vtC select,.vtC label,.vtL .seg button{min-height:44px}
+}
+@media (max-width:420px){.vtL .seg button{font-size:13px;padding:0 2px}.vtW,#vtFS{display:none}.vtC .btn{padding:0 12px;min-width:44px}.vtC{gap:8px 6px}}
+</style>
+<main id="vVideo" hidden aria-label="Video Tutorial"><div class="panel"><p class="muted" style="margin:0" role="status">The video tutorial is not available right now. The rest of Sign Me works as usual.</p></div></main>
+<script>
+(function () {
+  'use strict';
+  const BASE = 'tutorial/', NONE = 'The video tutorial is not available right now. The rest of Sign Me works as usual.', BADV = 'This chapter\'s video cannot be opened right now. Check the internet connection, then press Try again.';
+  const root = document.getElementById('vVideo'), q = s => root.querySelector(s), h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let D = null, busy = false, V = null, cur = null, want = null, tab = 'how', shown = false, saved = 0, docs = null, tm = 0, air = null, app = null, failed = null;
+  const clock = s => { s = Math.floor(s || 0); const H = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return H ? `${H}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+  const sec = v => typeof v === 'number' && isFinite(v) && v >= 0 ? v : null;   // a time in the list is a number, or its entry is left out: it goes into the page as it is
+  /* what this browser remembers: chapter, second, speed, captions, play-on. One record per signed-in name (kept as a number, not as the name). */
+  const who = () => { const n = app ? app.who() : ''; let x = 7; for (const c of String(n)) x = (x * 31 + c.codePointAt(0)) >>> 0; return 'signme_vt_' + x.toString(36); };
+  let mem = { c: '', t: 0, r: 1, cc: true, next: true }, moved = 0;
+  const stored = () => { try { const o = JSON.parse(localStorage.getItem(who()) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
+  const recall = () => { mem = { ...mem, ...stored() }; mem.r = +mem.r >= .5 && +mem.r <= 2 ? +mem.r : 1; mem.t = +mem.t > 0 ? +mem.t : 0; };
+  const put = x => { try { localStorage.setItem(who(), JSON.stringify({ ...stored(), ...x })); } catch (e) { } };
+  const keep = () => put({ r: mem.r, cc: mem.cc, next: mem.next });
+  /** the place in the video: with two tabs open the one watched last wins, not the one closed last */
+  const place = (c, t) => { mem.c = c; mem.t = t; if (!(stored().at > moved)) put({ c, t, at: moved }); };
+  const chap = id => D.chapters.find(c => c.id === id), partOf = c => (D.parts.find(p => p.n === c.part) || {}).title || '';
+  const address = (c, ext, v) => new URL((ext === 'mp4' ? D.media || '' : '') + c.id + '.' + ext + (v ? '?v=' + v : ''), new URL(BASE, location.href)).href;
+
+  async function open() {
+    if (D || busy) return; busy = true; root.innerHTML = '<div class="panel"><div class="loading" role="status">Loading…</div></div>';
+    const stop = new AbortController(), to = setTimeout(() => stop.abort(), 20000);
+    try {
+      const r = await fetch(BASE + 'index.json', { cache: 'no-cache', signal: stop.signal }); if (!r.ok) throw new Error(r.status);
+      let d = await r.json(); if (d && d.v === 1 && d.private) d = await unlock(d.base); if (!d || d.v !== 1 || !Array.isArray(d.chapters) || !d.chapters.length) throw new Error('index');
+      ['parts', 'shortcuts', 'messages', 'trouble'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; }); let t0 = 0; d.chapters.forEach(c => { c.sec = sec(c.sec) || 0; c.t0 = t0; t0 += c.sec; c.text = (Array.isArray(c.text) ? c.text : []).map(x => [sec(x && x[0]), x && x[1]]).filter(x => x[0] != null); });
+      const ok = new Set(d.chapters.map(c => c.id)); ['shortcuts', 'messages', 'trouble'].forEach(k => { d[k] = d[k].filter(x => x && ok.has(x.c) && (x.t = sec(x.t)) != null); });
+      D = d; recall(); draw();
+    } catch (e) { D = null; root.innerHTML = `<div class="panel"><p style="margin:0 0 12px" role="status">${NONE}</p><button class="btn" type="button">Try again</button></div>`; q('button').onclick = open; }
+    clearTimeout(to); busy = false;
+  }
+
+  /* Private delivery (only when the list says so): list, captions and videos lie on the site encrypted (AES-256-GCM, one random IV per file, the file
+     name is part of the seal). The key comes from the server after the log-on check, stays in this page's memory and is never stored. */
+  let lock = null, sealed = '', got = { id: '', url: '' }, pre = { id: '', p: null };
+  /** while a chapter plays, the next one is fetched and opened, so watching straight through has no wait (one chapter ahead, never more) */
+  const ahead = () => { const n = D && D.chapters[D.chapters.indexOf(cur) + 1]; if (!lock || !n || mem.next === false || pre.id === n.id || got.busy) return; pre = { id: n.id, p: plain(n.id + '.mp4', n.v).catch(() => null) }; };
+  async function plain(name, v, step) {
+    const r = await fetch(new URL(name + '.enc' + (v ? '?v=' + v : ''), sealed).href, { cache: v ? 'default' : 'no-cache', credentials: 'omit' }); if (!r.ok) throw new Error(r.status);
+    const all = +r.headers.get('content-length') || 0, rd = r.body.getReader(), a = []; let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; a.push(value); n += value.length; if (step && all) step(n / all); }
+    const b = new Uint8Array(n); let i = 0; a.forEach(x => { b.set(x, i); i += x.length; });
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12), additionalData: new TextEncoder().encode(name) }, lock, b.subarray(12));
+  }
+  async function unlock(base) {
+    sealed = new URL(typeof base === 'string' && /^(https:\/\/|\.{0,2}\/|[\w-]+\/)/.test(base) ? base : '', new URL(BASE, location.href)).href;   // the sealed files may lie on another public site: every one of them is checked by the key   // a wrong key opens nothing: every file is sealed (AES-GCM checks itself)
+    const k = await app.key(); const raw = Uint8Array.from(atob(k.key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    lock = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']); return JSON.parse(new TextDecoder().decode(await plain('index.json')));
+  }
+  const blob = (x, type) => URL.createObjectURL(new Blob([x], { type }));
+  /** plays what is chosen; a private chapter is fetched whole and opened first (the cover shows how far it is) */
+  async function start() {
+    const c = cur;
+    if (lock && !V.getAttribute('src')) {
+      if (got.busy === c.id) return; got.busy = c.id; const S = q('#vtCov').lastElementChild, say = p => { if (cur === c && S.isConnected) S.textContent = `Loading… ${Math.round(p * 100)}%`; }; say(0);
+      try { const x = pre.id === c.id && await pre.p || await plain(c.id + '.mp4', c.v, say); if (pre.id === c.id) pre = { id: '', p: null }; if (cur !== c) return; if (got.url) URL.revokeObjectURL(got.url); got.url = blob(x, 'video/mp4'); V.src = got.url + (want ? '#t=' + want : ''); V.playbackRate = mem.r; }
+      catch (e) { if (cur === c) failed(); return; } finally { if (got.busy === c.id) got.busy = ''; }
+      if (!shown) return;
+    }
+    try { await V.play(); } catch (e) { if (V.paused && !V.error && cur === c && lock) cover(true); }   // a browser that wants a fresh press after the wait gets the cover back
+  }
+
+  function draw() {
+    const day = new Date(D.updated + 'T12:00:00'), n = D.chapters.length;
+    root.innerHTML = `<div class="panel vtHead"><h2>Welcome to the Sign Me Video Tutorial</h2>
+      <p style="margin:0">Watch from the first chapter, or search for a task or a message you see. Press a result and the video jumps to that moment.</p>
+      <p class="vtMeta">${n} chapter${n > 1 ? 's' : ''} · ${clock(D.seconds)} in total · Version ${h(D.version)} · Updated ${isNaN(day) ? h(D.updated) : day.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</p></div>
+    <div class="vtG"><section class="panel vtP" aria-label="Video player">
+      <div class="vtS"><video id="vtV" controls playsinline preload="none"></video><button type="button" class="vtCov" id="vtCov"></button><div class="vtErr" role="alert" hidden></div></div><div class="vtCap" id="vtCap" hidden></div>
+      <div class="vtNow"><div class="grow" aria-live="polite"><h3 id="vtT"></h3><small id="vtSub"></small></div></div>
+      <div class="vtC"><button class="btn" type="button" id="vtPrev" aria-label="Previous chapter">‹<span class="vtW">&nbsp;Previous</span></button><button class="btn" type="button" id="vtNext" aria-label="Next chapter"><span class="vtW">Next&nbsp;</span>›</button>
+        <label>Speed <select id="vtR">${[.75, 1, 1.25, 1.5, 1.75, 2].map(r => `<option value="${r}">${r}×</option>`).join('')}</select></label>
+        <button class="btn" type="button" id="vtCC">Captions</button><button class="btn" type="button" id="vtFS">Full screen</button>
+        <label><input type="checkbox" id="vtAuto"> Play the next chapter automatically</label></div></section>
+    <section class="panel vtL" aria-label="Find a moment in the video">
+      <div class="vtQ"><label class="fl" for="vtQ">Search a task, a chapter or a message you see</label><input class="inp" id="vtQ" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="e.g. add a second signer"><button type="button" id="vtX" aria-label="Clear the search" hidden>✕</button></div>
+      <div class="seg" role="tablist" aria-label="Lists">${[['how', 'How do I…'], ['chapters', 'Chapters'], ['text', 'Transcript'], ['trouble', 'Problems']].map(([k, t]) => `<button type="button" role="tab" id="vtTab_${k}" data-l="${k}" aria-controls="vtB">${t}</button>`).join('')}</div>
+      <p class="muted" id="vtN" role="status" style="margin:10px 0 0;font-size:13px" hidden></p><div class="vtB" id="vtB" role="tabpanel" tabindex="-1"></div></section></div>`;
+    V = q('#vtV'); saved = mem.t;
+    const c = chap(mem.c) || D.chapters[0], t = chap(mem.c) && mem.t < c.sec - 2 ? mem.t : 0;
+    wire(); load(c, t); list('how');
+  }
+
+  /* ---------- player ----------
+     preload is "none": opening the tab costs the list only. The video starts to load when it is played; until then a cover shows what will play and from where. */
+  function load(c, t) {
+    cur = c; want = t || 0; q('.vtErr').hidden = true; cover(true); if (got.cap) { URL.revokeObjectURL(got.cap); got.cap = ''; }   // sealed mode: the film in memory is the chapter on the screen and the one after it, never an earlier one
+    V.innerHTML = `<track kind="captions" label="English" srclang="en" ${lock ? '' : `src="${h(address(c, 'vtt', c.vc))}"`}>`; if (lock) { const k = V.querySelector('track'); plain(c.id + '.vtt', c.vc).then(x => { if (cur !== c || !k.isConnected) return; if (got.cap) URL.revokeObjectURL(got.cap); got.cap = k.src = blob(x, 'text/vtt'); }).catch(() => { }); } V.querySelector('track').addEventListener('cuechange', line); ['load', 'error'].forEach(n => V.querySelector('track').addEventListener(n, line)); if (lock) { if (got.url) { URL.revokeObjectURL(got.url); got.url = ''; } if (pre.id && pre.id !== c.id) pre = { id: '', p: null }; V.removeAttribute('src'); V.load(); } else V.src = address(c, 'mp4', c.v) + (want ? '#t=' + want : '');
+    V.defaultPlaybackRate = V.playbackRate = mem.r; captions(mem.cc);
+    const i = D.chapters.indexOf(c); q('#vtT').textContent = c.title; V.setAttribute('aria-label', 'Training video: ' + c.title); q('#vtSub').textContent = `Chapter ${i + 1} of ${D.chapters.length} · ${partOf(c)}`; q('#vtPrev').disabled = !i; q('#vtNext').disabled = i === D.chapters.length - 1;
+    if (tab === 'text' && !q('#vtQ').value.trim()) list('text'); else mark();
+  }
+  /** the one way to a moment: chapter + second. Called from a press, so play() is allowed. */
+  function go(id, t, play) {
+    const c = chap(id); if (!c) return;
+    if (c !== cur || V.error || !q('.vtErr').hidden) load(c, t); else if (V.readyState) { want = null; V.currentTime = t; } else want = t;
+    moved = Date.now(); place(c.id, t); if (play) start(); mark();
+  }
+  function cover(on) {
+    const C = q('#vtCov'); C.hidden = !on; V.inert = on; line(); if (!on) return; const i = D.chapters.indexOf(cur);
+    C.innerHTML = `<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="35" fill="#fff"/><path d="M29 22v28l23-14z" fill="#0f8b8d"/></svg><span>Chapter ${i + 1} of ${D.chapters.length}</span><b>${h(cur.title)}</b><span>${want > 1 ? `Continue at ${clock(want)}` : `Play · ${clock(cur.sec)}`}</span>`;
+  }
+  const seat = () => { if (want == null) return; if (Math.abs(V.currentTime - want) > .3) V.currentTime = want; };
+  /* captions are written under the picture, so they never cover the button the video is explaining; in full screen the browser draws them in the picture */
+  const full = () => !!(document.fullscreenElement || document.webkitFullscreenElement || V.webkitDisplayingFullscreen);
+  function captions(on) { mem.cc = on; const m = on && full() ? 'showing' : 'hidden'; [...V.textTracks].forEach(t => { if (t.mode !== m) t.mode = m; }); q('#vtCC').setAttribute('aria-pressed', on); line(); }
+  function line() { const t = V.textTracks[0], a = t && t.activeCues, C = q('#vtCap'); const e = V.querySelector('track'), has = !!(e && e.readyState === 2 && t && t.cues && t.cues.length); q('#vtCC').disabled = !!e && (e.readyState === 3 || e.readyState === 2 && !has); C.hidden = !mem.cc || !has || !q('#vtCov').hidden; C.textContent = a && a.length ? [...a].map(c => c.text.replace(/<[^>]+>/g, '')).join(' ').replace(/\s+/g, ' ') : ''; }
+  function wire() {
+    q('#vtR').value = String(mem.r); if (!q('#vtR').value) q('#vtR').value = '1'; q('#vtAuto').checked = mem.next !== false;
+    q('#vtCov').onclick = () => { start(); if (!lock) V.inert = false; V.focus({ preventScroll: true }); }; V.addEventListener('playing', ahead); V.addEventListener('play', () => { cover(false); if (air) air.postMessage('play'); });
+    try { air = new BroadcastChannel('signme_vt'); air.onmessage = () => V.pause(); } catch (e) { }   // a second Sign Me tab starts to play: this one stops
+    V.addEventListener('loadedmetadata', () => { V.playbackRate = mem.r; seat(); });
+    V.addEventListener('canplay', () => { seat(); want = null; });
+    V.addEventListener('ratechange', () => { if (!V.readyState) return; mem.r = V.playbackRate; const o = q(`#vtR option[value="${mem.r}"]`); if (o) q('#vtR').value = o.value; keep(); });
+    V.textTracks.addEventListener('change', () => { const t = V.textTracks[0]; if (!t) return; const on = t.mode === 'showing'; if (full() ? on !== mem.cc : on) { captions(on); keep(); } });   // the browser's own captions button
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(n => document.addEventListener(n, () => setTimeout(() => captions(mem.cc), 0))); ['webkitbeginfullscreen', 'webkitendfullscreen'].forEach(n => V.addEventListener(n, () => setTimeout(() => captions(mem.cc), 0)));
+    V.addEventListener('timeupdate', () => { if (want != null || !cur) return; moved = Date.now(); mark(); if (Math.abs(V.currentTime - saved) > 4) note(); });
+    V.addEventListener('pause', note); addEventListener('pagehide', note);
+    V.addEventListener('ended', () => { const n = D.chapters[D.chapters.indexOf(cur) + 1]; moved = Date.now(); if (!n) { place(cur.id, 0); return; } if (mem.next !== false) go(n.id, 0, shown); else place(n.id, 0); });
+    failed = () => { if (!lock && !V.getAttribute('src')) return; if (lock && V.getAttribute('src') === null && !got.busy) return; const E = q('.vtErr'), at = want != null ? want : V.currentTime || 0, id = cur.id; E.innerHTML = `<p>${BADV}</p><button class="btn" type="button">Try again</button>`; E.hidden = false; V.inert = true; E.querySelector('button').onclick = () => { load(chap(id), at); start(); }; };
+    V.addEventListener('error', failed);
+    q('#vtPrev').onclick = () => step(-1); q('#vtNext').onclick = () => step(1);
+    q('#vtR').onchange = e => { mem.r = +e.target.value; V.defaultPlaybackRate = V.playbackRate = mem.r; keep(); };
+    q('#vtCC').onclick = () => { captions(!mem.cc); keep(); };
+    q('#vtFS').onclick = () => { try { const p = V.requestFullscreen ? V.requestFullscreen() : V.webkitEnterFullscreen(); if (p && p.catch) p.catch(() => { }); } catch (e) { } };
+    q('#vtAuto').onchange = e => { mem.next = e.target.checked; keep(); };
+    const I = q('#vtQ'); I.oninput = () => { q('#vtX').hidden = !I.value; clearTimeout(tm); tm = setTimeout(find, 120); };
+    I.onkeydown = e => { const f = q('#vtB .vtI'); if (e.key === 'Escape' && I.value) clear(); else if ((e.key === 'Enter' || e.key === 'ArrowDown') && I.value.trim()) { e.preventDefault(); clearTimeout(tm); find(); const g = q('#vtB .vtI'); if (g) e.key === 'Enter' ? g.click() : g.focus(); } else if (e.key === 'ArrowDown' && f) { e.preventDefault(); f.focus(); } };
+    const clear = () => { I.value = ''; q('#vtX').hidden = true; clearTimeout(tm); find(); I.focus(); }; q('#vtX').onclick = clear;
+    const T = q('[role=tablist]'); T.onclick = e => { const b = e.target.closest('[data-l]'); if (b) list(b.dataset.l); };
+    T.onkeydown = e => { const a = [...T.children], i = a.indexOf(document.activeElement), j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: a.length - 1 }[e.key]; if (i < 0 || j == null) return; e.preventDefault(); const b = a[(j + a.length) % a.length]; list(b.dataset.l); b.focus(); };
+    const B = q('#vtB'); B.onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; go(b.dataset.c, +b.dataset.t, true); if (matchMedia('(max-width:900px)').matches) q('.vtP').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    B.onkeydown = e => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; const a = [...B.querySelectorAll('.vtI,summary')].filter(x => x.getClientRects().length), i = a.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const n = a[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (n) n.focus(); else if (e.key === 'ArrowUp') I.focus(); };
+  }
+  const step = n => { const c = D.chapters[D.chapters.indexOf(cur) + n]; if (c) go(c.id, 0, !V.paused); };
+  function note() { if (!cur || want != null || !V.readyState || V.ended) return; saved = Math.round(V.currentTime * 10) / 10; place(cur.id, saved); }
+
+  /* ---------- lists ---------- */
+  const row = (c, t, text, sub, time) => `<li><button type="button" class="vtI" data-c="${h(c)}" data-t="${t}"><span>${text}</span><span class="tm">${time || clock(t)}</span>${sub ? `<small>${sub}</small>` : ''}</button></li>`;
+  const SIX = [['see', 'What you see'], ['why', 'Why it happens'], ['tell', 'How to tell'], ['fix', 'What to do'], ['avoid', 'How to prevent it'], ['ask', 'When to ask for help']];
+  const byPart = make => D.parts.map(p => { const x = D.chapters.filter(c => c.part === p.n).map(make).join(''); return x && `<h4>${h(p.title)}</h4><ul>${x}</ul>`; }).join('');
+  function list(k) {
+    tab = k; root.querySelectorAll('[data-l]').forEach(b => { const on = b.dataset.l === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+    const B = q('#vtB'); B.setAttribute('aria-labelledby', 'vtTab_' + k); B.scrollTop = 0; const none = t => `<p class="muted" style="padding:8px">${t}</p>`;
+    if (k === 'how') B.innerHTML = byPart(c => D.shortcuts.filter(s => s.c === c.id).map(s => row(s.c, s.t, h(s.q))).join('')) || none('No shortcuts yet.');
+    if (k === 'chapters') B.innerHTML = byPart(c => row(c.id, 0, `${D.chapters.indexOf(c) + 1}. ${h(c.title)}`, h(c.sub) + (c.sub ? ' · ' : '') + clock(c.sec) + ' long', clock(c.t0)));
+    if (k === 'text') B.innerHTML = `<h4>${h(cur.title)}</h4><ul>${cur.text.map(x => row(cur.id, x[0], h(x[1]))).join('')}</ul>`;
+    if (k === 'trouble') B.innerHTML = D.chapters.map(c => { const a = D.trouble.filter(x => x.c === c.id); return a.length ? `<h4>${h(c.title)}</h4>` + a.map(x => `<details><summary>${h(x.q)}</summary><dl>${SIX.map(([f, t]) => x[f] ? `<dt>${t}</dt><dd>${h(x[f])}</dd>` : '').join('')}<button class="btn sm" type="button" data-c="${h(x.c)}" data-t="${x.t}">▶ Watch at ${clock(x.t)}</button></dl></details>`).join('') : ''; }).join('') || none('The troubleshooting chapters are not in this version yet.');
+    mark();
+  }
+  /** the list shows where the video is now */
+  function mark() {
+    if (!cur || !V) return; const at = (want != null ? want : V.currentTime) + .35, B = q('#vtB'), a = [...B.querySelectorAll('.vtI')]; let on = null;
+    if (!q('#vtQ').value.trim()) a.forEach(b => { if (b.dataset.c === cur.id && +b.dataset.t <= at) on = b; });
+    a.forEach(b => { const y = b === on; if (b.classList.contains('on') === y) return; b.classList.toggle('on', y); if (y) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+      if (y && tab === 'text' && !V.paused && !B.contains(document.activeElement) && B.scrollHeight > B.clientHeight + 4) B.scrollTop = b.offsetTop - B.offsetTop - B.clientHeight / 3; });
+  }
+
+  /* ---------- search ---------- */
+  const words = s => (String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+  const STOP = new Set('how do i to the a an my is are in of and or for it on what where can me you your this that'.split(' '));
+  const stem = w => w.length > 5 ? w.replace(/(?:ing|ed|es|s)$/, '') : w.length > 3 ? w.replace(/s$/, '') : w;
+  function build() {
+    const add = (k, r, title, extra) => ({ k, r, a: ' ' + words(title).join(' ') + ' ', b: ' ' + words(extra || '').join(' ') + ' ' });
+    docs = [...D.shortcuts.map(r => add('how', r, r.q, (r.k || []).join(' '))), ...D.messages.map(r => add('msg', r, r.m, '')), ...D.trouble.map(r => add('fix', r, r.q, r.see)),
+      ...D.chapters.map(c => add('chap', { c: c.id, t: 0, q: c.title, sub: c.sub }, c.title, c.sub)), ...D.chapters.flatMap(c => c.text.map(x => add('text', { c: c.id, t: x[0], q: x[1] }, '', x[1])))];
+  }
+  function search(text) {
+    if (!docs) build(); const all = words(text); let tk = all.filter(w => !STOP.has(w)); if (!tk.length) tk = all; tk = [...new Set(tk.map(stem))]; if (!tk.length) return { tk, hits: [] };
+    const has = (d, w) => d.a.includes(' ' + w) ? 1 : d.b.includes(' ' + w) ? .8 : 0, n = tk.map(w => docs.reduce((s, d) => s + (has(d, w) ? 1 : 0), 0));
+    const lost = n.some(x => !x); tk = tk.filter((w, i) => n[i]); if (!tk.length) return { tk, hits: [] };   // a word that is nowhere (a customer's name, an amount) says nothing about the moment
+    const W = n.filter(x => x).map(x => Math.log(1 + docs.length / x)), sum = W.reduce((x, y) => x + y, 0), line = all.join(' ');
+    const hits = docs.map(d => { let full = 0, pts = 0; tk.forEach((w, i) => { const s = has(d, w); if (s) { full += W[i]; pts += W[i] * s; } }); const size = Math.max(1, d.a.trim().split(' ').length);
+      const own = d.k === 'msg' ? [...new Set(d.a.trim().split(' '))] : [], in_ = own.filter(w => all.includes(w)).length / (own.length || 1), part = own.length > 3 || in_ === 1 && (own.length > 1 || /…/.test(d.r.m)) ? in_ : 0;   // how much of the message itself was typed
+      return { d, part, full: full / sum, s: pts / sum + ((d.a + d.b).includes(' ' + line) ? .5 : 0) + (d.k === 'text' ? -.25 : .15 * Math.min(1, tk.length / size)) + (d.k === 'how' ? .12 : 0) }; });
+    const best = Math.max(0, ...hits.map(x => x.full)), near = lost || best <= .99, least = best > .99 ? .99 : Math.max(.5, best - .15);   // every word found: only those. Otherwise the closest (a message is typed with the customer's own values in it)
+    return { tk, near, hits: hits.filter(x => x.full >= least || near && x.part >= .6).map(x => near ? { ...x, s: x.s + x.part } : x).sort((x, y) => y.s - x.s) };
+  }
+  function light(text, tk) { return String(text).split(/([\p{L}\p{N}]+)/u).map((p, i) => i % 2 && tk.some(w => words(p).some(x => x.startsWith(w))) ? `<mark>${h(p)}</mark>` : h(p)).join(''); }
+  function find() {
+    const t = q('#vtQ').value.trim(), N = q('#vtN'), B = q('#vtB'); q('[role=tablist]').hidden = N.hidden = false; B.setAttribute('role', t ? 'region' : 'tabpanel');
+    if (!t) { N.hidden = true; list(tab); return; } q('[role=tablist]').hidden = true; B.removeAttribute('aria-labelledby'); B.setAttribute('aria-label', 'Search results');
+    const { tk, near, hits } = search(t), G = { how: 'How do I…', msg: 'Messages you may see', fix: 'Problems and what to do', chap: 'Chapters', text: 'Said in the video' };
+    const groups = Object.keys(G).map(k => ({ k, a: hits.filter(x => x.d.k === k) })).filter(g => g.a.length).sort((x, y) => y.a[0].s - x.a[0].s);
+    N.textContent = !hits.length ? 'Nothing found. Try one or two words, for example "initials" or "resend".' : near ? 'No exact match. The closest moments:' : hits.length === 1 ? '1 moment found' : hits.length + ' moments found';
+    B.innerHTML = groups.map(g => `<h4>${G[g.k]}</h4><ul>${g.a.slice(0, 8).map(({ d: { r } }) => { const c = chap(r.c); return row(r.c, r.t, light(r.m || r.q, tk), (r.fix && g.k !== 'chap' ? 'What to do: ' + h(r.fix) + ' · ' : '') + (g.k === 'chap' ? h(r.sub) : h(c.title))); }).join('')}</ul>${g.a.length > 8 ? `<p class="muted" style="margin:4px 8px;font-size:13px">${g.a.length - 8} more. Add a word to narrow it down.</p>` : ''}`).join(''); B.scrollTop = 0;
+  }
+
+  /* ---------- opened and left ---------- */
+  document.addEventListener('sm:view', e => {
+    app = e.detail; shown = app.v === 'video'; root.hidden = !shown;
+    if (shown) { document.documentElement.style.setProperty('--vth', document.querySelector('header').offsetHeight + 'px'); open(); } else if (V) { note(); V.pause(); }   // no voice from a screen that is not on the page
+  });
 })();
 </script>
 </body>

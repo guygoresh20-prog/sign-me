@@ -11,6 +11,8 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (u.origin !== self.location.origin) return;
+  // Video Tutorial: the browser itself talks to the network. A worker that answers a video request downloads the whole file for every jump, and would keep a copy of it.
+  if (r.headers.has('range') || r.destination === 'video' || r.destination === 'audio' || /\/tutorial\/|\.(mp4|m4v|mov|webm|m4a|mp3|enc)$/i.test(u.pathname)) return;
   e.respondWith(caches.open(C).then(async c => {
     const net = fetch(r).then(res => { if (res.ok) c.put(r, res.clone()); return res; });
     const hit = await c.match(r, { ignoreSearch: true });
