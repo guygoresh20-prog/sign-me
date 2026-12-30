@@ -1344,7 +1344,7 @@ function coChoice(i) {
 }
 function renderSigners() {
   const coI = typeof coIdx === 'function' ? coIdx() : [], pre = coI.length && S.co && S.co.mode !== 'esign';
-  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — <span data-coline="${i}">${coLine(i)}</span></div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
+  $('#slist').innerHTML = S.signers.map((s, i) => coI.includes(i) && pre ? `<div class="srow" style="grid-template-columns:auto 1fr auto"><span class="dot" style="background:${s.color}"></span><div style="font-size:14px"><b>${esc(ROLES[s.role] || 'Company')}</b> — <span data-coline="${i}">${coLine(i)}</span></div><select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>${S.cs ? '' : coChoice(i)}</div>` : `<div class="srow"><span class="dot" style="background:${s.color}"></span>
     <input class="inp" data-i="${i}" data-k="name" placeholder="${s.role === 'company' ? esc(($('#company').value || 'Company') + ' representative – full name') : 'Full name'}" value="${esc(s.name)}" aria-label="Signer ${i + 1} name">
     <input class="inp em" data-i="${i}" data-k="email" type="email" placeholder="Email" value="${esc(s.email)}" aria-label="Signer ${i + 1} email">
     <select class="inp rl" data-i="${i}" data-k="role" aria-label="Signer ${i + 1} role" ${S.cs ? 'hidden' : ''}><option value="">Role…</option>${Object.keys(ROLES).map(r => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${ROLES[r]}</option>`).join('')}</select>
@@ -2512,6 +2512,7 @@ const coSide = f => coIdx().includes(f.signer) && ['sig', 'ini', 'date', 'name']
 const coReps = () => ((PROF[$('#company').value] || {}).reps || []).filter(r => r.canUse && r.sig);
 function coDefault(force) {
   const c = $('#company').value; if (S.co && S.co.company === c && !force) return;
+  if (S.cs) { S.co = { company: c, mode: 'esign', repId: '' }; return; }   // T-115 N3: a countersignature always goes to the representative by e-mail (sendBtn refuses anything else); a later company change or profile refresh never turns it into "signed now"
   const r = coReps()[0]; S.co = { company: c, mode: r ? 'rep' : 'esign', repId: r ? r.id : '' };
 }
 const coRep = () => S.co && S.co.mode === 'rep' ? coReps().find(r => r.id === S.co.repId) : null;
@@ -2524,7 +2525,7 @@ function coState(i) {
 const noCoBox = () => 'No company signature box on ' + ((S.parts || []).length > 1 ? 'these forms' : 'this form');
 const coLine = i => ({ none: noCoBox().replace('No', 'no'), rep: 'signed by the company before it goes out' })[coState(i)] || 'left blank';   // T-115 F4: each company-side signer by its own boxes
 /** T-115 F1: the company side gets a link only by e-mail and only with a signature or initials box of its own (keepS in sendBtn). */
-const coLink = i => coState(i) === 'esign';
+const coLink = i => S.co ? coState(i) === 'esign' : S.fields.some(f => f.signer === i && (f.type === 'sig' || f.type === 'ini'));   // T-115 N1: no choice made yet = by e-mail in sendBtn (finalSet), so a link exactly when the signer has a box of its own
 /** T-115 F6: the choice at Company side has nothing to act on while that signer has no signature or initials box. */
 const coNote = i => coState(i) === 'none' ? 'Nothing to sign yet: this choice counts once a company signature box is placed.' : '';
 const today = () => new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
@@ -3621,7 +3622,7 @@ function boxFate(f) {
 /** T-112: nobody can fill this box after sending, so its hint must not promise a signer. Customer side: the closed text boxes (tick boxes stay open). Company side signed now or left blank: the representative gets no link. */
 function staysBlank(f) {
   if (S.cs) return false;
-  return coIdx().includes(f.signer) ? !!S.co && !coLink(f.signer) : isTxt(f) && boxFate(f).closed;   // T-115 F1: by e-mail with no company box, nobody gets a link either
+  return coIdx().includes(f.signer) ? !coLink(f.signer) : isTxt(f) && boxFate(f).closed;   // T-115 F1: by e-mail with no company box, nobody gets a link either
 }
 const closedBoxes = () => emptyBoxes().filter(x => x.closed);
 function closedMsg() {
