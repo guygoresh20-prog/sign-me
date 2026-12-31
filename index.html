@@ -3509,15 +3509,18 @@ async function cookGo(decisions) {
           if (extra.length) { CK.stage = 'Taking a closer look at ' + u.site.rewatch.map(w => w.from).join(', ') + '…'; const u2 = await run('cookUnderstand', KEY, Object.assign({}, base, { extra, draft: u.site })); lap('closer'); if (u2.site) { u2.site.evidence = u.site.evidence; u2.site.closer = extra.length; u = Object.assign(u2, { use2: u2.use, use: u.use, ms: Object.assign({}, u.ms, { understand2: u2.ms.understand }) }); } } } }
       // 3. write, 4. independent check against the original evidence, 5. corrections
       CK.stage = 'Writing the scope…';
-      const c = await run('cookCompose', KEY, Object.assign({ x: u.x, siteResult: u.site, decisions: decisions || null, verify: false }, base)); lap('write');
-      c.w.verify = null; CK.checkBase = Object.assign({ x: u.x, siteResult: u.site, decisions: decisions || null, text: c.w.text }, base);
+      // T-129: a failed scope writer no longer loses what was read: the review opens with the reading, an empty scope box and the reason
+      let c; try { c = await run('cookCompose', KEY, Object.assign({ x: u.x, siteResult: u.site, decisions: decisions || null, verify: false }, base)); }
+      catch (e) { if (!/^The scope of work was not written/.test(String(e && e.message))) throw e; c = { w: { text: '', writeError: e.message }, ms: {}, use: {} }; }
+      lap('write');
+      c.w.verify = null; CK.checkBase = c.w.writeError ? null : Object.assign({ x: u.x, siteResult: u.site, decisions: decisions || null, text: c.w.text }, base);
       const use = {}; [u.use, u.use2, c.use].forEach(o => Object.keys(o || {}).forEach(m => { const a = use[m] = use[m] || { in: 0, out: 0, calls: 0 }; a.in += o[m].in; a.out += o[m].out; a.calls += o[m].calls; }));
       r = { x: u.x, site: u.site, w: c.w, ms: Object.assign({}, u.ms, c.ms), use };
     }
     if (tl) await tl; CK.models = [...new Set([].concat(Object.keys(r.use || {}), MED.list.map(m => m.gem && m.gem.model + ' (' + m.gem.mode + ' video)'), MED.list.map(m => m.oaiModel && m.oaiModel + ' (transcription)'), r.w && r.w.verify && r.w.verify.engine ? [r.w.verify.engine + ' (independent check)'] : []).filter(Boolean))]; CK.ms = r.ms; CK.site = r.site; CK.x = r.x; CK.dec = decisions || {}; CK.stage = ''; CK.xMat = mat; const ed = decisions ? ckEdits() : null; cookShow(r.x, r.w, company, docType); if (ed) ckKeep(ed);   // T-091 (5)
     if (v2 && CK.checkBase) ckCheckRun();   // the draft is on screen; the independent check runs now (sending waits for it)
     window.__COOKLAST = { stages: CK.stages || null, engine: v2 ? 'v2' : 'v1', ms: r.ms, use: r.use || null, text: r.w && r.w.text, verify: r.w && r.w.verify, site: r.site && { findings: r.site.findings, conflicts: r.site.conflicts, unclear: r.site.unclear, seen: r.site.seen, ledger: r.site.model && r.site.model.ledger } };   // for the quality benchmark
-    if (!$('#cookM').classList.contains('show')) toast('The contract is prepared — open Cook to review it.');
+    if (!$('#cookM').classList.contains('show')) toast(r.w && r.w.writeError ? 'The contract was read, but the scope of work was not written — open Cook to write it.' : 'The contract is prepared — open Cook to review it.');
   } catch (err) { toast(err.message); failed = err.message; }
   ckTimer(false); b.disabled = false;
   if (failed) { $('#ckGoErr').textContent = '⚠️ ' + failed; $('#ckGoErr').hidden = false; }   // the reason stays above the button until the next press (the toast is gone after 3 s)
@@ -3858,6 +3861,8 @@ function cookShow(x, w, company, docType) {
   const fld = k => { const u = unc[k]; if (u && u.missing) return `<label class="fl ckU" data-uw="${esc(k)}">${esc(k)}<input class="inp" data-ck="${esc(k)}" value="" placeholder="Not in the original — fill in or leave empty"></label>`;
     return `<label class="fl${u ? ' ckU' : ''}" data-uw="${u ? esc(k) : ''}">${esc(k)}<input class="inp" data-ck="${esc(k)}" value="${esc(vals[k] || '')}">${u ? `<span class="ckNote">AI was not sure${u.why ? ' (' + esc(u.why) + ')' : ''}. ${alts(k, u)}<button type="button" class="src" data-keep="${esc(k)}">✓ Keep</button><button type="button" class="src" data-clr="${esc(k)}">✕ Clear</button></span>` : ''}</label>`; };
   const warn = [];
+  // T-129: the scope writer failed: everything read is below; the box stays empty (Prepare refuses an empty scope), never filled by guess
+  if (w.writeError) warn.push('<b>The scope of work was not written</b>: ' + esc(String(w.writeError).replace(/^The scope of work was not written:?\s*/, '').replace(/\s*Nothing was written or changed\.[\s\S]*$/, '')) + '<br>The customer, price, payments and dates read from the original are kept below. Write the scope in the box yourself' + ((x.items || []).length ? ' from the items of the original.<details style="text-align:left;margin:4px 0"><summary>Items of the original (' + x.items.length + ')</summary><ol style="margin:4px 0 0 18px">' + x.items.map(v => '<li>' + esc(typeof v === 'string' ? v : (v && v.text) || '') + '</li>').join('') + '</ol></details>' : '. ') + 'Or press "Back", then "Read and prepare" again.');
   if (/estimate/i.test(x.sourceType)) warn.push('The original is an <b>estimate</b>, not a contract. Approve using it as a contract below.');
   if (x.signed) warn.push('The original is already <b>signed</b>. This becomes a new document that needs new signatures. Signatures are never copied.');
   if (x.companyMentioned && coMismatch(x.companyMentioned, company)) warn.push(`The original mentions <b>${esc(x.companyMentioned)}</b>, but you are preparing it as <b>${esc(company)}</b>.`);
