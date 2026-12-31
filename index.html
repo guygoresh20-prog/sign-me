@@ -240,6 +240,7 @@ body.cleanview #vNew .ov .f .tab,body.cleanview #vNew .ov .f .rs,body.cleanview 
   <div class="r1">
     <div class="brand"><i></i>Sign Me</div><span class="mSecT" id="secT"></span>
     <div class="tabs" id="tabs"><button data-v="new" class="on">New</button><button data-v="tpl">Templates</button><button data-v="docs">Documents</button><button data-v="video">Video Tutorial</button><button data-v="team" id="teamTab" hidden>Team</button><button data-v="kb" id="kbTab" hidden>Knowledge Base</button><button data-v="act" id="actTab" hidden>Activity</button></div>
+    <button class="btn sm" id="overBtn" hidden title="Empty the screen and begin a new job. The document that is open is kept under Documents → Drafts." aria-label="Start over">↺<span> Start over</span></button>
     <div class="grow"></div>
     <button class="btn sm" id="medChip" hidden style="margin-right:8px"></button><span class="muted" id="who"></span>
   </div>
@@ -4349,6 +4350,26 @@ function showLogin(note) {
     catch (e) { toast(e.message); b.disabled = false; } };
   $('#lgGo').onclick = go; $('#lgP').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); $('#lgU').focus();
 }
+/* T-141 (Guy 2026-12-31): an employee who had a template open could empty the screen only by signing out and in again. "Start over" does what that did, without the sign-in:
+   the open document is kept as a draft, the page loads fresh (so nothing of the job before it can stay: Cook's pictures, videos, ticked templates, a correction), and the log-on stays. */
+const OVER = { busy: false };
+function overDirty() { const v = q => (($(q) || {}).value || '').trim();
+  return !!(S.bytes || FIX || S.cs || Object.keys(S.info || {}).some(k => !CO_KEYS.includes(k) && String(S.info[k] || '').trim()) || S.signers.length > 1 || S.signers.some(x => x.name || x.email || x.phone) || v('#title') || MSG.dirty || MSG.sdirty
+    || (CK.imgs || []).length || (CK.names || []).length || MED.list.length || v('#ckText') || v('#ckIns') || v('#aiT') || DR.d || (TPL.picked || []).length); }
+async function startOver() {
+  if (OVER.busy) return; if (!(await ckReady(false))) return;   // Cook is joining the documents: nothing is cut in the middle
+  if ($('#sendBtn').disabled) { toast('Wait a moment — the document is being sent.'); return; }
+  const keep = !!S.bytes && !S.cs && !S.ckFail, work = MED.list.some(m => m.st === 'work' || m.st === 'wait') || !!($('#ckGo') || {}).disabled;
+  if (overDirty() && !confirm('Start over with an empty screen?\n\n' + (keep ? 'The document that is open is kept: Documents → Drafts.' : S.bytes ? 'The document that is open is NOT kept as a draft.' : 'What is filled in here is cleared.')
+    + (FIX ? '\nThe correction you started is cancelled. The sent document is unchanged.' : '') + (work ? '\nCook is still working; that work stops.' : '') + '\n\nTemplates and sent documents are not touched.')) return;
+  OVER.busy = true;
+  try { if (keep) { clearTimeout(DRAFT.t); let ok = false; try { await draftSave(true); ok = !!(await PDFC.get('map', S.draftId)); } catch (e) { }
+      if (!ok && !confirm('The open document could not be kept as a draft on this computer.\n\nOK = clear it anyway\nCancel = go back to it')) return; }
+    clearTimeout(DRAFT.t); try { sessionStorage.removeItem('signme_fix'); sessionStorage.setItem('signme_over', '1'); } catch (e) { }
+    ACT.ev('startOver'); $$('main input:not([type=checkbox]):not([type=radio]):not([type=file]), main textarea').forEach(x => { x.value = ''; });   // a browser may put typed text back after a reload
+    location.reload();
+  } finally { OVER.busy = false; } }
+$('#overBtn').onclick = startOver;
 function signOut() { try { ACT.bye(); DC.clear(); } catch (x) { } try { sessionStorage.removeItem('signme_k'); sessionStorage.removeItem('signme_boot'); sessionStorage.removeItem('signme_fix'); } catch (x) { } location.href = location.pathname; }
 async function changePw() {
   const o = prompt('Current password'); if (o == null) return;
@@ -4364,7 +4385,7 @@ else {
   const applyBoot = b => {
     ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on); SMS.ready = !!b.sms; MED.srv = !!b.asr; MED.vid = !!b.vid; MED.oai = !!b.oai;
     $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected';
-    $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
+    $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#overBtn').hidden = false; try { if (sessionStorage.getItem('signme_over')) { sessionStorage.removeItem('signme_over'); toast('Clean start. The last document, if there was one, is under Documents → Drafts.'); } } catch (e) { } $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
     $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; $('#actTab').hidden = !OWNER;
     applyCompanies(b.companies, b.companyInfo);
     if (b.tpl) { TPL.list = b.tpl.templates; TPL.folders = b.tpl.folders; TPL.pkgs = b.tpl.packages || {}; TPL.at = TPL.fresh = Date.now(); }
@@ -4412,10 +4433,13 @@ else {
 #vVideo>*{width:min(1240px,100%)}
 #vVideo h2{margin:0 0 4px;font-size:22px;line-height:1.2}#vVideo h3{margin:0;font-size:17px;line-height:1.3}
 /* seven tabs on one line on a small laptop: tighter, nothing removed; the name goes above its links */
-@media (min-width:901px) and (max-width:1199px){
+@media (min-width:901px) and (max-width:1100px){ #overBtn{padding:0 7px}#overBtn span{display:none} }   /* T-141: the sign alone, its name shows on hover */
+@media (min-width:901px) and (max-width:1299px){ #overBtn{flex:none;white-space:nowrap}
   header .r1{flex-wrap:nowrap;gap:8px}.brand,.tabs{flex:none}.brand{white-space:nowrap}.tabs{gap:1px}.tabs button{padding:0 7px;font-size:13.5px;white-space:nowrap}
   #who{font-size:12.5px;line-height:1.2;text-align:right;overflow-wrap:anywhere}#who a{white-space:nowrap}#medChip{max-width:104px;flex:none;white-space:normal;font-size:11.5px;line-height:1.15;padding:3px 8px;text-align:center}
 }
+/* the video-analysis button is in the bar too: the logo stands without its words, so every button still fits */
+@media (min-width:901px) and (max-width:1000px){ header .r1:has(#medChip:not([hidden])) .brand{font-size:0;gap:0} header .r1:has(#medChip:not([hidden])) .tabs button{padding:0 5px} }
 .vtMeta{font-size:13px;color:var(--mute);margin:8px 0 0}
 .vtG{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr);gap:18px;align-items:start}
 .vtP{position:sticky;top:calc(var(--vth,60px) + 16px);padding:14px}
