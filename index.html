@@ -2959,7 +2959,9 @@ $('#selAdd').onclick = () => { $('#selFile').value = ''; $('#selFile').click(); 
 $('#selFile').onchange = async () => { for (const f of $('#selFile').files) if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') TPL.extra.push({ name: f.name.replace(/\.pdf$/i, ''), bytes: new Uint8Array(await f.arrayBuffer()) }); renderTpls(); };
 $('#selSave').onclick = async () => { if (!TPL.picked.length) { toast('Pick saved documents first (an added PDF is not kept in a package).'); return; }
   const n = (prompt('Package name (e.g. Completion Package)') || '').trim(); if (!n) return;
-  try { TPL.pkgs = await run('pkgSave', KEY, TPL.co, n, TPL.picked); renderTpls(); toast(`Saved "${n}". Next time, one click selects all ${TPL.picked.length} documents.`); } catch (err) { toast(err.message); } };
+  const same = (TPL.pkgs[TPL.co] || []).find(p => String(p.name || '').toLowerCase() === n.slice(0, 80).toLowerCase());   // T-092 (2): pkgSave replaces a package of the same name (case ignored, as the server compares): ask first
+  if (same && !confirm(`A package named "${same.name}" already exists (${same.ids.length} document${same.ids.length === 1 ? '' : 's'}).\n\nOK = replace it with the ${TPL.picked.length} document${TPL.picked.length === 1 ? '' : 's'} selected now.\nCancel = keep it as it is: nothing is saved.`)) { toast(`Nothing was saved: the package "${same.name}" stays as it was.`); return; }
+  try { TPL.pkgs = await run('pkgSave', KEY, TPL.co, n, TPL.picked); renderTpls(); toast(same ? `Replaced "${same.name}": it now selects ${TPL.picked.length} document${TPL.picked.length === 1 ? '' : 's'}.` : `Saved "${n}". Next time, one click selects all ${TPL.picked.length} documents.`); } catch (err) { toast(err.message); } };
 $('#fromLib').onclick = () => { if (COS.includes($('#company').value)) { TPL.co = $('#company').value; TPL.picked = []; } view('tpl'); };
 /** S28 integrity check: every page of the prepared document is drawn next to its ORIGINAL (as the original file shows itself) and compared.
  *  Ink that is in the original but missing in the prepared page (outside the fields) = something got covered or removed → sending is blocked. */
