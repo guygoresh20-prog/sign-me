@@ -4378,6 +4378,26 @@ async function changePw() {
   try { await run('changePassword', KEY, o, n); toast('Password changed'); } catch (e) { toast(e.message); }
 }
 
+/* Access control (Phase 1, Guy 2027-01-01): the page side. The server sends me.access only when its switch is on and the person is not the owner;
+   without it ACC.set returns at once and nothing here runs. This only hides what the person does not have: the server refuses it anyway. */
+const ACC = { a: null, moved: false, can: p => !ACC.a || ACC.a.p.includes(p),
+  UI: { 'docs.create': ['#tabs [data-v=new]', '#bnav [data-nav=new]', '#bar', '#overBtn'], 'docs.view': ['#tabs [data-v=docs]', '#bnav [data-nav=docs]'], 'docs.send': ['#sendBtn', '#mbSend', '#vDocs [data-copy]', '#vDocs a[target=_blank]', '#vDocs [data-resend]'], 'docs.edit': ['#vDocs [data-fix]'], 'docs.manage': ['#vDocs [data-void]', '#vDocs [data-cs]'], 'docs.download': ['#vDocs [data-dlpdf]'],
+    'tpl.view': ['#tabs [data-v=tpl]', '#bnav [data-nav=tpl]', '#fromLib'], 'tpl.edit': ['#saveTplBtn'], 'cook.use': ['#cookBtn'], 'ai.use': ['#draftBtn', '#aiBtn', '#mbAi', '#aiNote'], 'tutorial.view': ['#tabs [data-v=video]', '#bnav [data-nav=video]'] },
+  set(a) {
+    if (!a && !ACC.a) { try { if (localStorage.getItem('sm_acc')) localStorage.setItem('sm_acc', '-'); } catch (e) { } return; }   // somebody without limits used this browser: what it keeps now is cleared for the next limited person
+    const fp = a ? ME + JSON.stringify(a) : '-', mark = () => { try { localStorage.setItem('sm_acc', fp); } catch (e) { } }; let was = ''; try { was = localStorage.getItem('sm_acc') || ''; } catch (e) { }
+    const diff = JSON.stringify(ACC.a) !== JSON.stringify(a || null);
+    if (diff || (a && was !== fp)) { DC.clear(); DOCS = null; TPL.list = []; TPL.folders = {}; TPL.pkgs = {}; TPL.fresh = TPL.at = 0; $('#vDocs').innerHTML = ''; }   // before anything is drawn; what the person typed stays
+    ACC.a = a || null; let st = $('#accCss'); if (!st) { st = document.createElement('style'); st.id = 'accCss'; document.head.append(st); }
+    st.textContent = Object.keys(ACC.UI).filter(p => !ACC.can(p)).map(p => ACC.UI[p].join(',') + '{display:none!important}').join('\n');
+    Object.entries({ new: 'docs.create', tpl: 'tpl.view', docs: 'docs.view', video: 'tutorial.view' }).forEach(([v, p]) => { $(`#tabs [data-v=${v}]`).hidden = !ACC.can(p); });
+    const on = $('#tabs button.on'), v = on && on.dataset.v; if (on && on.hidden) { ACC.moved = true; const go = $$('#tabs button').find(b => !b.hidden); if (go) view(go.dataset.v); else $$('main').forEach(m => { m.hidden = true; }); }
+    else if (ACC.moved && ACC.can('docs.create')) { ACC.moved = false; view('new'); } else if (diff && (v === 'docs' || v === 'tpl')) setTimeout(() => view(v), 0);   // drawn again from what he has now
+    /* what this browser kept under an earlier access (lists, templates and their PDFs) is removed when the access changed; the person's own drafts stay */
+    if (!a || was === fp) { mark(); return; }
+    const drop = (s, ok) => PDFC.keys(s).then(ks => Promise.all(ks.filter(ok).map(k => PDFC.del(s, k))));
+    return Promise.all([drop('pdf', () => true), drop('map', k => /^(m:)?T[A-Za-z0-9]{6,}$/.test(String(k)))]).then(mark);   // marked only when it is really gone
+  } };
 renderSigners(); renderInfo();
 if (!KEY) showLogin();
 else {
@@ -4386,7 +4406,7 @@ else {
     ME = b.me.name; OWNER = b.me.owner; PROF = b.profiles || PROF; AI.on = !!(b.ai && b.ai.on); SMS.ready = !!b.sms; MED.srv = !!b.asr; MED.vid = !!b.vid; MED.oai = !!b.oai;
     $('#aiNote').textContent = AI.on ? '✨ AI reads it for you' : ''; $('#aiBtn').title = AI.on ? 'Tell the AI what you need in plain words' : 'AI not connected';
     $('#who').innerHTML = `${OWNER ? 'Guy (owner)' : esc(ME)} · <a href="#" id="chPw">Password</a> · <a href="#" id="sOut">Sign out</a>`; $('#overBtn').hidden = false; try { if (sessionStorage.getItem('signme_over')) { sessionStorage.removeItem('signme_over'); toast('Clean start. The last document, if there was one, is under Documents → Drafts.'); } } catch (e) { } $('#chPw').onclick = e => { e.preventDefault(); changePw(); }; $('#sOut').onclick = e => { e.preventDefault(); signOut(); };
-    $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; $('#actTab').hidden = !OWNER;
+    $('#teamTab').hidden = !OWNER; $('#kbTab').hidden = !OWNER; $('#actTab').hidden = !OWNER; ACC.set(b.me.access);
     applyCompanies(b.companies, b.companyInfo);
     if (b.tpl) { TPL.list = b.tpl.templates; TPL.folders = b.tpl.folders; TPL.pkgs = b.tpl.packages || {}; TPL.at = TPL.fresh = Date.now(); }
   };
@@ -4395,9 +4415,9 @@ else {
   run('bootstrap', KEY).then(b => { applyBoot(b); try { b.k = KEY.slice(0, 6); sessionStorage.setItem('signme_boot', JSON.stringify(b)); } catch (e) { }
     if (b.profiles) DC.set('prof', b.profiles); ACT.start(); NOTICE();
     // every other screen's list in ONE quiet call, so switching screens never waits for the server
-    const co = $('#company').value || COS[0] || '', calls = [{ fn: 'adminList', id: 'docs' }];
+    const co = $('#company').value || COS[0] || '', calls = ACC.can('docs.view') ? [{ fn: 'adminList', id: 'docs' }] : [];
     if (OWNER) calls.push({ fn: 'adminTeam', id: 'team' }, { fn: 'kbList', id: 'kb:' + co, args: [co] }, { fn: 'actLive', id: 'actLive' });
-    setTimeout(() => run('batch', KEY, calls).then(r => { Object.keys(r).forEach(id => { if (r[id].ok) DC.set(id, r[id].data); }); if (r.docs && r.docs.ok && !DOCS) DOCS = r.docs.data; if (r.docs && r.docs.ok) autoFinalize(r.docs.data); if (OWNER) setTimeout(() => { if ($('#vAct').hidden) loadActRep(true); }, 500); }).catch(() => { }), 300);
+    if (calls.length) setTimeout(() => run('batch', KEY, calls).then(r => { Object.keys(r).forEach(id => { if (r[id].ok) DC.set(id, r[id].data); }); if (r.docs && r.docs.ok && !DOCS) DOCS = r.docs.data; if (r.docs && r.docs.ok) autoFinalize(r.docs.data); if (OWNER) setTimeout(() => { if ($('#vAct').hidden) loadActRep(true); }, 500); }).catch(() => { }), 300);
     // quietly bring the saved packages' PDFs to this computer, one at a time, so the first open is fast too
     setTimeout(async () => { try { const coNow = $('#company').value, ids = [...new Set(Object.values(TPL.pkgs || {}).flat().flatMap(p => p.ids || []).concat((TPL.list || []).slice().sort((x, y) => (y.company === coNow) - (x.company === coNow)).map(t => t.id)))];   // packages first, then every template (current company first): every first open is instant
       for (const id of ids) { const cm = await PDFC.get('map', 'm:' + id), meta = TPL.list.find(t => t.id === id); if (cm && meta && cm.u === meta.u && await PDFC.get('pdf', cm.fileId)) continue; await getTpl(id).catch(() => { }); } } catch (e) { } }, 4000); })
